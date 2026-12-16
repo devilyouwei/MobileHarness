@@ -103,7 +103,7 @@ extension AssistantChatWorker {
         let routing = routingWorkers.filter { routingSessions[$0.key] == sessionID }
         for task in routing.values { task.cancel() }
         for task in routing.values { await task.value }
-        let views = (try await contextRepository.snapshot()).state.taskViews ?? [:]
+        let views = (try await contextRepository.snapshot()).state.peerReceipts
         for view in views.values
         where !view.terminal && view.scope.sessionID == sessionID
             && view.scope.requester == descriptor.id && view.scope.execution != .background
@@ -114,17 +114,7 @@ extension AssistantChatWorker {
             guard report.failure == nil, report.rejected.isEmpty, report.delivered.contains(view.scope.executor)
             else { throw CommunicationError.unavailableTarget }
         }
-        try await contextRepository.update { context in
-            let inputs = Set(
-                context.work.filter {
-                    $0.value.sessionID == sessionID && (closesSession || oldIDs.contains($0.key))
-                }.map(\.key))
-            try context.state.taskState?.interruptSession(sessionID, inputs: inputs)
-            context.state.reconcileTaskCompressions()
-        }
-        if let tasks = try await contextRepository.snapshot().state.taskState {
-            await publishTaskState(tasks)
-        }
+        if closesSession { try await failTask(session: sessionID, reason: "Session closed") }
         if let cancelledActive { finishHostCancellation(cancelledActive, force: true) }
         for pending in cancelledQueued {
             guard emit(.control("agent.cancelled"), for: pending) else { throw HarnessError.queueFull }

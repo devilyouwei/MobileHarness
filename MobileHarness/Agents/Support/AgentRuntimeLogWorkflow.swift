@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -107,42 +108,48 @@ public final class AgentRuntimeLogWorkflow: ExecutionFailureReporting {
     }
 
     func bindActionsStateLog(
-        context promptRegistry: AgentPromptRegistry, role: AgentID, session: @escaping @Sendable () async -> String?
+        context promptRegistry: AgentPromptRegistry, role: AgentID,
+        readers: @escaping @Sendable (String) -> PrivateStateReaders = { _ in .init(tasks: nil, speaking: nil) },
+        session currentSession: @escaping @Sendable () async -> String?
     ) {
         log?.provideStateVariables {
-            guard let session = await session(),
+            guard let session = await currentSession(),
                 let tree = try? promptRegistry.existing(session, role.rawValue)
             else { return [] }
             let revision = tree.revision
             guard let view = try? tree.node() else { return [] }
-            var readers: [BoundAppState] = []
+            let sampler = readers(session)
+            var states: [BoundAppState] = []
             func collect(_ node: ActionCapabilityView) {
                 guard node.visible else { return }
-                readers.append(contentsOf: node.states)
+                states.append(contentsOf: node.states)
                 for child in node.children { collect(child) }
             }
             collect(view)
             var items: [StateVariableItem] = []
-            for state in readers {
+            for state in states {
                 guard !Task.isCancelled else { return [] }
                 let path = state.declaration.path.description
-                if promptRegistry.capabilities.directory.isMediaState(path) {
-                    items.append(.init(path: path, category: .image, value: nil))
-                    continue
+                let category: StateVariableItem.Category =
+                    promptRegistry.capabilities.directory.isMediaState(path) ? .image : .container
+                do {
+                    let sample = try await sampler.sample(state)
+                    let fields = try JSONSerialization.jsonObject(with: sample.facts, options: .fragmentsAllowed)
+                    let empty = (fields as? [Any])?.isEmpty == true || (fields as? [String: Any])?.isEmpty == true
+                    let rendered = try JSONSerialization.data(
+                        withJSONObject: fields, options: empty ? [] : [.sortedKeys, .prettyPrinted, .fragmentsAllowed])
+                    items.append(
+                        .init(
+                            path: path, category: category, value: String(decoding: rendered, as: UTF8.self),
+                            images: sample.images.map(\.data)))
+                } catch {
+                    guard !Task.isCancelled else { return [] }
+                    items.append(.init(path: path, category: category, failure: ActionReport.description(for: error)))
                 }
-                let facts = try? await state.read().facts
-                let fields = facts.flatMap { try? JSONSerialization.jsonObject(with: $0, options: [.fragmentsAllowed]) }
-                let rendered = fields.flatMap {
-                    try? JSONSerialization.data(
-                        withJSONObject: $0, options: [.sortedKeys, .prettyPrinted, .fragmentsAllowed])
-                }
-                items.append(
-                    .init(path: path, category: .container, value: rendered.map { String(decoding: $0, as: UTF8.self) })
-                )
             }
-            guard (try? promptRegistry.existing(session, role.rawValue)) === tree, tree.revision == revision else {
-                return []
-            }
+            guard await currentSession() == session, !Task.isCancelled,
+                (try? promptRegistry.existing(session, role.rawValue)) === tree, tree.revision == revision
+            else { return [] }
             return items
         }
     }

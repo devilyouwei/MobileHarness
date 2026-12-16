@@ -128,7 +128,6 @@ public actor ApplicationControlAgent: Agent {
                 internalTools: [
                     InternalTool(Nodes.Speech.Members.runDetection),
                     ApplicationControlFunctions.bluetoothHome,
-                    ApplicationControlFunctions.loadingExpression,
                     ApplicationControlFunctions.download, ApplicationControlFunctions.cancellation,
                     ApplicationControlFunctions.removal, ApplicationControlFunctions.speechBinding,
                     ApplicationControlFunctions.restoration, ApplicationControlFunctions.saving,
@@ -172,8 +171,13 @@ public actor ApplicationControlAgent: Agent {
     }
     func updatePreparationIsland(_ fact: AppEnvironmentFact) async {
         guard fact == environment[.modelPreparation] else { return }
-        guard let name = fact.modelName else {
+        guard fact.value == "loading" else {
             await preparationIsland.submit(nil)
+            return
+        }
+        guard let name = fact.modelName else {
+            await preparationIsland.submit(
+                .loading(title: "Loading models", icon: "cpu", tone: .blue, priority: .high, localizedLabels: true))
             return
         }
         let copy = language()
@@ -297,13 +301,11 @@ public actor ApplicationControlAgent: Agent {
     public func pause() async throws {
         await stopUIInputs()
         guard lifecycle == .running else { throw HarnessError.invalidTransition }
-        await taskCoordinator.pause()
         lifecycle = .paused
     }
     public func resume() async throws {
         guard lifecycle == .paused else { throw HarnessError.invalidTransition }
         await stopUIInputs()
-        await taskCoordinator.resume()
         lifecycle = .running
         try await startUIInputs()
     }

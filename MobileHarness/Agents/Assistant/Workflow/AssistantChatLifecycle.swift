@@ -7,8 +7,6 @@ import StorageCore
 import StorageTasks
 import UI
 
-import struct Actions.ForegroundTaskJournal
-
 extension AssistantChatWorker {
     func hasReplyWork(sessionID: String) -> Bool {
         activeInput?.sessionID == sessionID
@@ -41,31 +39,10 @@ extension AssistantChatWorker {
         }
         try await AssistantHistoryContext.attach(repository: contextRepository, store: conversations)
         _ = try await conversations.readCurrent()
-        if promptRegistry != nil {
-            try await contextRepository.update {
-                $0.state.taskState = $0.state.taskState ?? ForegroundTaskJournal()
-            }
-        }
-        if let tasks = try await contextRepository.snapshot().state.taskState { await publishTaskState(tasks) }
         lifecycle = .running
     }
     public func receiveRequest(_ request: AgentProtocolRequest) async throws -> AgentRequestReply {
         let input = request.input
-        if case .custom(let message) = request.body, let question = message.content(as: AgentTaskQuestion.self) {
-            let scope = question.scope
-            guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
-            guard request.operation == .submit,
-                message.contract == AgentTaskQuestion.contract, input.metadata.origin == .agent,
-                input.metadata.incarnation != nil, input.metadata.source == scope.executor.rawValue,
-                scope.requester == descriptor.id, scope.sessionID == input.sessionID,
-                trackedTasks[scope.id]?.producer == scope.executor, trackedTasks[scope.id]?.sessionID == input.sessionID
-            else { throw CommunicationError.unauthorized }
-            try question.validate()
-            let content = question.content
-            guard let event = content.event else { throw CommunicationError.invalidPayload }
-            try await receivePeerEvent(scope: scope, content: content, event: event, input: input)
-            return .init(requestID: input.id, reference: scope.id, state: "received")
-        }
         guard case .custom(let message) = request.body,
             message.contract == NewConversationRequest.contract, request.operation == .submit,
             message.content(as: NewConversationRequest.self) != nil,
@@ -73,11 +50,7 @@ extension AssistantChatWorker {
             input.metadata.source == AgentID.applicationControl.rawValue
         else { throw CommunicationError.unauthorized }
         guard !input.metadata.expired else { throw CommunicationError.expired }
-        if try await contextRepository.snapshot().state.taskState?.activeTaskID != nil {
-            try await changeTask(
-                goal: nil, summary: "The user started a new conversation and ended the current goal.",
-                sessionID: input.sessionID, inputID: input.id, decisionID: nil)
-        }
+        try await failTask(session: input.sessionID, reason: "Conversation replaced")
         return .init(requestID: input.id, reference: input.id)
     }
     public func pause() async throws {
@@ -88,7 +61,7 @@ extension AssistantChatWorker {
         var cancellationFailure: (any Error)?
         if State.acceptsDirectedUserInput {
             do {
-                let views = (try await contextRepository.snapshot()).state.taskViews ?? [:]
+                let views = (try await contextRepository.snapshot()).state.peerReceipts
                 for view in views.values
                 where !view.terminal && view.stage == .running && !AgentTaskMessaging.isPeer(view.scope.executor) {
                     let anchor = AgentInput(
@@ -142,7 +115,7 @@ extension AssistantChatWorker {
                 input.id == current?.id ? currentRound : parked.first { $0.value.input.id == input.id }?.key
             emit(.control("agent.cancelled"), for: input, terminalRound: terminalRound)
             if let scope = input.taskScope,
-                (try await contextRepository.snapshot()).state.taskViews?[scope.id]?.terminal != true
+                (try await contextRepository.snapshot()).state.peerReceipts[scope.id]?.terminal != true
             {
                 try await reportFixedTask(
                     scope, input: input,
@@ -150,11 +123,6 @@ extension AssistantChatWorker {
                     status: .cancelled)
             }
         }
-        try await contextRepository.update {
-            try $0.state.taskState?.interruptSession()
-            $0.state.reconcileTaskCompressions()
-        }
-        if let tasks = try await contextRepository.snapshot().state.taskState { await publishTaskState(tasks) }
         await publishInputQueue()
         if let cancellationFailure { throw cancellationFailure }
     }
@@ -228,6 +196,11 @@ extension AssistantChatWorker {
         }
         promptRegistry?.close()
         continuation.finish()
-        taskContinuation.finish()
+        for taskSession in taskSessions {
+            do { try await failTask(session: taskSession, reason: "Agent stopped") } catch {
+                Logger(subsystem: "dev.mobileharness", category: "AgentTask").error(
+                    "Task cleanup failed: \(String(describing:error), privacy:.private)")
+            }
+        }
     }
 }

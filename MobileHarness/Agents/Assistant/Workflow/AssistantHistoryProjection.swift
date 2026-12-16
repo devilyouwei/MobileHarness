@@ -16,40 +16,67 @@ public enum AssistantHistoryProjection {
         system: String, user: String, conversation: AssistantConversation, nativeHistory: Bool = true,
         templates: PromptTemplates
     ) throws -> [ChatMessage] {
-        var selected: [[ChatMessage]] = []
-        for item in try conversation.indexedHistory().filter({ item in
-            if case .request(_, let request) = item { return request.state != .generating }
-            return true
-        }).suffix(10) {
-            switch item {
-            case .task(let compression):
-                selected.append([try compressionMessage(compression)])
-            case .request(let turn, let request):
-                guard request.state != .generating, request.awaitingDispatch != true else { continue }
-                let paired = request.state == .completed && request.toolCalls.allSatisfy({ $0.state != .received })
-                selected.append(
-                    try messages(for: request, nativeHistory: nativeHistory && paired, templates: templates, turn: turn)
-                )
-            }
-        }
-        return [ChatMessage(role: .system, content: system)] + selected.suffix(10).flatMap { $0 }
-            + [ChatMessage(role: .user, content: user)]
-    }
-    public static func compressionMessage(_ compression: AssistantTaskCompression) throws -> ChatMessage {
-        var value = [
-            "taskID": compression.taskID, "goal": compression.goal, "status": compression.status.rawValue,
-        ]
-        if let summary = compression.reportedSummary { value["reportedSummary"] = summary }
-        if let failure = compression.failure { value["failure"] = failure }
-        value["sourceRequestCount"] = String(compression.sources.count)
-        return .init(
-            role: .user,
-            content: try AgentPrompts.text("Assistant/Prompts", "taskHistory")
-                + String(
-                    decoding: try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]), as: UTF8.self))
+        try project(
+            system: system, user: user, conversation: conversation, nativeHistory: nativeHistory,
+            templates: templates
+        ).messages
     }
 
-    private static func legacyObservations(_ journal: String, templates: PromptTemplates) throws -> String? {
+    static func project(
+        system: String, user: String, conversation: AssistantConversation, nativeHistory: Bool = true,
+        templates: PromptTemplates
+    ) throws -> (messages: [ChatMessage], hasCurrentObservations: Bool, protectedSuffixCount: Int) {
+        var messages = [ChatMessage(role: .system, content: system)]
+        let history = conversation.indexedHistory().filter {
+            $0.request.state != .generating && $0.request.awaitingDispatch != true
+        }
+        var hasCurrentObservations = false
+        var protectedSuffixCount = 1
+        for item in history.suffix(10) {
+            let start = messages.count
+            let request = item.request
+            let failed =
+                request.state == .failed
+                || (item.input.state == .failed
+                    && item.input.modelRequests?.last(where: { $0.awaitingDispatch != true })?.id == request.id)
+            let paired =
+                (request.state == .completed || request.replyTruncation != nil || failed)
+                && request.toolCalls.allSatisfy { $0.state != .received }
+            messages += try Self.messages(
+                for: request, nativeHistory: nativeHistory && paired, templates: templates, turn: item.input)
+            // Recover only the final, dispatched round that never produced a continuation.
+            hasCurrentObservations = false
+            protectedSuffixCount = 1
+            let recovery: JournalScope
+            if let cut = request.replyTruncation {
+                protectedSuffixCount += messages.count - start
+                guard cut.roundID == request.id, let ids = cut.completedCallIDs, !ids.isEmpty else { continue }
+                recovery = .interrupted(Set(ids))
+            } else if failed {
+                recovery = .failed
+            } else {
+                continue
+            }
+            if let round = item.input.generationRounds?.first(where: { $0.id == request.id }),
+                let section = try journalObservations(round.resultsJSON, templates: templates, scope: recovery)
+            {
+                messages.append(.init(role: .system, content: section))
+                hasCurrentObservations = true
+                protectedSuffixCount = messages.count - start + 1
+            }
+        }
+        messages.append(.init(role: .user, content: user))
+        return (messages, hasCurrentObservations, protectedSuffixCount)
+    }
+
+    private enum JournalScope {
+        case legacy, failed
+        case interrupted(Set<String>)
+    }
+
+    private static func journalObservations(
+        _ journal: String, templates: PromptTemplates, scope: JournalScope = .legacy
+    ) throws -> String? {
         guard let rows = try? JSONSerialization.jsonObject(with: Data(journal.utf8)) as? [[String: Any]] else {
             return nil
         }
@@ -58,6 +85,14 @@ public enum AssistantHistoryProjection {
                 row["internal"] as? Bool == false, let path = row["path"] as? String,
                 let result = row["result"] as? String
             else { return nil }
+            switch scope {
+            case .legacy: break
+            case .failed, .interrupted:
+                guard let id = row["callID"] as? String, !id.isEmpty,
+                    row["status"] as? String == "succeeded", row["effect"] as? String == "contractCompleted"
+                else { return nil }
+                if case .interrupted(let ids) = scope, !ids.contains(id) { return nil }
+            }
             let outcome = (try? JSONSerialization.jsonObject(with: Data(result.utf8))) as? [String: Any]
             let failed = (row["status"] as? String).map { $0 != "succeeded" } ?? (outcome?["isError"] as? Bool == true)
             let value = failed ? outcome?["value"] as? String ?? result : result
@@ -85,19 +120,24 @@ public enum AssistantHistoryProjection {
         // Only structured settlement evidence can create the system event.
         let reply = replyText(invocation.response, marker: marker)
         var messages: [ChatMessage] = []
-        if let observations = invocation.producerMetadata?["actionObservations"] {
+        let observations = invocation.producerMetadata?["actionObservations"]
+        if let observations {
             messages.append(.init(role: .system, content: observations))
-        } else if let turn, let requests = turn.modelRequests,
+        }
+        if invocation.producerMetadata?["joinedInput"] == "true" {
+            messages.append(.init(role: .user, content: invocation.input))
+        } else if observations == nil, let turn,
+            let requests = turn.modelRequests,
             let index = requests.firstIndex(where: { $0.id == invocation.id }), index > 0
         {
             // Recover facts from the settled journal. Old input text can mix native results and XML.
             if !invocation.input.isEmpty,
                 let round = turn.generationRounds?.first(where: { $0.id == requests[index - 1].id }),
-                let section = try legacyObservations(round.resultsJSON, templates: templates)
+                let section = try journalObservations(round.resultsJSON, templates: templates)
             {
                 messages.append(.init(role: .system, content: section))
             }
-        } else if invocation.isObservation != true {
+        } else if observations == nil, invocation.isObservation != true {
             messages.append(.init(role: .user, content: invocation.input))
         }
         let includeEmptyReply = invocation.response == reply && invocation.replyTruncation == nil
@@ -142,24 +182,12 @@ public enum AssistantHistoryProjection {
 }
 
 struct AssistantChatRequestBuilder<State: AssistantChatState>: ContextBuilder {
-    struct Request: Sendable {
-        let input: AgentInput
-        let state: State
-        let batch: SignalBatch
-        let conversation: AssistantConversation
-        func messages(system: String, user: String) throws -> [ChatMessage] {
-            try State.buildChatMessages(system: system, user: user, conversation: conversation)
-        }
-    }
-    func build(state: AgentDecisionContext<State>, batch: SignalBatch) throws -> Request {
+    func build(state: AgentDecisionContext<State>, batch: SignalBatch) throws -> AssistantConversation {
         let input = try state.selected(by: batch)
         var conversation = state.snapshot.state.history.current
         if batch.signalIDs.count > 1 {
             let members = Set(batch.signalIDs)
             conversation.turns.removeAll { members.contains($0.id) }
-            conversation.taskCompressions.removeAll { compression in
-                compression.sources.contains { members.contains($0.inputID) }
-            }
         }
         if let task = input.taskScope {
             let ids = Set(
@@ -167,8 +195,7 @@ struct AssistantChatRequestBuilder<State: AssistantChatState>: ContextBuilder {
                     try? JSONDecoder().decode(SignalEvidence.self, from: $0.data).signalID
                 })
             conversation.turns = conversation.turns.filter { ids.contains($0.id) }
-            conversation.taskCompressions.removeAll { !$0.sources.allSatisfy { ids.contains($0.inputID) } }
         }
-        return Request(input: input, state: state.snapshot.state, batch: batch, conversation: conversation)
+        return conversation
     }
 }

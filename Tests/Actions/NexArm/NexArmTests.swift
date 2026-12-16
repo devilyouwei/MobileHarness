@@ -294,7 +294,7 @@ extension LiveRuntimeTests {
 
 struct NexArmAssistantUIModule: FixtureRoutes {
     var definitions: [ActionBinding] {
-        ["express", "setExpression", "setReplyWaiting", "beginReplyTurn", "print"].map {
+        ["express", "setExpression", "beginReplyTurn", "print"].map {
             ActionBinding(
                 path: ActionIdentifier(
                     domain: ["beginReplyTurn", "print"].contains($0) ? "Avatar" : "Expression",

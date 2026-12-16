@@ -14,13 +14,13 @@ extension WriterAgent {
         guard lifecycle != .stopped, let original = inputs[id], requests[id] != nil else {
             throw CommunicationError.scopeClosed
         }
-        guard !cancelling.contains(id), cancellationAdmissions[id] == nil else {
+        guard finalizing[id] == nil, cancellationReasons[id] == nil, cancellationAdmissions[id] == nil else {
             throw CommunicationError.scopeClosed
         }
         let admission = Task {
             let accepted = try await executions.acceptWriterCancellation(messageID, requestID: id, reason: reason)
             if accepted, requests[id] != nil {
-                await cancelExecution(scope, original: original)
+                await cancelExecution(scope, original: original, reason: reason)
             }
         }
         cancellationAdmissions[id] = admission
@@ -28,10 +28,10 @@ extension WriterAgent {
         try await admission.value
     }
 
-    func cancelExecution(_ scope: AgentTaskScope, original: AgentInput) async {
+    func cancelExecution(_ scope: AgentTaskScope, original: AgentInput, reason: String) async {
         let id = scope.id
-        cancelling.insert(id)
-        questionDelivery?.task.cancel()
+        guard finalizing[id] == nil, cancellationReasons[id] == nil else { return }
+        cancellationReasons[id] = reason
         taskPhases[id] = "cancelling"
         if let worker = workers[id] {
             worker.cancel()
@@ -52,10 +52,9 @@ extension WriterAgent {
                     } catch { failures[id] = String(describing: error) }
                 }
                 workers.removeValue(forKey: id)
-                startReports()
             }
         }
-        if cancelling.contains(id) {
+        if cancellationReasons[id] != nil {
             await island.update(
                 delegateID: id, phase: .cancelling, step: "Stopping the model and closing file operations.")
         }
@@ -76,7 +75,7 @@ extension WriterAgent {
     }
     private func expireBackground(_ id: String, token: UUID) async {
         guard lifecycle == .running, backgroundRuns[id] == token, let worker = workers[id],
-            !finalizing.contains(id), !cancelling.contains(id), !suspending.contains(id),
+            finalizing[id] == nil, cancellationReasons[id] == nil, !suspending.contains(id),
             expiredBackgroundRuns.insert(id).inserted
         else { return }
         worker.cancel()

@@ -17,6 +17,6 @@ The Photography completion fixture uses the localized wording “App相册”. I
 - [StorageSchemaTests.swift](StorageSchemaTests.swift) owns the direct-store history workflow fixture used to verify that a conversation detail can retrieve its logged image.
 - [WorkspaceRepositoryTests.swift](WorkspaceRepositoryTests.swift) checks content timestamps and Writer list paging after an older workspace changes.
 
-DatabaseTableRecordTests verifies that Writer terminal records go only to writer_executions and that cleanup can finish after a permission-retirement failure is recorded as cleanup_failed.
+DatabaseTableRecordTests verifies Writer request recovery and retirement independently of task outcomes. SQLiteRecordTests exercises cancellation in memory and SQLite, session isolation, concurrent roles, appending requirements, fenced completion and recovery. The legacy conversation fixture verifies message preservation while dropping old task data.
 
-Failed Writer history is checked against a temporary SQLite database for empty edits, render diagnostics and a host refusal.
+Failed Writer history uses a task opening request and a runtime failure without a closing call. A temporary SQLite database checks empty edits, render diagnostics and a host refusal.

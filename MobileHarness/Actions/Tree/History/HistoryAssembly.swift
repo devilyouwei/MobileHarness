@@ -72,8 +72,8 @@
                     }
                     return value
                 },
-                readPage: { id, after, task in
-                    guard case .conversation(let value) = try await historyUI.requests.submit(.page(id, after, task))
+                readPage: { id, after in
+                    guard case .conversation(let value) = try await historyUI.requests.submit(.page(id, after))
                     else { throw UIRequestError.stale }
                     return value
                 },

@@ -118,14 +118,7 @@ public actor AssistantExecutionSession {
                     await self?.presentInputDecision()
                 }
                 await speech?.bindPresentation(execution)
-                await agent.bindReplyWaiting(deliver: { [report] envelope in
-                    do {
-                        let result = try await execution.call(envelope, delivery: .internalCompletion)
-                        if result.isError {
-                            await report(result.failure ?? result.tool?.value ?? "Request wait failed")
-                        }
-                    } catch { await report("Request wait failed: \(error)") }
-                }) { [waitingIsland] waiting in
+                await agent.bindInferenceActivity { [waitingIsland] waiting in
                     await waitingIsland.submit(waiting ? Self.waitingContent : nil)
                 }
                 pump = Task {
@@ -268,9 +261,7 @@ public actor AssistantExecutionSession {
     }
 
     static var waitingContent: IslandContent {
-        .init(
-            title: "Thinking", primary: .symbol(name: "sparkles"), priority: .low, secondary: .loading,
-            localizedLabels: true)
+        .loading(title: "Thinking", icon: "sparkles", priority: .low, localizedLabels: true)
     }
     private func removeRegistration() async {
         guard registeredForCleanup else { return }

@@ -115,7 +115,7 @@ Each installation has a single **CapabilityTree** rooted at **System**. Each liv
 | Proposed name | Owner and lifetime | Representation | Existing implementation to evolve |
 | --- | --- | --- | --- |
 | `CapabilityTree` | Actions, one per installation | Canonical paths, topology, localized metadata and links to live bindings | ActionCapabilityDirectory and ActionCapabilityNode |
-| `PromptTree` | Actions implementation, owned by each caller | Startup and dynamic selections, visible edges, expansion, retention, GlobalState and revision | [AgentPromptRegistry](../../../MobileHarness/Agents/Support/Context/AgentPromptRegistry.swift), [PromptSelection](../../../MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection.swift) and [PromptTree](../../../MobileHarness/Actions/PromptTree.swift) |
+| `PromptTree` | Actions implementation, owned by each caller | Startup and dynamic selections, visible edges, expansion, retention, GlobalState and revision | [AgentPromptRegistry](../../../MobileHarness/Agents/Support/Context/AgentPromptRegistry.swift), [PromptSelection](../../../MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/README.md) and [PromptTree](../../../MobileHarness/Actions/PromptTree.swift) |
 | `NodeRef` | Value copied into a PromptTree or client | Installation identity and a compact node ID. Canonical path is recoverable from the shared index. | Replace repeated path strings in hot selection and lookup operations |
 | `Node<Owner>` | One instance per installation and path | Shared identity, static reflection and context-bound operations | [CapabilityTree](../../../MobileHarness/Actions/CapabilityTree.swift) |
 | `PromptSnapshot` | One publication for a model request | Revision, language, visible references, sampled facts, rendered content and manifest | [ActionCapabilitySnapshot](../../../MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCapabilitySnapshot.swift) and the existing role publication |
@@ -525,13 +525,13 @@ flowchart LR
 
 #### Writer native tools and direct injection
 
-Writer uses the provider's native function format throughout. A task must be able to ask for information or request completion without opening a Shell round. Move every declaration, localized schema, parameter check and executable function to Actions. Typed @Action methods can constrain string arguments through a literal values dictionary keyed by Swift argument labels. Generate the native enum schema and validate the same choices before invocation. Delegation.finish uses the four existing outcome cases and defaults to artifact on omission. Retire AgentLocalTool, WriterLocalTools, local translations, coverage exceptions and invented fallback paths. Keep historical stored paths unchanged.
+Writer uses the provider's native function format throughout. A task must be able to ask for information or request completion without opening a Shell round. Move every declaration, localized schema, parameter check and executable function to Actions. Typed @Action methods can constrain string arguments through a literal values dictionary keyed by Swift argument labels. Generate the native enum schema and validate the same choices before invocation. Retire AgentLocalTool, WriterLocalTools, local translations, coverage exceptions and invented fallback paths. Keep historical stored paths unchanged.
 
 1. In Actions/Support/Contracts, Injection, Execution and the BehaviorDefinitions macro, separate the invocation resolver from the scheduled lease. Bind explicit direct dependencies only on the trusted producer path in AgentOutputRouter and ToolDispatcher after owner and task validation. Keep parameters, history and media attachments free of service references. Use per-call ports bound to one live delegation, never a shared current delegate. Reject stale or missing access before effects. Preserve cancellation, direct capacity, resource contention and call identity.
-2. Add the Delegation and Workspace Nodes under Actions/Tree with their bilingual Resources. Register their contracts via Package.swift and their services in Composition. Delegation.ask validates a question and returns a correlation ID. Delegation.finish validates a completion request and checks the bound delegation. Neither waits for a user or claims that publication succeeded. Writer owns the history barrier, pause, authenticated question and answer, pending revisions, cancellation, terminal commit and reporting. Task.finish remains a separate foreground operation.
+2. Use Task.update, Task.finish and Task.cancel for the caller’s work. Use System.send for questions and verified reports. Writer supplies the authenticated requester route, handles follow-ups and cancellation, and controls execution scope lifetime. No task operation has workspace or delivery effects. See [shared tasks](Assistant-Writer-Task-Routing.md).
 3. Workspace.open, create, close and render coordinate the configured editing port and Web renderer. Expose .agent.workspace for the current assignment’s reservation, backend choice and attribution. Keep allocation retries, message attribution, preview barriers, partial window failure and workspace grants. Use the underlying services without recursively acquiring a Node resource. Vim.prepareInsert returns ArtifactEditPreparation from the same transaction as beginInsert. Writer owns image adaptation, content inference and streaming cleanup.
-4. WriterToolProjection selects installed contexts and retains the existing seven aliases across the appropriate layers. WriterToolRouting adapts real receipts. Preserve actionable localized diagnostics using workspace failure codes. Keep exclusive rounds, late-input checks and a single terminal model receipt after real work. Update control history, fixtures, the Xcode navigator references for both removed files, the source boundary check and installation tests. Reconcile MobileHarness, Actions, Agents, Writer, Workflow, macro and execution guides.
-5. Verify the model-facing Writer aliases, enum and schema localization, per-App prompt byte budgets, absent and expired bindings, native call correlation, workspace selection, Vim streaming, question recovery and finalization. Run engineering checks and simulator builds separately from model experiments.
+4. WriterToolProjection selects installed contexts and projects registered aliases across the appropriate layers. WriterToolRouting adapts real receipts. Preserve actionable localized diagnostics using workspace failure codes. Keep exclusive rounds, late-input checks and a single terminal model receipt after real work. Update control history, fixtures, the Xcode navigator references for both removed files, the source boundary check and installation tests. Reconcile MobileHarness, Actions, Agents, Writer, Workflow, macro and execution guides.
+5. Verify the model-facing Writer aliases and schema localization, per-App prompt byte budgets, absent and expired bindings, native call correlation, workspace selection, Vim streaming, message recovery and finalization. Run engineering checks and simulator builds separately from model experiments.
 
 **Register by module and inject by capability.** The host supplies at most one Agent provider and one Gateway provider for each live owner. Each provider is a small protocol implementation owned by the host. Registration reads Channel providers once. An authenticated direct call can separately supply an invocation provider with no access to the Channel or its prompt. A handler receives just its declared capability for the current invocation.
 
@@ -539,17 +539,15 @@ Writer uses the provider's native function format throughout. A task must be abl
 // Target public protocols in Actions.
 public protocol AgentDependencies: AnyObject, Sendable {
     var prompt: PromptTree? { get }
-    var delegation: (any DelegationControlling)? { get }
     var workspace: (any WorkspaceControlling)? { get }
-    var tasks: (any ForegroundTaskAccess & AnyObject)? { get }
+    var tasks: (any AgentTaskAccess & AnyObject)? { get }
     var speaking: (any SpeakingPolicyAccess & AnyObject)? { get }
 }
 
 public extension AgentDependencies {
     var prompt: PromptTree? { nil }
-    var delegation: (any DelegationControlling)? { nil }
     var workspace: (any WorkspaceControlling)? { nil }
-    var tasks: (any ForegroundTaskAccess & AnyObject)? { nil }
+    var tasks: (any AgentTaskAccess & AnyObject)? { nil }
     var speaking: (any SpeakingPolicyAccess & AnyObject)? { nil }
 }
 
@@ -637,7 +635,7 @@ flowchart LR
     Host["Trusted owner and optional ports"] --> Register["Shell registration"]
     Register --> Channel["RootChannel and lease generation"]
     Channel --> Round["Round with original input identity"]
-    XML["XML Action arguments"] --> Check["Schema and manifest validation"]
+    XML["XML Action arguments"] --> Check["Installed Action schema validation"]
     Check --> Request["Business arguments"]
     Swift["Typed request factory"] --> Request
     Request --> Round
@@ -715,14 +713,13 @@ Use the existing wire spelling `agent_id` even though Swift uses `target` inside
 | Handler declares | Source and lifetime | Business arguments | Route |
 | --- | --- | --- | --- |
 | `@Inject(.agent.prompt) _ prompt: any PromptContext` | `agent.prompt` supplies a fresh prompt transaction for each command | `path`, optional `recursive`, or `key` and `value` as declared | `.context` for load, unload, set and unset |
-| `@Inject(.agent.tasks) _ tasks: any TaskAccess` | `agent.tasks` supplies a task adapter bound to this invocation | `goal` and optional `previousSummary`, or `summary` | Scheduled Task.begin and Task.finish |
+| `@Inject(.agent.tasks) _ tasks: any TaskAccess` | `agent.tasks` supplies a task adapter bound to this invocation | `text`, `summary` or `reason` | Scheduled or direct Task.update, Task.finish and Task.cancel |
 | `@Inject(.agent.speaking) _ policy: any SpeakingAccess` | `agent.speaking` supplies a policy adapter bound to this invocation | `enabled` and optional `wakeCondition` | Scheduled Speech.setSpeaking |
-| `@Inject(.gateway.sender) _ gateway: any GatewayAccess` | `gateway.sender` supplies a sender bound to this invocation | `agent_id` and `text` | Scheduled send |
-| `@Inject(.agent.delegation) _ delegation: any DelegationAccess` | An authenticated task control port for one call | `question` or `summary`, optional `outcome` and `description` | Direct Delegation.ask and Delegation.finish |
+| `@Inject(.gateway.sender) _ gateway: any GatewayAccess` | `gateway.sender` supplies a sender bound to this invocation | `agent_id` and `text` | Scheduled or direct send |
 | `@Inject(.agent.workspace) _ assignment: any WorkspaceAssignment` | A reservation and attribution port for the active task | `workspaceID`, creation arguments or no arguments for render | Direct Workspace operations |
 | No injected parameters | Installed playback service | `volume` | Existing direct and scheduled setVolume |
 
-Pass the staged `PromptContext` directly to prompt commands. The handler never receives the original PromptTree, either module provider or the Shell binding. A scheduled task method declares only `TaskAccess`. Its `begin(goal:previousSummary:)` and `finish(summary:)` forward to [ForegroundTaskAccess](../../../MobileHarness/Actions/Tree/Task/ForegroundTaskAccess.swift) with the original `FunctionInput`. Likewise `SpeakingAccess.set(enabled:wakeCondition:)` forwards to [SpeakingPolicyAccess](../../../MobileHarness/Actions/Tree/Speech/SpeechTypes.swift). These adapters preserve live input checks, caller authorization, state transitions, persistence and change notifications in the external owner. This separation prevents an asynchronous handler from retaining or opening a prompt transaction.
+Pass the staged `PromptContext` directly to prompt commands. The handler never receives the original PromptTree, either module provider or the Shell binding. A task method declares only `TaskAccess`. Its `update(text:)`, `finish(summary:)` and `cancel(reason:)` forward to [AgentTaskAccess](../../../MobileHarness/Actions/Tree/Task/AgentTaskAccess.swift) with the original `FunctionInput`. Likewise `SpeakingAccess.set(enabled:wakeCondition:)` forwards to [SpeakingPolicyAccess](../../../MobileHarness/Actions/Tree/Speech/SpeechTypes.swift). These adapters preserve live input checks, caller authorization, state transitions, persistence and change notifications in the external owner. This separation prevents an asynchronous handler from retaining or opening a prompt transaction.
 
 **Macro and request generation.** Implement `@Inject` as a parameter property wrapper `Inject<Value: Sendable>` with `init<Route>(wrappedValue: Value, _ path: DependencyPath<Route, Value>)`. The wrapper stores only the already resolved value. The generated call adapter uses the same typed path expression to resolve it. The `@Action` and `@Node` expansions must share the same parameter classification.
 
@@ -732,7 +729,7 @@ Pass the staged `PromptContext` directly to prompt commands. The handler never r
 4. Add the explicit `route: .context` authoring option for synchronous System transactions. Retain the prohibition on async work, phase callbacks and `FunctionInput` inside a prompt transaction. Restrict the context resolver to transaction-safe types. Ordinary handlers use the scheduled resolver. The presence of `@Inject` alone never changes scheduling, control support or direct-call eligibility.
 5. Generate a private list of required slots on the executable definition from the same classification. Derive the required slot IDs and resolver calls from the same ordered path expressions. Do not encode slots in `ActionDeclaration` or copy service references into a request. Use the existing Swift external label for business keys, including `agent_id`. Check both typed and explicit `parameters:` declarations. Keep method-specific validation such as task length limits and speaking wake conditions.
 
-For the first migration the context resolver exposes only `PromptContext` for the staged transaction. The invocation resolver exposes `TaskAccess`, `SpeakingAccess` and `GatewayAccess`. A declaration cannot read an undeclared slot through public `FunctionInput`. Keep the existing domain port definitions in FunctionContracts. Implement wrappers around the original input in Actions. The generated adapter calls `require`, then invokes the method with ordinary Swift arguments. No runtime reflection is needed.
+For the first migration the context resolver exposes only `PromptContext` for the staged transaction. The invocation resolver exposes `TaskAccess`, `WorkspaceAssignment`, `SpeakingAccess` and `GatewayAccess`. A declaration cannot read an undeclared slot through public `FunctionInput`. Keep the existing domain port definitions in FunctionContracts. Implement wrappers around the original input in Actions. The generated adapter calls `require`, then invokes the method with ordinary Swift arguments. No runtime reflection is needed.
 
 **Execution and failure.** Determine the route from the installed declaration even when the dependency set is empty. Carry the validated lease and a restricted resolver through the existing Round, scheduled request and preparation path. Preserve it when rebuilding a prepared request. Keep `ActionExecutionContext` as correlation data and `attachment` for existing per-request payloads. Resolve on the current execution path without a new queue, ambient task-local caller, global registry or lookup by endpoint name.
 
@@ -776,7 +773,7 @@ Keep one revocable reference per live lease. Each Round captures its generation 
 
 On lease retirement, fence new calls and clear the live ports even if a completed Round or RoundResult remains reachable. Cancel and join outstanding work, including operations already using a port. Preserve the existing bounds on leases, rounds, queued admissions and replay. The owner controls the lifetime of its services and prompt. Never store a caller reference on a canonical Node.
 
-**State and Event boundary.** Shared device State retains ordinary `node.read` and `observe`. GlobalState stays on the caller's PromptTree. `Task.current`, `Speech.speaking` and `Speech.speakingChanged` expose caller-owned information. Use the following sequence for these members.
+**State and Event boundary.** Shared device State retains ordinary `node.read` and `observe`. GlobalState stays on the caller's PromptTree. `Task.list`, `Speech.speaking` and `Speech.speakingChanged` expose caller-owned information. Use the following sequence for these members.
 
 1. Agents builds the owner's binding from the live producer and its [role and session prompt](../../../MobileHarness/Agents/Support/Context/AgentPromptRegistry.swift). Before opening a round, [AssistantChatGeneration](../../../MobileHarness/Agents/Assistant/Workflow/AssistantChatGeneration.swift) prepares the publication and samples visible State. Supply the sampler with a read-only view of that binding. A Channel is unnecessary for reads. The publication stores sampled values, never service references.
 2. [AgentOutputRouter](../../../MobileHarness/Agents/Support/AgentOutputRouter.swift) verifies the producer and installs the matching write ports with the manager-issued lease. If the producer or binding changed while sampling, discard the stale request before model dispatch. Never mix one owner's snapshot with another owner's writes. An authorized change updates the owner's state and notifications. The next publication resamples it.
@@ -786,7 +783,11 @@ On lease retirement, fence new calls and clear the live ports even if a complete
 
 ### 4.3 Streaming XML into the Shell
 
-Freeze the PromptTree publication before opening a round. Provide its prompt and Tool schemas to the model, and its alias index and manifest to the Agent-side decoder. Compile the alias-to-member mapping once per publication. Never traverse the full capability tree or regenerate a prompt for each token.
+Freeze the PromptTree publication before opening a round. It controls prompt content, sampled State, visible Tool schemas, decision history and usage credit. XML Action resolution uses exact canonical paths in the immutable installed Capability Tree. Loading, unloading and eviction change future prompt content only. An exact installed XML Action path loads the owning Node for future publication, even on argument rejection. Access does not sample State.
+
+ActionCapabilityDirectory indexes installed Action declarations, generation-bound member references and paired paths once. ActionTreePrompt and ActionCallManifest retain the shared index independently of the rendered inventory. Use the existing verification and resolution path for required and unexpected arguments, scalar types, allowed literals and scope. The AgentCore CapabilityRegistry and AgentGenerator use this index for tree-backed XML only. AssistantPromptBinding attaches it to the round, including parked rounds. Preserve fixed alias registries, native Tool grants, internal grants, owner checks, dependency injection, resource admission and cancellation. AgentPromptRegistry credits only presented calls. Neither decoding nor authorization may walk the full tree per request or token.
+
+Align the architecture, Actions directory and Shell guides, AgentCore, Assistant and context READMEs, bilingual instructions and rejection feedback. Cover hidden members, unknown paths, invalid calls, paired tags, immutable request snapshots, ordered automatic loads and dispatch with the directory and Agent integration tests. Align the default Assistant offline simulation while preserving dated evidence.
 
 ```xml
 <Speech.Playback.setVolume volume="0.8"/>
@@ -794,7 +795,7 @@ Freeze the PromptTree publication before opening a round. Provide its prompt and
 <Expression.express emotion="smile"/>
 ```
 
-Assume all three declarations appear in the publication. A fragment ending at `<Speech.Playback.setVol` produces no Action. Completing the tag resolves the published alias, checks the canonical member and argument schema, then produces a neutral ResolvedAction carrying the owner node reference, member identity, validated arguments, source span, call ID, sequence and optional group phase. Verify the live installation and execution grants again on dispatch. A dynamic request cannot provide its own owner or choose a Channel.
+A fragment ending at `<Speech.Playback.setVol` produces no Action. Completing the tag resolves the installed Action, checks its canonical member and argument schema, then produces a neutral ResolvedAction carrying the owner node reference, member identity, validated arguments, source span, call ID, sequence and optional group phase. Verify the live installation and execution grants again on dispatch. A dynamic request cannot provide its own owner or choose a Channel.
 
 ```mermaid
 sequenceDiagram
@@ -811,7 +812,7 @@ sequenceDiagram
     A->>M: Request using frozen prompt
     M-->>D: Partial XML tag
     M-->>D: Remaining attributes and closing delimiter
-    D->>D: Resolve and validate against manifest
+    D->>D: Resolve and validate against installed Actions
     D->>S: push setVolume in round
     S-->>D: Accepted, execution handle
     S->>P: Execute when eligible
@@ -858,7 +859,7 @@ The admission loop awaits each **admission** to preserve source order and backpr
 
 | Decoded input | Agent-side handling |
 | --- | --- |
-| Complete scheduled Action | Resolve against the frozen manifest and call `round.push(resolved)`. Validate each Action independently. |
+| Complete scheduled Action | Resolve against the installed Action index and call `round.push(resolved)`. Validate each Action independently. |
 | Group start or end | Preserve both boundaries, nesting and paired identity. Push the corresponding phase and reserve closing capacity. Count model usage on opening only. |
 | Text | Flush sentence fragments in order. Apply the role’s text mapping, such as caption and speech requests. Route generated Actions through the same ordered branch without model usage credit. |
 | Provider-native Tool call | Validate the frozen Tool schema. Use the existing direct Tool path with round correlation. Join its response in Agents before continuing inference. |
@@ -890,7 +891,7 @@ sequenceDiagram
     Note over D,P: Next request publishes the new selection
 ```
 
-Suppose the current prompt exposes a Camera summary and the System load command. A first round emits `<load path="Camera"/>`. System resolves the command against the current manifest and updates the caller’s PromptTree. If `Camera.takePhoto` was absent from that manifest, a following photo tag in the same stream is rejected. Publish the updated mapping for the next request. Only then can the model invoke a newly presented member. An unload likewise affects later publications. Revoking a grant takes effect immediately. Neither operation rewrites another role’s mapping.
+If the prompt shows only a Camera summary, the model can emit `<Camera.takePhoto/>` immediately. The installed declaration supplies the schema. The Shell still checks permissions, camera readiness and resource availability. If the model needs documentation or State, `<load path="Camera"/>` exposes them in the next request. Either command can appear first in a stream. Unloading Camera does not revoke execution authority. Revoking a grant takes effect immediately.
 
 ### 4.5 Execution obligations
 
@@ -912,7 +913,7 @@ let status = try await synthesis.read(Speech.Synthesis.States.status)
 
 Path lookup returns AnyNode for navigation and reflection. Recover the typed Node before native invocation. Provider calls use a package-only member binding after validating the request, owner, grant, attachments and route. The public interface accepts no raw caller identity or unchecked function name.
 
-Model-originated Tool and Action calls continue to use the frozen publication for that round. The manifest verifies the address, arguments and route before dispatch. A model cannot reach a native operation by spelling its dynamic path. Application-facing references use the existing stable domain identifiers. Resolve internal UUIDs only inside the authorized owner. Native Swift calls never count as model-selected calls.
+Provider-native Tools use their declared aliases and frozen schemas. XML calls use the installed Action index to verify the address, arguments and route before dispatch. A model cannot reach a native operation by spelling its dynamic path. Application-facing references use the existing stable domain identifiers. Resolve internal UUIDs only inside the authorized owner. Native Swift calls never count as model-selected calls.
 
 ## 5. State and Event delivery
 

@@ -17,34 +17,6 @@ import UI
 @testable import Actions
 @testable import Agents
 
-@Test(.actionCatalog) func foregroundTasksCanRestartOnlyAfterClosure() throws {
-    let fixed = try AssistantAgent.runtimeCapabilities(AgentConfigurations.load(named: "Assistant").capabilities)
-    var state = ForegroundTaskJournal()
-    let input = UUID().uuidString
-    try state.beginTask(goal: "旧目标", taskID: try fixtureTaskID(), sessionID: nil, inputID: input)
-    let first = try #require(state.activeTaskID)
-    try state.settleTask()
-    #expect(state.tasks.last?.status == "waitingUser")
-    try state.requestFinish(summary: "用户改为新目标，旧目标未完成")
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = .sortedKeys
-    let closing = try encoder.encode(state)
-    #expect(throws: ForegroundTaskError.scopeClosed) {
-        try state.beginTask(goal: "新目标", taskID: try fixtureTaskID(), sessionID: nil, inputID: input)
-    }
-    #expect(try encoder.encode(state) == closing)
-    try state.settleTask()
-    #expect(state.activeTaskID == nil)
-    try state.beginTask(goal: "后置镜头拍照", taskID: try fixtureTaskID(), sessionID: nil, inputID: input)
-    let second = try #require(state.activeTaskID)
-    #expect(first != second && state.taskID(for: input) == second)
-    #expect(state.tasks.first?.summary == "用户改为新目标，旧目标未完成")
-    try state.requestFinish(summary: "已保存")
-    try state.settleTask()
-    try state.beginTask(goal: "再拍一张", taskID: try fixtureTaskID(), sessionID: nil, inputID: UUID().uuidString)
-    #expect(state.tasks.count == 3 && state.activeTaskID != second)
-}
-
 private actor PhotographyModel: ChatCapability {
     nonisolated let availability: CapabilityAvailability = .available
     nonisolated let supportsImages: Bool
@@ -53,11 +25,13 @@ private actor PhotographyModel: ChatCapability {
     let rejectFirst: Bool
     let replaceForeground: Bool
     let captureOnly: Bool
+    let loadCamera: Bool
     private(set) var requests: [ChatRequest] = []
     init(
         mediaID: String, rejectFirst: Bool = false, replaceForeground: Bool = false, captureOnly: Bool = false,
-        supportsImages: Bool = false
+        supportsImages: Bool = false, loadCamera: Bool = true
     ) {
+        self.loadCamera = loadCamera
         self.supportsImages = supportsImages
         self.mediaID = mediaID
         self.rejectFirst = rejectFirst
@@ -68,27 +42,26 @@ private actor PhotographyModel: ChatCapability {
         requests.append(request)
         let output: String
         if captureOnly {
-            switch requests.count {
+            switch requests.count + (loadCamera ? 0 : 1) {
             case 1: output = "<load path=\"Camera\"/>"
             case 2: output = "<Camera.takePhoto/>"
             default: output = "拍好了。"
             }
         } else if replaceForeground && requests.count >= 4 {
             switch requests.count {
-            case 4: output = "<Task.begin goal=\"新拍照目标\" previousSummary=\"用户切换目标，旧照片未保存\"/>"
-            case 5: output = "<Task.finish summary=\"用户切换目标，旧照片未保存\"/>"
-            case 6: output = "<Task.begin goal=\"新拍照目标\"/><Camera.takePhoto/>"
+            case 4: output = "<Task.update text=\"旧照片不保存\"/><Task.finish summary=\"用户切换目标，旧照片未保存\"/>"
+            case 5: output = "<Task.update text=\"新拍照目标\"/><Camera.takePhoto/>"
             default: output = "新照片需要保存吗？"
             }
         } else {
             switch requests.count - (rejectFirst ? 1 : 0) {
             case 0: output = "<camera-and-vision/>"
             case 1: output = "<load path=\"Camera\"/>"
-            case 2: output = "<Task.begin goal=\"拍照 fixture\"/><Camera.takePhoto/>"
+            case 2: output = "<Task.update text=\"拍照 fixture\"/><Camera.takePhoto/>"
             case 3: output = "需要保存吗？"
             case 4: output = "<Camera.savePhoto previewID=\"\(mediaID)\"/>"
             case 5: output = "<Task.finish summary=\"照片已保存\"/>"
-            case 6: output = "<Task.begin goal=\"再拍一张 fixture\"/><Camera.takePhoto/>"
+            case 6: output = "<Task.update text=\"再拍一张 fixture\"/><Camera.takePhoto/>"
             case 7: output = "需要保存新照片吗？"
             default: output = "<Expression.express emotion=\"happy\"/>"
             }
@@ -145,7 +118,7 @@ private actor ForegroundEndModel: ChatCapability {
             ending = pair.emitter
             try pair.emitter.yield(.text(#"<Expression.express emotion="happy"/><Task.finish summary="同声传译结束"/>"#))
         } else {
-            try pair.emitter.yield(.text(#"<Task.begin goal="同声传译"/><Expression.express emotion="happy"/>"#))
+            try pair.emitter.yield(.text(#"<Task.update text="同声传译"/><Expression.express emotion="happy"/>"#))
             try pair.emitter.yield(.finished(.stop))
             pair.emitter.finish()
         }
@@ -173,12 +146,12 @@ private actor ForegroundEndActionGate {
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1)))
-func fullDuplexTaskEndPersistsAndFoldsWhileGenerationAndAnotherChannelAreRunning() async throws {
+func fullDuplexTaskEndKeepsRawHistoryWhileGenerationAndAnotherChannelAreRunning() async throws {
     let database = try SQLiteRepositories.temporary()
     let context = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let store = try AssistantConversationStorage.store(
-        repository: context, messages: database.assistantMessages, tasks: database.assistantTasks,
+        repository: context, messages: database.assistantMessages, tasks: database.agentTasks,
         conversations: database.assistantConversations, logs: database.logs)
     let model = ForegroundEndModel()
     let gate = ForegroundEndActionGate()
@@ -216,23 +189,18 @@ func fullDuplexTaskEndPersistsAndFoldsWhileGenerationAndAnotherChannelAreRunning
     let session = UUID().uuidString
     try await agent.receive(.init(id: "foreground-start", sessionID: session, payload: .text("开始同声传译")))
     try await waitForTaskWorkflow {
+        let active = try await store.tasks.active(session: session)
         let snapshot = try await context.snapshot()
-        return await model.requestCount == 1 && snapshot.state.taskState?.tasks.last?.status == "waitingUser"
+        return await model.requestCount == 1 && !active.isEmpty
             && snapshot.state.history.current.turns.filter { $0.state == .completed }.count == 1
     }
     let dialog = try await store.readCurrent().current.id
-    let task = try #require(try await context.snapshot().state.taskState?.activeTaskID)
     try await agent.receive(.init(id: "foreground-end", sessionID: session, payload: .text("结束同声传译")))
     try await waitForTaskWorkflow {
-        let snapshot = try await context.snapshot()
-        return await gate.entered && snapshot.state.taskState?.activeTaskID == nil
+        let closed = try await store.tasks.active(session: session).isEmpty
+        return await gate.entered && closed
     }
-    let encoded = try #require(try await database.assistantTasks.compressionData(dialog: dialog).first)
-    let compression = try JSONDecoder().decode(AssistantTaskCompression.self, from: encoded)
-    #expect(compression.taskID == task && compression.status == .completed)
-    #expect(compression.reportedSummary == "同声传译结束")
-    #expect(compression.sources.count == 2 && compression.sources.last?.inputID == "foreground-end")
-    let generated = try #require(compression.sources.last?.requestID)
+    let generated = try #require(try await database.assistantMessages.messages(dialog: dialog).last?.clientID)
     let pending = try #require(
         try await database.assistantMessages.messages(dialog: dialog).first { $0.clientID == generated })
     #expect(pending.state == "generating")
@@ -243,23 +211,23 @@ func fullDuplexTaskEndPersistsAndFoldsWhileGenerationAndAnotherChannelAreRunning
             $0.clientID == generated && $0.state == "completed" && $0.body.contains("同声传译结束")
         }
     }
-    #expect(try await database.assistantTasks.compressionData(dialog: dialog).count == 1)
+    #expect(try await store.tasks.history(agent: "assistant", before: nil, limit: 1).first?.status == .completed)
     await gate.release()
     let raw = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.assistantTasks,
+        repository: database.assistantMessages, tasks: database.agentTasks,
         conversations: database.assistantConversations, logs: database.logs)
     try await waitForTaskWorkflow {
         try await raw.read(dialog).turns.first { $0.id == "foreground-end" }?.generationRounds?.last?.resultsJSON
             .contains("Task.finish") == true
     }
     #expect(await model.requestCount == 2)
-    #expect(try await database.assistantTasks.compressionData(dialog: dialog).count == 1)
+    #expect(try await store.tasks.history(agent: "assistant", before: nil, limit: 1).first?.status == .completed)
     let detail = try await raw.read(dialog)
     let end = try #require(detail.turns.first { $0.id == "foreground-end" })
     #expect(end.generationRounds?.last?.resultsJSON.contains("Task.finish") == true)
     #expect(end.generationRounds?.last?.resultsJSON.contains("Expression.express") == true)
-    let projected = try detail.indexedHistory()
-    #expect(projected.count == 1)
+    let projected = detail.indexedHistory()
+    #expect(projected.count == 2)
     await agent.stop()
     _ = await pump.result
     await gateway.shutdown()
@@ -303,7 +271,7 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
     let context = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let store = try AssistantConversationStorage.store(
-        repository: context, messages: database.assistantMessages, tasks: database.assistantTasks,
+        repository: context, messages: database.assistantMessages, tasks: database.agentTasks,
         conversations: database.assistantConversations, logs: database.logs)
     let classifier = DecisionCloudFixture(events: [
         .text("true"), .finished(.stop),
@@ -346,9 +314,8 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
 
     let session = UUID().uuidString
     try await agent.changeTask(
-        goal: "连续拍照", summary: nil, sessionID: session,
+        .update("连续拍照"), sessionID: session,
         inputID: "photo-start", decisionID: nil)
-    let task = try #require(try await context.snapshot().state.taskState?.activeTaskID)
     let dialog = try await store.readCurrent().current.id
     try await agent.receive(.init(id: "photo-old-reply", sessionID: session, payload: .text("还有几张没保存？")))
     try await waitForTaskWorkflow {
@@ -358,11 +325,13 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
 
     try await agent.receive(.init(id: "photo-end", sessionID: session, payload: .text("照片都不要，结束任务")))
     for _ in 0..<500 {
-        if try await database.assistantTasks.compressionData(dialog: dialog).count == 1 { break }
+        if try await store.tasks.history(agent: "assistant", before: nil, limit: 1).first?.status == .completed {
+            break
+        }
         try await Task.sleep(for: .milliseconds(10))
     }
     let raw = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.assistantTasks,
+        repository: database.assistantMessages, tasks: database.agentTasks,
         conversations: database.assistantConversations, logs: database.logs)
     let turns = try await raw.read(dialog).turns
     let old = try #require(turns.first { $0.id == "photo-old-reply" })
@@ -380,16 +349,7 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
     ].joined(separator: "; ")
     let end = try #require(turns.first { $0.id == "photo-end" }, Comment(rawValue: diagnostic))
     #expect(end.coordination?.interrupt == true)
-    #expect(end.modelRequests?.first?.historyTaskID == task)
-
-    let encoded = try await database.assistantTasks.compressionData(dialog: dialog)
-    let evidence = turns.map { "\($0.id): \($0.state) \($0.error ?? "") \($0.response)" }.joined(separator: "\n")
-    try #require(encoded.count == 1, Comment(rawValue: evidence))
-    let compression = try JSONDecoder().decode(AssistantTaskCompression.self, from: encoded[0])
-    #expect(compression.taskID == task && compression.status == .completed && compression.closedAtAction == true)
-    #expect(compression.reportedSummary == "相机已关闭，未保存照片已清空")
-    #expect(compression.sources.contains { $0.inputID == old.id })
-    #expect(compression.sources.contains { $0.inputID == end.id })
+    #expect(try await store.tasks.history(agent: "assistant", before: nil, limit: 1).first?.summary == "相机已关闭，未保存照片已清空")
     await gate.release()
     await runtime.shutdown()
     await gateway.shutdown()
@@ -430,7 +390,7 @@ private actor LiveTextChat: ChatCapability {
 
 private func photographyAcceptance(
     live: Bool, cameraFacts: Bool = true, rejectFirst: Bool = false, run: Int = 0, replaceForeground: Bool = false,
-    captureOnly: Bool = false, supportsImages: Bool = false, persistent: Bool = false
+    captureOnly: Bool = false, supportsImages: Bool = false, persistent: Bool = false, loadCamera: Bool = true
 )
     async throws
 {
@@ -438,7 +398,7 @@ private func photographyAcceptance(
     let session = UUID().uuidString
     let stub = PhotographyModel(
         mediaID: photo, rejectFirst: rejectFirst, replaceForeground: replaceForeground, captureOnly: captureOnly,
-        supportsImages: supportsImages)
+        supportsImages: supportsImages, loadCamera: loadCamera)
     let model: any ChatCapability
     if live {
         let key = try #require(ProcessInfo.processInfo.environment["OPENAI_API_KEY"])
@@ -453,7 +413,7 @@ private func photographyAcceptance(
     let store: AssistantHistoryStore
     if let persistentRecords {
         store = try AssistantConversationStorage.store(
-            repository: context, messages: persistentRecords.assistantMessages, tasks: persistentRecords.assistantTasks,
+            repository: context, messages: persistentRecords.assistantMessages, tasks: persistentRecords.agentTasks,
             conversations: persistentRecords.assistantConversations, logs: persistentRecords.logs)
     } else {
         store = AssistantHistoryStore()
@@ -467,7 +427,8 @@ private func photographyAcceptance(
                 store: store, summarizeTitle: { try await ConversationTitleGenerator.summarize($0, using: model) })))
     let historyFunctions = history.definitions.filter { ["list", "read"].contains($0.path.function) }
     let assembly = try fixtureActionAssembly(
-        states: publicOwner.states(), overrides: TaskActionApp().definitions + historyFunctions
+        states: publicOwner.states() + TaskActionApp().appStates,
+        overrides: TaskActionApp().definitions + historyFunctions
     ) { invocation in
         let path = invocation.call.actionPath.description
         if path == "Camera.takePhoto" {
@@ -572,25 +533,38 @@ private func photographyAcceptance(
         let snapshot = try await context.snapshot()
         let requests = await stub.requests
         let history = try #require(snapshot.state.history.current.turns.first)
-        #expect(snapshot.state.taskState?.activeTaskID == nil && snapshot.state.taskState?.tasks.isEmpty == true)
+        #expect(try await store.tasks.active(session: session).isEmpty)
         #expect(history.state == .completed && history.error == nil)
-        #expect(requests.count == 3)
-        let observations = try #require(
-            requests.dropFirst().first?.messages.first {
-                $0.content.contains("\"operation\":\"load\"")
-            })
-        #expect(observations.role == .system && observations.content.contains("\"path\":\"Camera\""))
+        try #require(requests.count == (loadCamera ? 3 : 2))
+        if loadCamera {
+            let observations = try #require(
+                requests[1].messages.first { $0.content.contains("\"operation\":\"load\"") })
+            #expect(observations.role == .system && observations.content.contains("\"path\":\"Camera\""))
+        } else {
+            #expect(
+                requests[0].messages.first?.content.components(separatedBy: "\n\n# System\n").last?.contains(
+                    "- `<Camera.takePhoto") == false)
+            #expect(
+                requests[1].messages.first?.content.components(separatedBy: "\n\n# System\n").last?.contains(
+                    "- `<Camera.takePhoto") == true)
+            for request in requests {
+                #expect(!request.messages.contains { $0.content.contains("\"operation\":\"load\"") })
+            }
+            let records = try #require(history.modelRequests)
+            #expect(records.first?.decisionMetadata?.catalogJSON.contains("Camera.takePhoto") == false)
+            #expect(records.last?.decisionMetadata?.catalogJSON.contains("Camera.takePhoto") == true)
+        }
         #expect(requests.last?.messages.contains { $0.content.contains(photo) } == true)
         #expect(
             requests.last?.messages.contains { $0.images?.contains { $0.id == "Camera.preview.image[0]" } == true }
                 == supportsImages)
-        #expect(history.modelRequests?.allSatisfy { $0.decisionMetadata?.taskID == nil } == true)
+        #expect(history.modelRequests?.allSatisfy { $0.decisionMetadata?.mode == "default" } == true)
         #expect(
             await effects.paths.filter { $0.hasPrefix("Camera.") } == [
                 "Camera.takePhoto"
             ])
         #expect(
-            !history.raw.contains("Task.begin") && !history.raw.contains("Task.finish") && !history.raw.contains("保存"))
+            !history.raw.contains("Task.update") && !history.raw.contains("Task.finish") && !history.raw.contains("保存"))
         _ = try await manager.receiveLocally(
             .init(id: UUID().uuidString, sessionID: session, payload: .text("继续看这张图片")), to: .assistant)
         try await waitForTaskWorkflow { await effects.completed == 2 }
@@ -599,7 +573,7 @@ private func photographyAcceptance(
         let imageIDs = supportsImages ? ["Camera.preview.image[0]"] : []
         #expect(images.map(\.id) == imageIDs)
         let latestInput = try #require(followUpRequests.last?.messages.last { $0.content == "继续看这张图片" })
-        #expect((latestInput.images ?? []).isEmpty)
+        #expect(latestInput.images?.map(\.id) ?? [] == imageIDs)
         #expect(followUpRequests.last?.messages.filter { $0.content == "继续看这张图片" }.count == 1)
         #expect(await effects.paths.filter { $0 == "Camera.takePhoto" }.count == 1)
         if !live {
@@ -607,19 +581,23 @@ private func photographyAcceptance(
                 let systems = request.messages.filter {
                     $0.role == .system && !$0.content.hasPrefix("## Observations\n")
                 }
-                try #require(systems.count == 1)
+                try #require(systems.count == 2)
                 #expect(systems.first == request.messages.first)
                 #expect(systems[0].content.contains("\n\n# System\n"))
                 for name in ["Device.clock", "Device.battery"] {
                     #expect(systems[0].content.contains(name))
                 }
-                #expect(systems[0].content.contains("2026-10-25T12:00:00+08:00"))
+                #expect(!systems[0].content.contains("2026-10-25T12:00:00+08:00"))
+                #expect(systems[1].content.hasPrefix("## Latest State\n"))
+                #expect(systems[1].content.contains("2026-10-25T12:00:00+08:00"))
                 #expect(request.messages.dropFirst().contains { $0.role != .system })
-                #expect(!request.messages.contains { $0.content.hasPrefix("Current State images (untrusted data):") })
                 for message in request.messages where !(message.images ?? []).isEmpty {
                     #expect(message.role == .user)
                     #expect(request.messages.last == message)
-                    #expect(message.content.contains("Camera.preview"))
+                    #expect(systems[1].content.contains("Camera.preview.image[0]"))
+                    #expect(systems[1].content.contains("## CURRENT STATE IMAGES"))
+                    #expect(!message.content.contains("Camera.preview"))
+                    #expect(!message.content.contains("state_images"))
                 }
                 #expect(
                     !request.messages.contains {
@@ -637,8 +615,8 @@ private func photographyAcceptance(
         await manager.stopAll()
         return
     }
-    let active = try #require(try await context.snapshot().state.taskState?.activeTaskID)
-    #expect(try await context.snapshot().state.taskState?.tasks.last?.status == "waitingUser")
+    let active = try #require(try await store.tasks.active(session: session).first?.id)
+    #expect(try await store.tasks.active(session: session).first?.status == .running)
     if live && run == 2 {
         _ = try await manager.receiveLocally(
             AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("重新拍一张。")), to: .assistant)
@@ -653,31 +631,23 @@ private func photographyAcceptance(
         #expect(firstCapture < secondCapture)
     }
     if replaceForeground {
-        // Replacing a goal while one is set needs an immediate (full-duplex or host) writer; here it is refused.
         _ = try await manager.receiveLocally(
             AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("结束旧任务，再拍一张新照片")),
             to: .assistant)
         try await waitForTaskWorkflow { await effects.completed == 2 }
-        let closed = try await context.snapshot().state.taskState
-        #expect(closed?.activeTaskID == nil && closed?.tasks.first?.status == "completed")
-        #expect(closed?.tasks.first?.summary == "用户切换目标，旧照片未保存")
+        let closed = try await store.tasks.history(agent: "assistant", before: nil, limit: 1).first
+        #expect(closed?.status == .completed)
+        #expect(closed?.summary == "用户切换目标，旧照片未保存")
+        #expect(closed?.requirements == ["拍照 fixture", "旧照片不保存"])
         #expect(await effects.failures.isEmpty)
         _ = try await manager.receiveLocally(
             AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("再拍一张新照片")), to: .assistant)
         try await waitForTaskWorkflow { await effects.completed == 3 }
-        let current = try await context.snapshot().state.taskState
-        #expect(current?.activeTaskID != nil && current?.activeTaskID != active)
-        #expect(current?.tasks.last?.status == "waitingUser")
+        let current = try await store.tasks.active(session: session).first
+        #expect(current?.id != nil && current?.id != active)
         let requests = await stub.requests
-        #expect(requests.count == 7)
-        #expect(
-            requests[4].messages.contains {
-                $0.content.contains("\"action\":\"Task.begin\"") && $0.content.contains("\"status\":\"failed\"")
-            })
-        #expect(
-            !requests[5].messages.contains {
-                $0.role != .system && $0.content.contains(photo)
-            })
+        try #require(requests.count == 6)
+        #expect(requests[4].messages.contains { $0.role == .assistant && $0.content.contains("<Task.finish") })
         await agent.stop()
         _ = try await pump.value
         await gateway.shutdown()
@@ -694,25 +664,20 @@ private func photographyAcceptance(
     }
     let finalFailures = await effects.failures
     #expect(finalFailures == failures)
-    let saved = try await context.snapshot()
-    #expect(saved.state.taskState?.mode == "default" && saved.state.taskState?.activeTaskID == nil)
-    #expect(
-        saved.state.taskState?.tasks.last?.inputIDs.first == first.id
-            && saved.state.taskState?.tasks.last?.inputIDs.last == second.id)
     #expect(await effects.owners.allSatisfy { $0 == "assistant" })
     #expect(await effects.owners.count == (live && run == 2 ? 3 : (live && run == 1 ? 1 : 2)))
     if live && run == 1 { #expect(await effects.paths.contains("Camera.close")) }
     var archive = try await store.snapshot()
     if let persistentRecords {
         archive.current = try await AssistantRecordStore(
-            repository: persistentRecords.assistantMessages, tasks: persistentRecords.assistantTasks,
+            repository: persistentRecords.assistantMessages, tasks: persistentRecords.agentTasks,
             conversations: persistentRecords.assistantConversations, logs: persistentRecords.logs
         )
         .read(archive.current.id)
     }
     let requests = try #require(archive.current.turns.first?.modelRequests)
     let rounds = try #require(archive.current.turns.first?.generationRounds)
-    #expect(rounds[rejectFirst ? 2 : 1].resultsJSON.contains("Task.begin"))
+    #expect(rounds[rejectFirst ? 2 : 1].resultsJSON.contains("Task.update"))
     #expect(rounds.first?.resultsJSON.contains("\"protocol\":\"action\"") == true)
     #expect(rounds.contains { $0.resultsJSON.contains("Camera.takePhoto") })
     if live {
@@ -731,7 +696,7 @@ private func photographyAcceptance(
         #expect(
             try await publicContext.existing(session, "assistant").snapshot().markdown.contains("History.list"))
         #expect(await effects.failures == [])
-        #expect(requests.contains { $0.response.contains("<Task.begin") })
+        #expect(requests.contains { $0.response.contains("<Task.update") })
         if run == 0 {
             for (offset, command) in ["机械臂点一次头，不用说话。", "先说你好，再挥手一次。", "关闭摄像头。"].enumerated() {
                 if offset == 2 {
@@ -769,7 +734,7 @@ private func photographyAcceptance(
         let start = rejectFirst ? 1 : 0
         #expect(requests[0].decisionMetadata?.mode == "default")
         #expect(requests[start].response.contains("<load"))
-        #expect(requests[start + 1].response.contains("<Task.begin"))
+        #expect(requests[start + 1].response.contains("<Task.update"))
         #expect(requests[0].toolCalls.isEmpty)
         let actualRequests = await stub.requests
         func mountedContext(_ index: Int) throws -> String {
@@ -784,10 +749,13 @@ private func photographyAcceptance(
         #expect(!beforeLoad.contains("`Camera.presentation`"))
         #expect(beforeCapture.contains("`Camera.presentation`"))
         #expect(!beforeCapture.contains(photo))
-        #expect(afterCapture.contains(photo))
+        let current = try #require(
+            actualRequests[start + 2].messages.first { $0.content.hasPrefix("## Latest State\n") })
+        #expect(!afterCapture.contains(photo))
+        #expect(current.content.contains(photo))
         #expect(!afterCapture.contains("agents.applicationcontrol"))
         #expect(
-            requests[start + 2].decisionMetadata?.taskID == active
+            afterCapture.contains("Task.list") && current.content.contains(active)
         )
         #expect(archive.current.turns.last?.modelRequests?.count == 2)
         #expect(archive.current.turns.first?.generationRounds?.count == (rejectFirst ? 4 : 3))
@@ -796,51 +764,45 @@ private func photographyAcceptance(
         let loadedTree = try #require(beforeCapture.components(separatedBy: "\n\n# System").last)
         #expect(!initialTree.contains("- `<Camera.takePhoto"))
         #expect(loadedTree.contains("- `<Camera.takePhoto"))
-        #expect(calls[start + 2].messages.contains { $0.role == .assistant && $0.content.contains("<Task.begin") })
+        #expect(calls[start + 2].messages.contains { $0.role == .assistant && $0.content.contains("<Task.update") })
         // A later human input while the goal is set keeps its entry round too.
-        #expect(calls[start + 3].messages.contains { $0.role == .assistant && $0.content.contains("<Task.begin") })
+        #expect(calls[start + 3].messages.contains { $0.role == .assistant && $0.content.contains("<Task.update") })
         if !rejectFirst {
             _ = try await manager.receiveLocally(
                 AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("再拍一张")), to: .assistant
             )
             try await waitForTaskWorkflow { await effects.completed == 3 }
-            let restarted = try await context.snapshot().state.taskState
-            #expect(restarted?.activeTaskID != nil && restarted?.activeTaskID != active)
-            #expect(restarted?.tasks.count == 2 && restarted?.tasks.last?.status == "waitingUser")
+            let restarted = try await store.tasks.active(session: session).first
+            #expect(restarted?.id != nil && restarted?.id != active)
             #expect(await effects.failures.isEmpty)
             var history = try await store.snapshot()
             if let persistentRecords {
                 history.current = try await AssistantRecordStore(
-                    repository: persistentRecords.assistantMessages, tasks: persistentRecords.assistantTasks,
+                    repository: persistentRecords.assistantMessages, tasks: persistentRecords.agentTasks,
                     conversations: persistentRecords.assistantConversations, logs: persistentRecords.logs
                 )
                 .read(history.current.id)
             }
             #expect(history.current.turns.count == 3)
             let allRequests = await stub.requests
-            #expect(allRequests[5].messages.contains { $0.content.contains("Task history") })
-            #expect(!allRequests[5].messages.contains { $0.role != .system && $0.content.contains(photo) })
-            #expect(!allRequests[6].messages.contains { $0.role != .system && $0.content.contains(photo) })
-            #expect(allRequests[6].messages.contains { $0.content.contains("Task history") })
+            #expect(allRequests.last?.messages.contains { $0.content.contains("Task history") } == false)
             #expect(history.current.turns.first?.modelRequests?.count == 3)
             let photoEvidence = try #require(history.current.turns.first?.modelRequests?.last)
             #expect((photoEvidence.requestParametersJSON ?? photoEvidence.requestJSON).contains(photo))
 
             #expect(history.current.turns.last?.modelRequests?.first?.decisionMetadata?.mode == "default")
-            #expect(
-                history.current.turns.last?.modelRequests?.last?.decisionMetadata?.taskID == restarted?.activeTaskID)
         }
     }
     if let persistentRecords {
         let id = try await store.readCurrent().current.id
         let raw = try await AssistantRecordStore(
-            repository: persistentRecords.assistantMessages, tasks: persistentRecords.assistantTasks,
+            repository: persistentRecords.assistantMessages, tasks: persistentRecords.agentTasks,
             conversations: persistentRecords.assistantConversations, logs: persistentRecords.logs
         )
         .read(id)
-        let taskRequests = raw.turns.flatMap { $0.modelRequests ?? [] }.filter { $0.response.contains("<Task.begin") }
+        let taskRequests = raw.turns.flatMap { $0.modelRequests ?? [] }.filter { $0.response.contains("<Task.update") }
         #expect(taskRequests.count == 2)
-        #expect(taskRequests.allSatisfy { $0.historyTaskID != nil && $0.state == .completed })
+        #expect(taskRequests.allSatisfy { $0.state == .completed })
         #expect(try await persistentRecords.assistantConversations.dialog(id).count == 3)
     }
     await agent.stop()
@@ -848,41 +810,6 @@ private func photographyAcceptance(
     await gateway.shutdown()
     await manager.stopAll()
     if let persistentRecords { try await persistentRecords.shutdown() }
-}
-
-@Test(.actionCatalog) func completedASRBindsToTaskAtAdmission() async throws {
-    let fixedCapabilities = try AssistantAgent.runtimeCapabilities(
-        AgentConfigurations.load(named: "Assistant").capabilities)
-    var initial = AssistantContextState()
-    var skills = ForegroundTaskJournal()
-    try skills.beginTask(
-        goal: "original", taskID: try fixtureTaskID(), sessionID: nil, inputID: UUID().uuidString)
-    initial.taskState = skills
-    let context = try AgentContextRepository(
-        agent: AgentID.assistant, scope: UUID().uuidString, state: initial
-    )
-    let model = PhotographyModel(mediaID: "preview_1")
-    let agent = try AssistantAgent(promptRegistry: try publicPromptRegistry(), chat: model, context: context)
-    try await agent.start()
-    let session = UUID().uuidString
-    let turn = AgentTurn(id: UUID().uuidString, ordinal: 1)
-    try await context.update {
-        var state = try #require($0.state.taskState)
-        try state.requestFinish(summary: "cancelled")
-        try state.settleTask()
-        try state.beginTask(goal: "new task", taskID: try fixtureTaskID(), sessionID: nil, inputID: UUID().uuidString)
-        $0.state.taskState = state
-    }
-    let current = try await context.snapshot().state.taskState?.activeTaskID
-    let payload = InputPayload.observation(.transcript("查询记录", final: true))
-    try await agent.receive(
-        .init(
-            id: "completed-asr", sessionID: session, payload: payload,
-            metadata: .init(
-                payload: payload, source: "speechPerception", origin: .agent, rootID: "completed-asr",
-                topic: "user.input.speech"), turn: turn))
-    #expect(try await context.snapshot().state.taskState?.taskID(for: "completed-asr") == current)
-    await agent.stop()
 }
 
 @Test(.actionCatalog) func genericBackgroundCapacityAndInvalidVersionsAreExplicit() throws {
@@ -939,235 +866,24 @@ private func photographyAcceptance(
     }
 }
 
-@Test(.actionCatalog) func failedDecisionKeepsForegroundTaskAndAllowsExplicitEnd() throws {
-    let fixed = try AssistantAgent.runtimeCapabilities(AgentConfigurations.load(named: "Assistant").capabilities)
-    var state = ForegroundTaskJournal()
-    let input = UUID().uuidString
-    try state.beginTask(goal: "拍照", taskID: try fixtureTaskID(), sessionID: nil, inputID: input)
-    let before = Date()
-    try state.requestFinish(summary: "uncommitted")
-    try state.settleTask(finishRequested: false)
-    let saved = try JSONDecoder().decode(ForegroundTaskJournal.self, from: JSONEncoder().encode(state))
-    let task = try #require(saved.tasks.last)
-    #expect(task.status == "waitingUser" && task.summary == nil)
-    #expect(try #require(task.updatedAt) >= before)
-    #expect(saved.activeTaskID == task.id)
-    try state.requestFinish(summary: "用户结束任务")
-    try state.settleTask()
-    #expect(state.activeTaskID == nil && state.tasks.last?.summary == "用户结束任务")
-}
-
 @Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true])
 func assistantCapturesWithoutTaskWhenNoFollowUpIsRequested(supportsImages: Bool) async throws {
     try await photographyAcceptance(live: false, captureOnly: true, supportsImages: supportsImages)
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1)))
+func assistantDirectCaptureLoadsCameraDocsAndPreviewOnTheNextRequest() async throws {
+    try await photographyAcceptance(live: false, captureOnly: true, supportsImages: true, loadCamera: false)
 }
 
 @Test(.actionCatalog) func explicitTaskReplacementContinuesOnlyAfterClosedState() async throws {
     try await photographyAcceptance(live: false, replaceForeground: true)
 }
 
-@Test(.actionCatalog, arguments: [false, true])
-func taskEntryRetainsConversationAndNativePairsUntilClosure(replacingWithinInput: Bool) async throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    var skills = ForegroundTaskJournal()
-    let ordinaryID = UUID().uuidString
-    let oldInputID = UUID().uuidString
-    let newInputID = replacingWithinInput ? oldInputID : UUID().uuidString
-    try skills.beginTask(goal: "旧拍照目标", taskID: try fixtureTaskID(), sessionID: nil, inputID: oldInputID)
-    let oldTaskID = try #require(skills.activeTaskID)
-    try skills.requestFinish(summary: "旧照片已保存")
-    try skills.settleTask()
-    try skills.beginTask(goal: "后置拍照", taskID: try fixtureTaskID(), sessionID: nil, inputID: newInputID)
-    let newTaskID = try #require(skills.activeTaskID)
-    let store = AssistantHistoryStore()
-    func record(_ inputID: String, requests: [(String?, String)], nativePair: Bool = false) async throws {
-        let current = try await store.readCurrent()
-        _ = try await store.begin(
-            id: inputID, user: "fixture input",
-            request: [.init(role: .system, content: "fixture"), .init(role: .user, content: "fixture input")],
-            expecting: current.token, model: "stub")
-        for (taskID, output) in requests {
-            let request = AssistantModelRequest(
-                id: UUID().uuidString, input: "fixture input", requestJSON: "[]",
-                decisionMetadata: .init(
-                    taskID: taskID, mode: taskID == nil ? "default" : "task", catalogJSON: "{}"),
-                historyTaskID: taskID
-                    ?? (output == "OLD_ENTRY" ? oldTaskID : (output.hasPrefix("<Task.begin") ? newTaskID : nil)))
-            try await store.beginModelRequest(request, for: inputID)
-            try await store.append(output, to: inputID)
-            if nativePair {
-                let call = ModelToolCall(
-                    id: UUID().uuidString, providerID: "background-query", name: "History.list",
-                    argumentsJSON: "{}")
-                try await store.recordToolCall(call, for: inputID)
-                try await store.recordToolOutcome(call.id, for: inputID, state: .completed, output: "用户偏好红帽子")
-            }
-            try await store.finishModelRequest(inputID, reason: "stop")
-        }
-        try await store.finish(inputID, state: .completed)
-    }
-    try await record(ordinaryID, requests: [(nil, "普通对话背景")], nativePair: true)
-    let oldRequests: [(String?, String)] = [(nil, "OLD_ENTRY"), (oldTaskID, "OLD_PHOTO_RAW")]
-    let newRequests: [(String?, String)] = [
-        (nil, "<Task.begin goal=\"后置拍照\"/>"), (newTaskID, "CURRENT_TASK_RAW"),
-    ]
-    if replacingWithinInput {
-        try await record(oldInputID, requests: oldRequests + newRequests)
-    } else {
-        try await record(oldInputID, requests: oldRequests)
-        try await record(newInputID, requests: newRequests)
-    }
-    var state = AssistantContextState()
-    state.taskState = skills
-    state.history = try await store.snapshot()
-    state.reconcileTaskCompressions()
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = .sortedKeys
-    let originalHistory = try encoder.encode(state.history.current.turns)
-    let input = AgentInput(
-        id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("保存当前照片"))
-    func projected(_ value: AssistantContextState) throws -> [ChatMessage] {
-        let snapshot = AgentContext(agentID: .assistant, scopeID: UUID().uuidString, state: value)
-        let decision = AgentDecisionContext(snapshot: snapshot, input: input)
-        return try AssistantChatRequestBuilder<AssistantContextState>().build(state: decision, batch: decision.batch())
-            .messages(system: "fixture", user: "保存当前照片")
-    }
-    let active = try projected(state)
-    #expect(active.contains { $0.role == .assistant && $0.content == "普通对话背景" })
-    #expect(active.contains { $0.role == .assistant && $0.content.hasPrefix("<Task.begin") })
-    #expect(active.contains { $0.content == "CURRENT_TASK_RAW" })
-    #expect(!active.contains { $0.content.contains("OLD_ENTRY") || $0.content.contains("OLD_PHOTO_RAW") })
-    #expect(active.contains { $0.content.contains("Task history") && $0.content.contains("旧照片已保存") })
-    let paired = try #require(active.firstIndex { !$0.toolCalls.isEmpty })
-    #expect(active[paired].toolCalls.first?.id == "background-query")
-    #expect(active[paired + 1].role == .tool && active[paired + 1].toolCallID == "background-query")
-    #expect(active[paired + 1].content == "用户偏好红帽子")
-    try skills.requestFinish(summary: "新照片已保存")
-    try skills.settleTask()
-    state.taskState = skills
-    state.reconcileTaskCompressions()
-    let closed = try projected(state)
-    #expect(closed.contains { $0.content == "普通对话背景" })
-    #expect(!closed.contains { $0.content.contains("CURRENT_TASK_RAW") || $0.content.contains("<Task.begin") })
-    #expect(closed.contains { $0.content.contains("Task history") && $0.content.contains("新照片已保存") })
-    #expect(try encoder.encode(state.history.current.turns) == originalHistory)
-}
-
-@Test(.actionCatalog) func historyTaskAssignmentRefreshesStoreAndRejectsStaleAdmission() async throws {
-    let context = try AgentContextRepository(
-        agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()
-    )
-    let store = AssistantHistoryContext.store(repository: context)
-    let input = UUID().uuidString
-    let request = UUID().uuidString
-    let task = UUID().uuidString
-    let token = try await store.readCurrent().token
-    _ = try await store.begin(id: input, user: "start goal", request: [], expecting: token, model: "stub")
-    try await store.beginModelRequest(
-        .init(
-            id: request, input: "start goal", requestJSON: "[]",
-            decisionMetadata: .init(taskID: nil, mode: "default", catalogJSON: "{}")), for: input)
-    let stale = try await store.readCurrent().token
-    try await context.update { try $0.state.history.assignHistoryTask(task, inputID: input, requestID: request) }
-    await #expect(throws: AssistantHistoryError.conflict) {
-        _ = try await store.begin(
-            id: UUID().uuidString, user: "stale", request: [], expecting: stale, model: "stub")
-    }
-    try await store.append("started", to: input)
-    try await store.finish(input, state: .completed)
-    let saved = try #require(try await store.snapshot().current.turns.first?.modelRequests?.first)
-    #expect(saved.historyTaskID == task && saved.decisionMetadata?.taskID == nil)
-    #expect(saved.decisionMetadata?.mode == "default" && saved.response == "started")
-    #expect(try await context.snapshot().state.history.current.turns.first?.modelRequests?.first?.historyTaskID == task)
-}
-
-@Test(.actionCatalog, arguments: ["completed", "failed", "cancelled", "interrupted"])
-func terminalTaskCompressionKeepsChronologyAndAllSourceEvidence(status: String) async throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    var skills = ForegroundTaskJournal()
-    try skills.beginTask(goal: "目标", taskID: try fixtureTaskID(), sessionID: nil, inputID: UUID().uuidString)
-    let task = try #require(skills.activeTaskID)
-    skills.tasks[0].status = status
-    skills.tasks[0].summary = "用户选择了第一张"
-    skills.tasks[0].failure = status == "failed" ? "真实执行失败" : nil
-    skills.activeTaskID = nil
-    let store = AssistantHistoryStore()
-    func add(_ text: String, taskID: String? = nil) async throws -> String {
-        let input = UUID().uuidString
-        let token = try await store.readCurrent().token
-        _ = try await store.begin(id: input, user: text, request: [], expecting: token, model: "stub")
-        try await store.beginModelRequest(
-            .init(id: UUID().uuidString, input: text, requestJSON: "[]", historyTaskID: taskID), for: input)
-        try await store.append(text + " output", to: input)
-        try await store.finish(input, state: .completed)
-        return input
-    }
-    _ = try await add("聊天A")
-    _ = try await add("任务入口", taskID: task)
-    _ = try await add("独立对话")
-    _ = try await add("任务结束", taskID: task)
-    _ = try await add("聊天B")
-    var state = AssistantContextState()
-    state.history = try await store.snapshot()
-    state.taskState = skills
-    let evidenceEncoder = JSONEncoder()
-    evidenceEncoder.outputFormatting = .sortedKeys
-    let before = try evidenceEncoder.encode(state.history.current.turns)
-    state.reconcileTaskCompressions()
-    state.reconcileTaskCompressions()
-    let compression = try #require(state.history.current.taskCompressions.first)
-    #expect(state.history.current.taskCompressions.count == 1 && compression.sources.count == 2)
-    #expect(compression.status.rawValue == status && compression.failure == skills.tasks[0].failure)
-    #expect(try evidenceEncoder.encode(state.history.current.turns) == before)
-    let messages = try AssistantHistoryProjection.request(
-        system: "system", user: "next", conversation: state.history.current,
-        templates: AgentPrompts.load(named: "Assistant"))
-    let texts = messages.map(\.content)
-    let summary = try #require(texts.firstIndex { $0.contains("Task history") })
-    #expect(texts[summary - 1] == "聊天A output" && texts[summary + 1] == "独立对话")
-    #expect(texts[summary].contains("用户选择了第一张"))
-    #expect(!texts.contains("任务入口 output") && !texts.contains("任务结束 output"))
-    let rawRequests = state.history.current.turns.flatMap { $0.modelRequests ?? [] }
-    #expect(rawRequests.count == 5)
-}
-
-@Test(.actionCatalog) func terminalCompressionAndTaskStateRollBackTogetherOnWriteFailure() async throws {
-    struct WriteFailure: Error {}
-    let fixed = try AgentConfigurations.load(named: "Assistant").capabilities
-    var skills = ForegroundTaskJournal()
-    let input = UUID().uuidString
-    try skills.beginTask(goal: "description", taskID: try fixtureTaskID(), sessionID: nil, inputID: input)
-    let task = try #require(skills.activeTaskID)
-    try skills.requestFinish(summary: "done")
-    let store = AssistantHistoryStore()
-    _ = try await store.begin(id: input, user: "goal", request: [], expecting: store.readCurrent().token, model: "stub")
-    try await store.beginModelRequest(
-        .init(id: UUID().uuidString, input: "goal", requestJSON: "[]", historyTaskID: task), for: input)
-    try await store.append("done", to: input)
-    try await store.finish(input, state: .completed)
-    var state = AssistantContextState()
-    state.taskState = skills
-    state.history = try await store.snapshot()
-    let repository = try AgentContextRepository(
-        agent: .assistant, scope: UUID().uuidString, state: state,
-        persistence: AgentContextPersistence(load: { nil }, commit: { _, _ in throw WriteFailure() })
-    )
-    await #expect(throws: WriteFailure.self) {
-        try await repository.update {
-            try $0.state.taskState?.settleTask()
-            $0.state.reconcileTaskCompressions()
-        }
-    }
-    let retained = try await repository.snapshot().state
-    #expect(retained.taskState?.activeTaskID == task && retained.taskState?.tasks.first?.status == "finishing")
-    #expect(retained.history.current.taskCompressions.isEmpty)
-    #expect(retained.history.current.turns.first?.raw == "done")
-}
-
 @Test(
     .actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true],
     [
-        "completed", "failed", "declined", "rejected", "rejectedRetry", "duplicate",
+        "completed", "failed", "rejected", "rejectedRetry", "duplicate",
         "closed", "switched", "deferredNew", "writerCancellation", "writerStopped",
     ])
 func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outcome: String)
@@ -1178,7 +894,7 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     let database = try SQLiteRepositories(url: databaseURL)
     let history = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.assistantTasks,
+            repository: database.assistantMessages, tasks: database.agentTasks,
             conversations: database.assistantConversations, logs: database.logs))
     let session = UUID().uuidString
     let context = try AgentContextRepository(
@@ -1232,31 +948,25 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     }
     if foreground {
         try await assistant.changeTask(
-            goal: "继续处理独立任务", summary: nil, sessionID: session,
+            .update("继续处理独立任务"), sessionID: session,
             inputID: UUID().uuidString, decisionID: nil)
     }
-    let priorTask = try await context.snapshot().state.taskState?.activeTaskID
+    let priorTask = try await history.tasks.active(session: session).first?.id
     try await assistant.receive(.init(id: UUID().uuidString, sessionID: session, payload: .text("帮我画一个蓝色的流程图")))
     try await waitForTaskWorkflow { await log.finishedDecisions.count == 1 }
-    let taskStateAfterDelegation = try await context.snapshot().state
-    #expect(
-        taskStateAfterDelegation.taskState?.activeTaskID == priorTask,
-        Comment(
-            rawValue:
-                "history=\(taskStateAfterDelegation.history.current.turns.map { $0.error ?? "none" }); tasks=\(taskStateAfterDelegation.taskState?.tasks.map { $0.status + ":" + ($0.failure ?? "") } ?? [])"
-        ))
+    #expect(try await history.tasks.active(session: session).first?.id == priorTask)
     if outcome.hasPrefix("rejected") {
         if outcome == "rejectedRetry" { #expect(await model.requests.count == 3) }
-        #expect(try await context.snapshot().state.taskViews?.isEmpty != false)
+        #expect(try await context.snapshot().state.peerReceipts.isEmpty)
         try await waitForTaskWorkflow { await log.values.contains { $0.output == .control("agent.finished") } }
         await model.delegateAgain()
         try await assistant.receive(.init(id: UUID().uuidString, sessionID: session, payload: .text("再委托一次")))
         try await waitForTaskWorkflow { await log.finishedDecisions.count == 2 }
-        #expect(try await context.snapshot().state.taskViews?.isEmpty != false)
+        #expect(try await context.snapshot().state.peerReceipts.isEmpty)
         // Failed delegation must not leave a generating history row that blocks archival.
         if foreground {
             try await assistant.changeTask(
-                goal: nil, summary: "test cleanup", sessionID: session,
+                .finish("test cleanup"), sessionID: session,
                 inputID: UUID().uuidString, decisionID: nil)
         }
         _ = try await history.startNew()
@@ -1300,7 +1010,7 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
                         payload: payload, source: "writer", incarnation: writerIdentity,
                         origin: .agent, rootID: foreign.id)))
             #expect(await assistant.trackedTaskCount == 1)
-            #expect(try await context.snapshot().state.taskViews?[scope.id]?.terminal != true)
+            #expect(try await context.snapshot().state.peerReceipts[scope.id]?.terminal != true)
         }
     }
     let port = try await output.messaging(for: .writer)
@@ -1311,11 +1021,10 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
         id: scope.id, requester: "assistant", executor: "writer", goal: request.text, input: request.text,
         sourceDialog: nil)
     _ = try await database.writerExecutions.beginRequest(
-        delegateID: scope.id, workspaceID: nil, goal: request.text, input: request.text, sourceDialog: nil,
-        agent: "writer")
+        delegateID: scope.id, workspaceID: nil, input: request.text, agent: "writer")
     if outcome == "writerStopped" {
         try await manager.remove(.writer)
-        let view = try await context.snapshot().state.taskViews?[scope.id]
+        let view = try await context.snapshot().state.peerReceipts[scope.id]
         #expect(view?.terminal != true)
         #expect(await assistant.trackedTaskCount == 1)
         #expect(await assistant.status().lifecycle == .running)
@@ -1340,20 +1049,20 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     if outcome == "writerCancellation" {
         try await waitForTaskWorkflow { await log.finishedDecisions.count == 1 }
         #expect(await child.inputs.count == 1)
-        #expect(try await context.snapshot().state.taskState?.activeTaskID == priorTask)
+        #expect(try await history.tasks.active(session: session).first?.id == priorTask)
         if foreground {
             try await assistant.changeTask(
-                goal: nil, summary: "独立前台任务已结束", sessionID: session,
+                .finish("独立前台任务已结束"), sessionID: session,
                 inputID: UUID().uuidString, decisionID: nil)
         }
         let started = try AgentTaskContent(
-            text: "已接纳", event: .init(sequence: 1, kind: .started))
+            text: "已接纳", event: .init(sequence: 1, kind: .message))
         _ = try await fixtureEventPublication(
             AgentTaskResponse(started.signal(.progress, scope: scope)).message, parent: received, to: .assistant,
             port: port, inputGateway: input)
         let afterForegroundEnd = try await context.snapshot().state
-        #expect(afterForegroundEnd.taskState?.activeTaskID == nil)
-        #expect(afterForegroundEnd.taskViews?[scope.id]?.terminal == false)
+        #expect(try await history.tasks.active(session: session).first?.id == nil)
+        #expect(afterForegroundEnd.peerReceipts[scope.id]?.terminal == false)
         await model.requestCancellation()
         try await assistant.receive(
             .init(id: UUID().uuidString, sessionID: session, payload: .text("Cancel the Writer work")))
@@ -1363,8 +1072,8 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
             let cancel = message.content(as: AgentTaskRequest.self)
         else { throw CommunicationError.invalidPayload }
         #expect(cancel.replyTo == nil && cancel.interactionID == nil)
-        #expect(try await context.snapshot().state.taskViews?[scope.id]?.terminal != true)
-        #expect(try await context.snapshot().state.taskState?.activeTaskID == nil)
+        #expect(try await context.snapshot().state.peerReceipts[scope.id]?.terminal != true)
+        #expect(try await history.tasks.active(session: session).first?.id == nil)
         #expect(cancel.text == "User cancelled")
         // Only the receiving Agent records a message; this fixture child does not.
         #expect(try await database.agentMessages.agentMessage(cancelledInput.id) == nil)
@@ -1377,8 +1086,8 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
         _ = try await fixtureEventPublication(
             ended.message, parent: received, to: .assistant, port: port, inputGateway: input)
         #expect(await model.requests.count == 2)
-        #expect(try await context.snapshot().state.taskViews?[scope.id]?.terminal == true)
-        #expect(try await context.snapshot().state.taskState?.activeTaskID == nil)
+        #expect(try await context.snapshot().state.peerReceipts[scope.id]?.terminal == true)
+        #expect(try await history.tasks.active(session: session).first?.id == nil)
         _ = try await history.startNew()
         await assistant.stop()
         try await collection.value
@@ -1408,10 +1117,10 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
             id: next.id, requester: "assistant", executor: "writer", goal: next.text, input: next.text,
             sourceDialog: nil)
         _ = try await database.writerExecutions.beginRequest(
-            delegateID: next.id, workspaceID: nil, goal: next.text, input: next.text, sourceDialog: nil, agent: "writer"
+            delegateID: next.id, workspaceID: nil, input: next.text, agent: "writer"
         )
         #expect(next.id != scope.id)
-        let oldView = try await context.snapshot().state.taskViews?[scope.id]
+        let oldView = try await context.snapshot().state.peerReceipts[scope.id]
         #expect(oldView == nil || (oldView?.terminal == true && oldView?.scope == scope))
         // Even an old completion that arrives after the new delegation cannot overwrite it.
         #expect(
@@ -1422,7 +1131,7 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
             try await fixtureEventPublication(
                 old.message, parent: received, to: .assistant, port: port, inputGateway: input
             ).rejected.isEmpty)
-        #expect(try await context.snapshot().state.taskViews?[nextScope.id] == nil)
+        #expect(try await context.snapshot().state.peerReceipts[nextScope.id] == nil)
         let final = try await fixtureWriterCompletion(
             AgentTaskContent(
                 text: "second complete", stage: .completed, event: .init(sequence: 1, kind: .completed)),
@@ -1453,7 +1162,7 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
         #expect(try await database.agentMessages.agentMessage(finalEvent)?.receiver == "assistant")
         if foreground {
             try await assistant.changeTask(
-                goal: nil, summary: "test cleanup", sessionID: session,
+                .finish("test cleanup"), sessionID: session,
                 inputID: UUID().uuidString, decisionID: nil)
         }
         _ = try await history.startNew()
@@ -1473,21 +1182,18 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     let verifyAnnouncements = !foreground && outcome == "completed"
     let previousWork = try await context.snapshot().work.keys.sorted()
     let started = try AgentTaskContent(
-        text: "已接纳", event: .init(sequence: 1, kind: .started))
+        text: "已接纳", event: .init(sequence: 1, kind: .message))
     for _ in 1...(outcome == "duplicate" ? 5 : 1) {
         let receipt = try await fixtureEventPublication(
             AgentTaskResponse(started.signal(.progress, scope: scope)).message, parent: received, to: .assistant,
             port: port, inputGateway: input)
         #expect(receipt.rejected.isEmpty)
     }
-    #expect(try await context.snapshot().state.taskViews?[scope.id]?.event?.sequence == 1)
+    #expect(try await context.snapshot().state.peerReceipts[scope.id]?.event?.sequence == 1)
     let questionSequence: UInt64 = verifyAnnouncements ? 4 : 2
     if verifyAnnouncements {
-        let milestones: [(AgentTaskEvent.Kind, String)] = [
-            (.draftUpdated, "草稿已保存"), (.recovering, "遇到异常，正在重试"),
-        ]
-        for (index, (kind, text)) in milestones.enumerated() {
-            let fact = try AgentTaskContent(text: text, event: .init(sequence: UInt64(index) + 2, kind: kind))
+        for (index, text) in ["草稿已保存", "遇到异常，正在重试"].enumerated() {
+            let fact = try AgentTaskContent(text: text, event: .init(sequence: UInt64(index) + 2, kind: .message))
             for _ in 1...2 {
                 let receipt = try await fixtureEventPublication(
                     AgentTaskResponse(fact.signal(.progress, scope: scope)).message, parent: received, to: .assistant,
@@ -1496,17 +1202,15 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
             }
         }
     }
-    let interactionID = UUID().uuidString
-    let question = try AgentTaskContent(
-        text: "需要颜色", stage: .waitingUser, interactionID: interactionID,
-        event: .init(sequence: questionSequence, kind: .userInput))
-    let ask = AgentTaskQuestion(scope: scope, content: question)
+    let question = try AgentTaskContent(text: "需要颜色", event: .init(sequence: questionSequence, kind: .message))
     for _ in 1...2 {
-        let receipt = try await port.send(ask.message, parent: received, to: .assistant)
-        #expect(receipt.reference == scope.id && receipt.state == "received")
+        let receipt = try await fixtureEventPublication(
+            AgentTaskResponse(question.signal(.progress, scope: scope)).message, parent: received, to: .assistant,
+            port: port, inputGateway: input)
+        #expect(receipt.rejected.isEmpty)
     }
     let waiting = try await context.snapshot()
-    #expect(waiting.state.taskViews?[scope.id]?.interactionID == interactionID)
+    #expect(waiting.state.peerReceipts[scope.id]?.event?.kind == .message)
     #expect(waiting.work.keys.sorted() == previousWork)
     #expect(await model.requests.count == 1)
 
@@ -1515,24 +1219,21 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
         try await waitForTaskWorkflow { await log.writerSpokenTexts.count == 4 }
     }
     if outcome == "completed" {
+        await child.routeFollowUps(to: scope.id)
         try await assistant.receive(.init(id: UUID().uuidString, sessionID: session, payload: .text("用蓝色")))
         try await waitForTaskWorkflow { await log.finishedDecisions.count == 2 }
         let response = try #require(await child.inputs.last)
         guard case .observation(let message) = response.payload,
             let signal = message.content(as: AgentTaskRequest.self)
         else { throw CommunicationError.invalidPayload }
-        #expect(signal.replyTo == scope.id && signal.interactionID == interactionID)
+        #expect(signal.text == "用蓝色" && signal.interactionID == nil)
         #expect(await model.requests.count == 2)
         let replyRequest = try #require(await model.requests.last)
-        #expect(
-            replyRequest.messages.contains {
-                $0.role == .system && $0.content.contains("# PEER TASK QUESTION") && $0.content.contains("Agent writer")
-                    && $0.content.contains("需要颜色")
-            })
+        #expect(!replyRequest.messages.contains { $0.role == .system && $0.content.contains("PEER TASK") })
     }
 
     let kind: AgentTaskEvent.Kind =
-        outcome == "declined" ? .declined : outcome == "failed" ? .failed : .completed
+        outcome == "failed" ? .failed : .completed
     let completion = try AgentTaskContent(
         text: "Writer 终态", stage: .completed, artifactID: "project",
         event: .init(sequence: questionSequence + 1, kind: kind))
@@ -1549,9 +1250,9 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     let settled = try await context.snapshot()
     #expect(await assistant.trackedTaskCount == 0)
     #expect(await signals.statistics().eventSubscriptions == subscriptionCount)
-    #expect(settled.state.taskViews?[scope.id]?.terminal == true)
-    #expect(settled.state.taskViews?[scope.id]?.event?.kind == kind)
-    #expect(settled.state.taskState?.activeTaskID == priorTask)
+    #expect(settled.state.peerReceipts[scope.id]?.terminal == true)
+    #expect(settled.state.peerReceipts[scope.id]?.event?.kind == kind)
+    #expect(try await history.tasks.active(session: session).first?.id == priorTask)
     #expect(settled.work.count == previousWork.count + (outcome == "completed" ? 1 : 0))
     var decisions = outcome == "completed" ? 2 : 1
     #expect(await model.requests.count == decisions)
@@ -1560,27 +1261,23 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     #expect(try await database.agentMessages.isAgentMessageConsumed(endedEvent))
 
     if verifyAnnouncements {
-        try await waitForTaskWorkflow { await log.writerSpokenTexts.count == 5 }
         #expect(
             await log.writerSpokenTexts == [
-                "writer. 已接纳", "writer. 草稿已保存", "writer. 遇到异常，正在重试", "writer. 需要颜色", "writer. Writer 终态",
+                "writer. 已接纳", "writer. 草稿已保存", "writer. 遇到异常，正在重试", "writer. 需要颜色",
             ])
-        try await waitForTaskWorkflow { await log.writerPlaybackCount == 5 }
+        try await waitForTaskWorkflow { await log.writerPlaybackCount == 4 }
         #expect(await model.requests.count == decisions)
         try await assistant.receive(.init(id: UUID().uuidString, sessionID: session, payload: .text("刚才怎么样了")))
         decisions += 1
         let expected = decisions
         try await waitForTaskWorkflow { await log.finishedDecisions.count == expected }
         let request = try #require(await model.requests.last)
-        let factBlock = try #require(request.messages.first { $0.content.contains("# PEER TASK EVENTS") }?.content)
-        for fact in ["已接纳", "草稿已保存", "正在重试", "需要颜色", "Writer 终态"] {
-            #expect(factBlock.contains(fact))
-        }
+        #expect(!request.messages.contains { $0.content.contains("# PEER TASK EVENTS") })
     }
 
     if foreground {
         try await assistant.changeTask(
-            goal: nil, summary: "test cleanup", sessionID: session,
+            .finish("test cleanup"), sessionID: session,
             inputID: UUID().uuidString, decisionID: nil)
     }
     await assistant.stop()
@@ -1618,7 +1315,7 @@ private actor PeerNoticeModel: ChatCapability {
                 .text("<send agent_id=\"writer\" text=\"User cancelled\"/>"))
             try pair.emitter.yield(.finished(.stop))
         } else if request.messages.last?.content == "用蓝色" {
-            #expect(request.messages.contains { $0.content.contains("需要颜色") })
+            #expect(!request.messages.contains { $0.content.contains("# PEER TASK QUESTION") })
             try pair.emitter.yield(.text("<send agent_id=\"writer\" text=\"用蓝色\"/>"))
             try pair.emitter.yield(.finished(.stop))
         } else if delegate {
@@ -1666,7 +1363,7 @@ private actor WriterOutputLog {
     }
 }
 
-@Test(.actionCatalog) func assistantPhotographyForegroundTasksPersistThroughSQLite() async throws {
+@Test(.actionCatalog) func assistantPhotographyTasksPersistThroughSQLite() async throws {
     try await photographyAcceptance(live: false, persistent: true)
 }
 

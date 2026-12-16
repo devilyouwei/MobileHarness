@@ -896,6 +896,12 @@ public actor AgentOutputRouter {
             throw error
         }
         try checkAdmission(envelope.output)
+        if let access = envelope.executionAttachment as? AgentPromptRegistry.ModelAccess {
+            guard let id = envelope.roundID,
+                openRounds[RoundKey(owner: owner, id: id)]?.handle.inputID == envelope.inputID
+            else { throw CancellationError() }
+            try access.apply(owner: owner, grants: descriptor.capabilities)
+        }
         switch envelope.output {
         case .rejectedCall(let rejection):
             guard rejection.kind == .tool else { throw rejection }

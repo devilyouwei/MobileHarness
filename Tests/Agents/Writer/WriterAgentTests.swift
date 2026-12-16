@@ -25,27 +25,57 @@ import UI
     #expect(WriterEditingBackend.configured(["MH_WRITER_EDITING_BACKEND": "unknown"]) == .vim)
 }
 
+@Test func writerReservesRegistrationOncePerAcceptedInputBatch() throws {
+    var state = WriterDelegationState()
+    let workspace = "workspace_9"
+    state.enteredWorkspaceID = workspace
+    try state.beginRegistration(workspace: workspace, revision: 1)
+    #expect(throws: WriterToolFailure.self) { try state.beginRegistration(workspace: workspace, revision: 1) }
+    state.endRegistration(workspace: workspace, revision: 1, committed: false)
+    #expect(state.taskWorkspaceID == nil && state.recordedRevisionCount == 0)
+    try state.beginRegistration(workspace: workspace, revision: 1)
+    state.endRegistration(workspace: workspace, revision: 1, committed: true)
+    #expect(state.taskWorkspaceID == workspace && state.recordedRevisionCount == 1)
+    for _ in 0..<20 {
+        #expect(throws: WriterToolFailure.self) { try state.beginRegistration(workspace: workspace, revision: 1) }
+    }
+    try state.beginRegistration(workspace: workspace, revision: 3)
+    state.endRegistration(workspace: workspace, revision: 3, committed: true)
+    #expect(state.recordedRevisionCount == 3)
+    #expect(throws: WriterToolFailure.self) { try state.beginRegistration(workspace: workspace, revision: 2) }
+}
+
 @Test(.actionCatalog, arguments: ["en", "zh-Hans"])
-func writerProjectsInstalledActionsAndPreservesFinishChoices(language: String) throws {
+func writerProjectsSharedTaskAndSendActions(language: String) throws {
     try AgentPrompts.$language.withValue(language) {
         let directory = try writerFixtureDirectory()
         let entry = try WriterToolProjection.workspaceEntry(directory)
         let editor = try WriterToolProjection.editing(directory, backend: .editor)
         let vim = try WriterToolProjection.editing(directory, backend: .vim)
-        for layer in [entry, editor, vim] {
+        let ready = try WriterToolProjection.ready(directory)
+        #expect(Set(ready.registry.tools.map(\.alias)) == ["send", "update", "workspace.close"])
+        #expect(!entry.registry.tools.contains { $0.path.hasPrefix("Task.") })
+        #expect(Set(entry.registry.tools.map(\.alias)) == WriterCohesionModel.entryTools)
+        for layer in [editor, vim] {
             let paths = Dictionary(uniqueKeysWithValues: layer.registry.tools.map { ($0.alias, $0.path) })
-            #expect(paths["ask"] == "Delegation.ask")
-            #expect(paths["finish"] == "Delegation.finish")
+            #expect(paths["send"] == "send" && paths["update"] == nil)
+            #expect(!layer.instructions.contains("Task.update"))
+            #expect(!layer.instructions.contains("用 update 登记") && !layer.instructions.contains("Use update"))
+            let policy = try AgentPrompts.text("Writer/Prompts", "control.editing")
+            #expect(!policy.contains("update") && policy.contains("Task.list"))
+            let amendment = try AgentPrompts.text("Writer/Prompts", "control.amendment", ["workspaceID": "workspace_9"])
+            #expect(amendment.contains("update") && amendment.contains("workspace_9"))
+            #expect(paths["finish"] == "Task.finish" && paths["cancel"] == "Task.cancel")
+            let cancel = try #require(try layer.definitions().first { $0.name == "cancel" })
+            let cancelSchema = try JSONDecoder().decode(NativeToolDefinition.self, from: cancel.declaration).function
+            #expect(Set(cancelSchema.parameters.properties.keys) == ["reason"])
             for command in ["create", "open", "close"] {
-                #expect(paths["workspace." + command] == "Workspace." + command)
+                #expect(paths["workspace." + command] == nil)
             }
             let definitions = try layer.definitions()
             let finish = try #require(definitions.first { $0.name == "finish" })
             let schema = try JSONDecoder().decode(NativeToolDefinition.self, from: finish.declaration).function
-            #expect(schema.description.contains(language == "zh-Hans" ? "委托" : "delegation"))
-            #expect(Set(schema.parameters.properties.keys) == ["summary", "outcome", "description"])
-            #expect(
-                schema.parameters.properties["outcome"]?.enum == ["artifact", "explanation", "declined", "cancelled"])
+            #expect(Set(schema.parameters.properties.keys) == ["summary"])
         }
         #expect(!entry.registry.tools.contains { $0.alias == "render" })
         #expect(editor.registry.tools.first { $0.alias == "render" }?.path == "Workspace.render")
@@ -82,6 +112,7 @@ private actor WriterNativeFixture: ChatCapability {
         self.editInstruction = editInstruction
         self.observe = observe
     }
+    var script = WriterTaskScript()
     var requests = 0
     private var existing = false
     private(set) var inboxRequests = 0
@@ -101,6 +132,11 @@ private actor WriterNativeFixture: ChatCapability {
             try pair.emitter.yield(.finished(.stop))
             pair.emitter.finish()
             return pair.session
+        }
+        if let step = script.next(request) {
+            try await request.onDispatch?()
+            request.timing?.start()
+            return try script.respond(step, request)
         }
         requests += 1
         try await observe(requests)
@@ -135,31 +171,33 @@ private actor WriterNativeFixture: ChatCapability {
                 return pair.session
             }
             let policy = request.messages.first(where: { $0.role == .system })?.content ?? ""
-            #expect(policy.contains("At each control turn"))
-            #expect(!policy.contains("Workspace editing layer") && !policy.contains("Quickly select one workspace"))
+            #expect(!policy.contains("Use update"))
+            #expect(
+                !policy.contains("Edit only this workspace") && !policy.contains("Manage the workspace catalog")
+            )
             let names = Set(request.tools.map(\.name))
             let library = !names.contains("edit")
-            #expect(!names.contains("workspace") && !names.contains("publish") && names.contains("finish"))
+            #expect(!names.contains("workspace") && !names.contains("publish") && names.contains("finish") == !library)
             // Every control request ends with the sampled workspace State.
             let state = request.messages.last
             #expect(state?.role == .system)
             #expect(state?.content.contains("Editor.workspaceCatalog") == true)
             if library {
-                #expect(state?.content.contains("Quickly select one workspace") == true)
+                #expect(state?.content.contains("Manage the workspace catalog") == true)
                 #expect(
                     names == [
                         "workspace.search", "workspace.page", "workspace.open", "workspace.create", "workspace.close",
                         "workspace.delete",
-                        "ask", "finish",
+                        "send",
                     ])
             } else {
-                #expect(policy.contains("Own the creative loop through truthful completion"))
-                #expect(policy.contains("Your private workflow uses tools, never XML scheduling"))
-                #expect(policy.contains("Do not invent extra features"))
+                #expect(policy.contains("You are Writer"))
+                #expect(policy.contains("Use native tools only"))
+                #expect(policy.contains("Use send"))
                 #expect(
-                    state?.content.contains("Workspace editing layer") == true
+                    state?.content.contains("Edit only this workspace") == true
                         && state?.content.contains("Active workspace: ") == true)
-                #expect(names.contains("move") && names.contains("workspace.open") && names.contains("render"))
+                #expect(names.contains("move") && !names.contains("workspace.open") && names.contains("render"))
                 let edit = try #require(request.tools.first { $0.name == "edit" })
                 let schema = String(decoding: edit.declaration, as: UTF8.self)
                 #expect(schema.contains("decimal") && !schema.contains("workspaceID"))
@@ -167,7 +205,7 @@ private actor WriterNativeFixture: ChatCapability {
             let step = requests - (asks || invalidArguments ? 1 : 0)
             let command: [String: String]
             if request.messages.last(where: { $0.role == .user })?.content.contains("我们改天再写这份稿子") == true {
-                command = ["command": "finish", "outcome": "cancelled", "summary": "用户改天再写，当前创作已停止。"]
+                command = ["command": "cancel", "reason": "用户改天再写，当前创作已停止。"]
             } else if libraryOnly, requests == 2 {
                 command = ["command": "finish", "summary": "作品库为空"]
             } else if exactPatch, requests == 5 {
@@ -188,7 +226,7 @@ private actor WriterNativeFixture: ChatCapability {
                     command =
                         invalidArguments
                         ? ["command": "workspace.search", "verification": "ok"]
-                        : ["command": "ask", "summary": "希望用什么语言？"]
+                        : ["command": "send", "summary": "希望用什么语言？"]
                 case 1: command = ["command": "workspace.search", "query": existing ? "workspace_1" : "测试问候"]
                 case 2:
                     command =
@@ -207,33 +245,75 @@ private actor WriterNativeFixture: ChatCapability {
                 default: command = ["command": "finish", "summary": "已完成"]
                 }
             }
-            request.timing?.recordToolArguments(String(decoding: try JSONEncoder().encode(command), as: UTF8.self))
-            try pair.emitter.yield(
-                .toolCall(
-                    .init(
-                        id: UUID().uuidString, name: try #require(command["command"]),
-                        argumentsJSON: String(
-                            decoding: try JSONEncoder().encode(
-                                writerFixtureToolArgs(command)), as: UTF8.self))))
-            try pair.emitter.yield(.finished(.toolCalls))
+            if command["command"] == "send" { return try script.question("希望用什么语言？", request: request) }
+            if command["command"] == "finish" {
+                return try script.complete(try #require(command["summary"]), publish: !library, request: request)
+            }
+            return try script.respond(command, request)
         }
         pair.emitter.finish()
         return pair.session
     }
 }
-private func writerFixtureToolArgs(_ input: [String: String]) -> [String: String] {
-    var args = input
-    if args.removeValue(forKey: "command") == "ask" {
-        args["question"] = args.removeValue(forKey: "summary")
+/// Each queued step is a separate native model turn. No completion side effects are supplied by the host.
+struct WriterTaskScript {
+    private var queued: [[String: String]] = []
+    var managementOnly = false
+    mutating func next(_ request: ChatRequest) -> [String: String]? {
+        guard !request.tools.isEmpty else { return nil }
+        if !queued.isEmpty { return queued.removeFirst() }
+        let names = Set(request.tools.map(\.name))
+        let latest = request.messages.last { $0.role == .user }?.content ?? ""
+        if !managementOnly, names == ["send", "update", "workspace.close"] {
+            return ["command": "update", "text": latest]
+        }
+        if names == ["update"] {
+            let inputs = request.messages.filter { $0.role == .user }
+            #expect(!inputs.isEmpty && inputs.allSatisfy { $0.content.hasPrefix("Additional user input:") })
+            return ["command": "update", "text": inputs.map(\.content).joined(separator: "\n")]
+        }
+        if names.contains("finish") { #expect(!names.contains("update")) }
+        return nil
     }
-    return args
+    mutating func complete(_ summary: String, publish: Bool, request: ChatRequest) throws -> InferenceSession<ChatEvent>
+    {
+        if publish {
+            queued.append([
+                "command": "publishWorkspace", "summary": summary, "description": "Draft document with a final heading",
+            ])
+        }
+        queued.append(["command": "send", "agent_id": "assistant", "text": summary])
+        queued.append(request.tools.contains { $0.name == "finish" } ? ["command": "finish", "summary": summary] : [:])
+        return try respond(queued.removeFirst(), request)
+    }
+    mutating func question(_ text: String, request: ChatRequest) throws -> InferenceSession<ChatEvent> {
+        queued.append(["wait": "true"])
+        return try respond(["command": "send", "agent_id": "assistant", "text": text], request)
+    }
+    func respond(_ input: [String: String], _ request: ChatRequest) throws -> InferenceSession<ChatEvent> {
+        let pair = InferenceSession<ChatEvent>.make(limits: try .init(), estimatedBytes: { $0.estimatedBytes })
+        var args = input
+        if let name = args.removeValue(forKey: "command") {
+            #expect(request.tools.contains { $0.name == name })
+            let json = String(decoding: try JSONEncoder().encode(args), as: UTF8.self)
+            request.timing?.recordToolArguments(json)
+            try pair.emitter.yield(.toolCall(.init(id: UUID().uuidString, name: name, argumentsJSON: json)))
+            try pair.emitter.yield(.finished(.toolCalls))
+        } else {
+            request.timing?.recordText("Waiting")
+            if input["wait"] != nil { try pair.emitter.yield(.text("WAIT")) }
+            try pair.emitter.yield(.finished(.stop))
+        }
+        pair.emitter.finish()
+        return pair.session
+    }
 }
 
 /// Editor Actions by the short operation names these fixtures use.
 private func artifactFixturePath(_ operation: String) -> ActionIdentifier {
     let lifecycle = [
         "start": "createWorkspace", "resume": "resumeWorkspace", "describe": "describeWorkspace",
-        "publish": "publishWorkspace", "finish": "publishWorkspace", "open": "openWorkspace",
+        "publish": "publishWorkspace", "open": "openWorkspace",
         "delete": "deleteWorkspace", "deselect": "deselectWorkspace", "close": "closeWorkspace",
     ]
     return .init(
@@ -258,11 +338,6 @@ private actor WriterResultSink: Agent {
     nonisolated let outputs = AsyncStream<OutputEnvelope> { $0.finish() }
     var signals: [AgentTaskSignal] = []
     private var acceptedEvents: Set<String> = []
-    enum QuestionResponse { case acknowledge, reject, withhold }
-    var questionResponse: QuestionResponse = .acknowledge
-    var questions: [AgentTaskQuestion] = []
-    var questionAttempts = 0
-    func setQuestionResponse(_ response: QuestionResponse) { questionResponse = response }
     var blocksReports: Bool
     var rejectedReports: [String] = []
     var reportScopes: Set<String> = []
@@ -271,18 +346,6 @@ private actor WriterResultSink: Agent {
         self.blocksReports = blocksReports
     }
     func allowReports() { blocksReports = false }
-    func receiveRequest(_ request: AgentProtocolRequest) async throws -> AgentRequestReply {
-        guard case .custom(let message) = request.body, let question = message.content(as: AgentTaskQuestion.self)
-        else { throw CommunicationError.unsupportedContract }
-        questionAttempts += 1
-        switch questionResponse {
-        case .acknowledge: break
-        case .reject: throw CommunicationError.unavailableTarget
-        case .withhold: try await Task.sleep(for: .seconds(60))
-        }
-        questions.append(question)
-        return .init(requestID: request.input.id, reference: question.scope.id, state: "received")
-    }
     func start() {}
     func pause() {}
     func resume() {}
@@ -363,8 +426,6 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     let requesterStopped = AsyncStream<Void>.makeStream()
     defer { requesterStopped.continuation.finish() }
     let sink = WriterResultSink(blocksReports: mode == 7)
-    if mode == 1 { await sink.setQuestionResponse(.reject) }
-    if mode == 2 { await sink.setQuestionResponse(.withhold) }
     let model = WriterNativeFixture(
         asks: asks, failsNetwork: mode == 6, invalidArguments: mode == 8, exactPatch: mode == 9,
         slowContent: mode == 10 || mode == 12, plainTextBeforeFinish: mode == 11, libraryOnly: mode == 13,
@@ -375,21 +436,11 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
             try Task.checkCancellation()
         }
         if mode == 0, request == 3 { #expect(await startup.shown) }
-        if (mode == 0 && request == 5) || (mode == 6 && request == 3) {
-            let expected: AgentTaskEvent.Kind = mode == 0 ? .draftUpdated : .recovering
-            let deadline = ContinuousClock.now + .seconds(5)
-            while await sink.signals.contains(where: {
-                (try? AgentTaskContent.decode($0).event?.kind) == expected
-            }) == false {
-                guard ContinuousClock.now < deadline else { throw WriterFailure.incomplete }
-                try await Task.sleep(for: .milliseconds(10))
-            }
-        }
         if mode == 1, request == 2 { await background.expireFirstSegment() }
         if mode == 14, request == 5 { try await Task.sleep(for: .seconds(20)) }
         if [15, 18].contains(mode), request == 1 { try await Task.sleep(for: .seconds(20)) }
         guard mode == 7, request == 1 || request == 3 else { return }
-        let expected = request == 1 ? "Round 1" : "Round 3"
+        let expected = request == 1 ? "Round 1" : "Round 4"
         let deadline = ContinuousClock.now + .seconds(3)
         while await islandState.detailActivity?.content.detail?.text?.contains(expected) != true {
             guard ContinuousClock.now < deadline else { throw WriterFailure.incomplete }
@@ -399,11 +450,12 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     }
     let journal = WriterHistoryStore(
         records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs))
-    let assembly = try BehaviorAssembly(capabilityModules: [
-        DelegationActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
-        EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
-        UIIsland(activities: IslandActivities(island: islandService)),
-    ])
+    let assembly = try BehaviorAssembly(
+        capabilityModules: [
+            TaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
+            EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
+            UIIsland(activities: IslandActivities(island: islandService)),
+        ], rootFunctions: SystemActionApp.functions)
     let actions = await ActionsContainer()
     try await actions.configure(assembly)
     try await actions.configureExecution(resources: [])
@@ -416,7 +468,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
             if mode == 3 { throw CancellationError() }
             return ChatModel(capability: model, modelName: "writer-fixture")
         }, streaming: artifacts, history: journal, executions: records.writerExecutions,
-        communications: records.agentMessages, startBackground: startBackground)
+        communications: records.agentMessages, startBackground: startBackground, tasks: records.agentTasks)
     let session = UUID().uuidString
     let manager = AgentManager()
     try await manager.register(sink, sessionID: session)
@@ -545,14 +597,9 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
                 #expect(firstEvent != nil)
             }
         }
-        let askReady: Bool
-        switch mode {
-        case 1: askReady = await writer.deliveryFailures[scope.id] != nil
-        case 2: askReady = await sink.questionAttempts == 1
-        default: askReady = false
-        }
+        let askReady = await writer.waiting[scope.id] != nil && [1, 2].contains(mode)
         if askReady, !answered {
-            #expect(try await records.writerExecutions.request(scope.id, agent: "writer").waiting != nil)
+            #expect(await writer.waiting[scope.id] != nil)
             let refused = try await sendWriterMessage(
                 AgentTaskRequest(text: "另写一封邮件"), through: messaging, records: records, session: session)
             #expect(refused.reply == nil && refused.rejected[.writer] != nil)
@@ -562,7 +609,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
                 receipt.reply?.reference == scope.id && receipt.reply?.state == (mode == 2 ? "cancelling" : "answered"))
             answered = true
         }
-        if asks, !answered, let content = await sink.questions.last?.content {
+        if asks, !answered, await writer.waiting[scope.id] != nil {
             if mode == 4 {
                 await writer.stop()
                 #expect(
@@ -581,9 +628,9 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
             #expect(refused.reply == nil && refused.rejected[.writer] != nil)
             #expect(await !sink.reportScopes.contains(wrong.id))
             #expect(try await records.agentMessages.isAgentMessageConsumed(wrong.id))
-            #expect(try await records.writerExecutions.request(scope.id, agent: "writer").waiting != nil)
+            #expect(await writer.waiting[scope.id] != nil)
             let answerText = mode == 16 ? "我们改天再写这份稿子" : (cancels ? "取消当前创作" : "中文")
-            let answer = AgentTaskRequest(text: answerText, replyTo: scope.id, interactionID: content.interactionID)
+            let answer = AgentTaskRequest(text: answerText)
             #expect(
                 try await sendWriterMessage(answer, through: messaging, records: records, session: session).rejected
                     .isEmpty)
@@ -591,7 +638,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
         }
         guard ContinuousClock.now < deadline else {
             let status = try await records.writerExecutions.request(scope.id, agent: "writer").status
-            let attempts = await sink.questionAttempts
+            let attempts = await model.requests
             let problem = await writer.deliveryFailures[scope.id]
             Issue.record(
                 "Writer timed out in mode \(mode), status \(status), ask attempts \(attempts), answered \(answered), delivery failure \(problem ?? "none")"
@@ -607,6 +654,24 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     }
     let result = try #require(await sink.signals.last { $0.kind == .result })
     let resultText = try AgentTaskContent.decode(result).text
+    let outcomes = try records.agentTasks.history(agent: "writer", before: nil, limit: 2)
+    if [3, 4, 6, 13].contains(mode) || cancels {
+        #expect(outcomes.isEmpty)
+    } else {
+        let record = try #require(outcomes.first)
+        #expect(outcomes.count == 1 && record.session == session)
+        if result.status == .succeeded {
+            #expect(record.status == .completed && record.summary == "已完成")
+            #expect(record.reason == nil)
+        } else if result.status == .cancelled {
+            #expect(record.status == .cancelled && record.summary == nil)
+            #expect(record.reason == (mode == 16 ? "我们改天再写这份稿子" : "取消当前创作"))
+            #expect(try AgentTaskContent.decode(result).event?.failure == nil)
+        } else {
+            #expect(record.status == .failed && record.reason?.isEmpty == false)
+            #expect(record.summary == nil)
+        }
+    }
     // Recovery belongs to the requester and can complete before this loop sees the rejection.
     // Exercise producer pause independently of that consumer scheduling race.
     if !asks, !pausedDelivery {
@@ -633,7 +698,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
         let saved = try await records.writerExecutions.request(scope.id, agent: "writer")
         #expect(saved.status == "interrupted")
         let activity = try await writer.workspaceActivity()
-        #expect(activity.phase == .idle && activity.outcomes[saved.workspaceID] == .failed)
+        #expect(activity.phase == .idle)
         let project = try await records.writerExecutions.workspace(saved.workspaceID, agent: "writer")
         let id = try #require(WorkspaceID(rawValue: project.workspaceID))
         let checkpoint = try #require(try await workspace.checkpoint(for: id))
@@ -645,7 +710,9 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     }
     if mode == 13 {
         #expect(result.status == .succeeded)
-        #expect(resultText.contains("作品库为空") && !resultText.contains("作品已保存"))
+        #expect(
+            await sink.signals.contains { (try? AgentTaskContent.decode($0).text) == "作品库为空" }
+                && !resultText.contains("作品已保存"))
         #expect(try await workspace.inventory().isEmpty)
         #expect(await startup.shown == false)
         #expect(await model.requests == 2)
@@ -699,16 +766,16 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     #expect(result.status == .succeeded, "\(resultText)")
     if mode == 12 {
         #expect(sceneHidden)
-        #expect(resultText.contains("without visual verification"))
+        #expect(resultText == "Scope closed")
         #expect(await writer.status().lifecycle == .running)
         await writer.setSceneActive(true)
     }
     if mode == 7 { #expect(verifiedIndependent) }
-    // `finish` clears the selection; the result names the workspace the delegation worked in.
+
     let artifact = try #require(try AgentTaskContent.decode(result).artifactID)
     let saved = try await records.writerExecutions.workspace(artifact, agent: "writer")
     #expect(saved.workspaceReady && saved.workspaceID == saved.id)
-    #expect(try await records.writerExecutions.request(scope.id, agent: "writer").workspaceID.isEmpty)
+    #expect(try await records.writerExecutions.request(scope.id, agent: "writer").workspaceID == artifact)
     if !asks { #expect(pausedDelivery) }
     let evidence = await sink.signals.filter {
         $0.kind == .result && (try? AgentTaskContent.decode($0).event?.kind) == .completed
@@ -720,7 +787,8 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     let current = try await journal.readCurrent().current
     let persistedCount = try await records.writerMessages.timelineCount(ownerID: current.id)
     #expect(
-        current.turns.count == (mode == 9 ? 8 : asks || [8, 11].contains(mode) ? 7 : 6),
+        persistedCount == (mode == 9 || asks ? 11 : [8, 11].contains(mode) ? 10 : 9)
+            && current.turns.count == min(10, persistedCount),
         "scope=\(current.id), persisted=\(persistedCount), turns=\(current.turns.map(\.id))")
     #expect(
         current.turns.flatMap { $0.modelRequests ?? [] }.allSatisfy {
@@ -731,22 +799,19 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
         let last = try #require(current.turns.last?.modelRequests?.last)
         #expect(last.toolCalls.count == 1)
         #expect(last.toolCalls.first?.name == "finish")
-        let textRound = try #require(current.turns.dropLast().last)
+        let textRound = try #require(current.turns.dropLast(3).last)
         #expect(textRound.modelRequests?.last?.toolCalls.isEmpty == true)
         #expect(textRound.generationRounds?.contains { $0.resultsJSON.contains("writer.runtime") } != true)
     }
     let updates = await sink.signals.filter { $0.kind == .progress }.compactMap {
         try? AgentTaskContent.decode($0).event?.kind
     }
-    #expect(updates.allSatisfy { [.started, .inputAccepted, .draftUpdated, .recovering].contains($0) })
-    for kind in [AgentTaskEvent.Kind.started, .draftUpdated, .recovering] {
-        #expect(updates.filter { $0 == kind }.count <= 1)
-    }
-
+    #expect(updates.allSatisfy { $0 == .message })
+    #expect(updates.count == (mode == 7 ? 0 : asks ? 2 : 1))
     let recordedCalls = current.turns.flatMap { $0.modelRequests ?? [] }.flatMap(\.toolCalls)
-    #expect(recordedCalls.allSatisfy { $0.state == .completed || mode == 8 && $0.state == .failed })
+    #expect(recordedCalls.allSatisfy { $0.state == .completed || [7, 8, 12].contains(mode) && $0.state == .failed })
     if mode == 8 {
-        let failure = try #require(recordedCalls.first?.failureDiagnostic)
+        let failure = try #require(recordedCalls.first { $0.state == .failed }?.failureDiagnostic)
         #expect(failure.category == "tool")
         #expect(failure.details["validationCode"] == "invalidParameters")
         #expect(failure.details["executed"] == "false")
@@ -909,7 +974,7 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
         let savepoint = try await decode(call(["command": "savepoint"]))
         #expect(savepoint["savepoint"] == "savepoint_\(number)")
     }
-    _ = try await call(["command": "finish"])
+    _ = try await call(["command": "publish"])
     let project = try await workspace.project(#require(WorkspaceID(rawValue: "workspace_1")))
     #expect(project.title == title)
     #expect(project.files[path] == source)
@@ -943,7 +1008,7 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
         try await service.complete(streamID: stream, editorID: "delegate")
     }
     await #expect(throws: ArtifactWorkspaceError.conflict) {
-        try await service.perform(invocation: writerLifetimeInvocation(["command": "finish"]))
+        try await service.perform(invocation: writerLifetimeInvocation(["command": "publish"]))
     }
     // Cleanup remains legal after revocation and retains the partial draft.
     try await service.abort(streamID: stream, editorID: "delegate")
@@ -1318,7 +1383,7 @@ private actor WriterRenderProbe {
             $0["path"] == "styles/a.css"
         })
     // Render evidence belongs to Web and is checked by Writer; Editor publishes the draft it holds.
-    let result = try strings(await call(["command": "finish", "description": "Diagram with a styled heading"]))
+    let result = try strings(await call(["command": "publish", "description": "Diagram with a styled heading"]))
     #expect(Set(result.keys) == ["workspaceID", "summary"])
     #expect(try await workspace.project(namingProject).title == "Project flowchart")
     #expect(try await workspace.catalogEntry(namingProject)?.description == "Diagram with a styled heading")
@@ -1455,7 +1520,11 @@ private actor WriterRenderProbe {
         communications: reopened.agentMessages,
         logs: reopened.logs)
     let controller = try #require(await container.records)
-    let requestPage = try await controller.requests(workspaceID: task.id, after: 0)
+    let opening = try #require(modelRequest.messageID)
+    let taskKey = try reopened.agentTasks.update(session: "archive", agent: "writer", text: "Read", requestID: opening)
+    try reopened.agentTasks.end(session: "archive", agent: "writer", id: taskKey, outcome: .failed("fixture"))
+    let edit = try #require(try await controller.edits(workspaceID: task.id, query: "", before: nil).items.first)
+    let requestPage = try await controller.editMessages(workspaceID: task.id, scope: edit.id, after: 0)
     #expect(requestPage.items.first?.title == "Read index.html")
     #expect(requestPage.items.first?.statusTitle == "Completed")
     let firstID = try #require(modelRequest.messageID)
@@ -1565,7 +1634,7 @@ private actor WriterRenderProbe {
     let clipped = try await history.restoredContext(revisions: revisions)
     let resumed = WriterContextWindow(history: [], assignment: assignment, restored: clipped)
     #expect(resumed.messages.isEmpty)
-    #expect(assignment.currentGoal.contains("Design"))
+    #expect(assignment.original.contains("Design"))
     try await database.shutdown()
 }
 
@@ -1749,7 +1818,7 @@ func fixtureWriterCompletion(
             eventID: event.eventID))
     let report = try AgentTaskResponse(canonical.signal(.result, scope: scope, status: status))
     try await executions.completeRequest(
-        run.delegateID, eventID: event.eventID, result: JSONEncoder().encode(report),
+        run.delegateID, eventID: event.eventID,
         status: status == .succeeded ? "completed" : status.rawValue,
         failure: status == .failed ? content.text : nil, cancellationReason: nil)
     return report
@@ -1779,17 +1848,18 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
     await islandState.setAvailable(true)
     let islandService = await IslandPresentationService(state: islandState)
     let models = WriterModelCount()
-    let assembly = try BehaviorAssembly(capabilityModules: [
-        DelegationActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
-        EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
-        UIIsland(activities: IslandActivities(island: islandService)),
-    ])
+    let assembly = try BehaviorAssembly(
+        capabilityModules: [
+            TaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
+            EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
+            UIIsland(activities: IslandActivities(island: islandService)),
+        ], rootFunctions: SystemActionApp.functions)
     let writer = try WriterAgent(
         capabilityTree: fixtureCapabilityTree(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))),
         model: { await models.acquire() }, streaming: artifacts,
         history: WriterHistoryStore(
             records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs)),
-        executions: records.writerExecutions, communications: records.agentMessages)
+        executions: records.writerExecutions, communications: records.agentMessages, tasks: records.agentTasks)
     let sink = WriterResultSink(blocksReports: true)
     let session = UUID().uuidString
     let policy = try CommunicationPolicy(
@@ -1844,6 +1914,9 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
         guard ContinuousClock.now < presentationDeadline else { throw WriterFailure.incomplete }
         try await Task.sleep(for: .milliseconds(10))
     }
+    let finishedTasks = try records.agentTasks.history(agent: "writer", before: nil, limit: 20)
+    #expect(finishedTasks.count == 20)
+    #expect(finishedTasks.allSatisfy { $0.startRequestID != nil && $0.endRequestID != nil && $0.status == .completed })
     #expect(await models.count == 20)
     #expect(await sink.signals.allSatisfy { $0.kind == .result })
     #expect(await !sink.rejectedReports.isEmpty)
@@ -2025,7 +2098,7 @@ private actor WriterPreviewProbe {
     let journal = try WriterRecordStore(repository: reopened.writerMessages, logs: reopened.logs)
     #expect(try await journal.requestCount(delegation.workspaceID) == 25)
     let other = try AssistantRecordStore(
-        repository: reopened.assistantMessages, tasks: reopened.assistantTasks,
+        repository: reopened.assistantMessages, tasks: reopened.agentTasks,
         conversations: reopened.assistantConversations, logs: reopened.logs)
     await #expect(throws: (any Error).self) { try await other.requestPreviews(delegation.workspaceID, after: 0) }
     try await reopened.shutdown()
@@ -2619,15 +2692,16 @@ private actor WriterCohesionModel: ChatCapability {
     let verifyInvalidEntry: @Sendable () async throws -> Void
     var round = 0
     var commands: [String] = []
+    var script = WriterTaskScript()
     init(mode: String, target: String, verifyInvalidEntry: @escaping @Sendable () async throws -> Void) {
         self.mode = mode
         self.target = target
         self.verifyInvalidEntry = verifyInvalidEntry
+        script.managementOnly = ["open-only", "close"].contains(mode)
     }
     static let entryTools: Set<String> = [
         "workspace.search", "workspace.page", "workspace.open", "workspace.create", "workspace.close",
-        "workspace.delete", "ask",
-        "finish",
+        "workspace.delete", "send",
     ]
     func chat(_ request: ChatRequest) async throws -> InferenceSession<ChatEvent> {
         let pair = InferenceSession<ChatEvent>.make(limits: try .init(), estimatedBytes: { $0.estimatedBytes })
@@ -2643,13 +2717,35 @@ private actor WriterCohesionModel: ChatCapability {
             pair.emitter.finish()
             return pair.session
         }
+        if mode == "premature-edit", request.tools.contains(where: { $0.name == "update" }),
+            !request.tools.contains(where: { $0.name == "finish" })
+        {
+            let last = request.messages.last { $0.role == .tool }
+            if last == nil {
+                #expect(!request.tools.contains { $0.name == "edit" })
+                try pair.emitter.yield(
+                    .toolCall(
+                        .init(
+                            id: "premature", name: "edit",
+                            argumentsJSON: #"{"path":"document.md","instruction":"Overwrite before registering"}"#)))
+                try pair.emitter.yield(.finished(.toolCalls))
+                pair.emitter.finish()
+                return pair.session
+            }
+            #expect(last?.content.contains("taskRequired") == true)
+        }
+        if let step = script.next(request) {
+            try await request.onDispatch?()
+            request.timing?.start()
+            return try script.respond(step, request)
+        }
         round += 1
         guard round < 14 else { throw WriterFailure.incomplete }
         let policy = try #require(request.messages.first?.content)
         let state = try #require(request.messages.last)
         let prompt = state.content
-        #expect(policy.contains("At each control turn") && !policy.contains("Active workspace:"))
-        #expect(prompt.contains("Current goal for this assignment"))
+        #expect(!policy.contains("Use update") && !policy.contains("Active workspace:"))
+        #expect(prompt.contains("Task.list") == request.tools.contains { $0.name == "finish" })
         let names = Set(request.tools.map(\.name))
         let lastTool = request.messages.last { $0.role == .tool }?.content ?? ""
         // Both layers end every request with one State message; the tool set follows the selected workspace.
@@ -2657,14 +2753,16 @@ private actor WriterCohesionModel: ChatCapability {
         #expect(state.content.contains("Editor.workspaceCatalog") && state.content.contains("Editor.selectedWorkspace"))
         let editing = names.contains("edit")
         if editing {
-            #expect(prompt.contains("Workspace editing layer"))
+            #expect(prompt.contains("Edit only this workspace"))
             // Role policy and shared scenarios use only the current layer’s native names.
             #expect(prompt.contains("Editor editing guide") && !prompt.contains("```xml"))
             #expect(prompt.contains("Locate code with search.") && !prompt.contains("[["))
             #expect(!prompt.contains("Editor.Files.viewLines") && !prompt.contains("web.browse"))
-            #expect(names.isSuperset(of: ["render", "workspace.open", "workspace.create", "workspace.close"]))
+            #expect(names.contains("render") && names.isDisjoint(with: WriterToolGroup.transitions))
+        } else if names.contains("update") {
+            #expect(names == ["update", "send", "workspace.close"] && prompt.contains(target))
         } else {
-            #expect(prompt.contains("Quickly select one workspace") && names == Self.entryTools)
+            #expect(prompt.contains("Manage the workspace catalog") && names == Self.entryTools)
             #expect(prompt.contains("workspace.page(number=2)") && !prompt.contains("Locate code with search."))
         }
         let sequence: [String]
@@ -2674,19 +2772,16 @@ private actor WriterCohesionModel: ChatCapability {
         case "open-only": sequence = ["workspace.open", "finish"]
         case "cancel-open": sequence = ["workspace.open", "cancel"]
         case "close": sequence = ["workspace.open", "workspace.close", "finish"]
-        case "direct-open": sequence = ["workspace.open", "read", "replace", "render", "finish"]
-        case "inherited-open": sequence = ["workspace.open", "workspace.open", "read", "replace", "render", "finish"]
+        case "direct-open", "premature-edit": sequence = ["workspace.open", "read", "replace", "render", "finish"]
+        case "inherited-open": sequence = ["workspace.open", "read", "replace", "render", "finish"]
         case "clarify-open":
-            sequence = ["workspace.search", "ask", "workspace.open", "read", "replace", "render", "finish"]
+            sequence = ["workspace.search", "send", "workspace.open", "read", "replace", "render", "finish"]
         case "clarify-editing":
-            sequence = ["workspace.search", "workspace.open", "ask", "read", "replace", "render", "finish"]
-        case "render-retry": sequence = ["workspace.create", "edit", "finish", "render", "finish"]
-        case "explanation-after-edit": sequence = ["workspace.create", "edit", "explanation", "render", "finish"]
-        case "switch-after-edit":
-            sequence = ["workspace.create", "edit", "workspace.open", "read", "replace", "render", "finish"]
-        case "switch-failure": sequence = ["workspace.create", "edit", "workspace.open", "reopen", "render", "finish"]
+            sequence = ["workspace.search", "workspace.open", "send", "read", "replace", "render", "finish"]
+        case "render-retry": sequence = ["workspace.create", "edit", "publishWorkspace", "render", "finish"]
+        case "explanation-after-edit": sequence = ["workspace.create", "edit", "publishWorkspace", "render", "finish"]
         case "duplicate-create":
-            sequence = ["workspace.create", "workspace.create", "workspace.create", "edit", "render", "finish"]
+            sequence = ["workspace.create", "workspace.create", "edit", "render", "finish"]
         case "legacy-missing-entry":
             sequence = ["workspace.search", "workspace.open", "read", "edit", "render", "finish"]
         case "unavailable-workspace": sequence = ["workspace.open", "workspace.open", "explanation"]
@@ -2699,38 +2794,31 @@ private actor WriterCohesionModel: ChatCapability {
                 #expect(!editing && state.content.contains(target))
             } else {
                 #expect(editing)
-                if round == 3 { #expect(lastTool.contains("selected")) }
             }
         }
         if ["workspace.open", "workspace.create"].contains(commands.last ?? ""), editing,
             mode != "inherited-open" || round == 2,
-            !mode.hasPrefix("switch-") || commands.last == "workspace.create",
             mode != "duplicate-create" || round == 3
         {
             // Carry the original request and its separate revisions into the new workspace.
             #expect(
                 request.messages.count >= 3 && request.messages.dropFirst().dropLast().allSatisfy { $0.role == .user })
         }
-        if mode.hasPrefix("clarify-"), commands.last == "ask" {
-            let receipt = try #require(request.messages.lastIndex { $0.role == .tool })
-            #expect(request.messages[receipt].content.contains("waitingForInput"))
+        if mode.hasPrefix("clarify-"), commands.last == "send" {
             let answer = try #require(
                 request.messages.lastIndex {
                     $0.role == .user && $0.content.contains("Additional user input:\n选择 " + target)
                 })
             // The answer follows the question it resolves.
-            #expect(answer > receipt)
+            let receipt = try #require(request.messages[..<answer].lastIndex { $0.role == .tool })
+            #expect(request.messages[receipt].toolCallID != nil)
+            if mode == "clarify-editing" {
+                #expect(prompt.contains("already recorded") && prompt.contains("选择 " + target))
+                #expect(!request.messages.flatMap(\.toolCalls).contains { $0.name == "update" })
+            }
             #expect(
                 request.messages.filter { $0.role == .user && $0.content == request.messages[answer].content }.count
                     == 1)
-        }
-        if mode == "switch-after-edit", commands.last == "workspace.open" {
-            #expect(prompt.contains("Active workspace: " + target))
-            #expect(lastTool.isEmpty)
-        }
-        if mode == "switch-failure", commands.last == "workspace.open" {
-            #expect(!editing)
-            #expect(request.messages.contains { $0.role == .system && $0.content.contains("window limit") })
         }
         if mode == "duplicate-create" {
             switch round {
@@ -2739,7 +2827,6 @@ private actor WriterCohesionModel: ChatCapability {
                 try await verifyInvalidEntry()
             case 3:
                 #expect(state.content.contains(#""entryExists":true"#) && state.content.contains(#""entryEmpty":true"#))
-            case 4: #expect(lastTool.contains("workspaceAlreadyCreated") && lastTool.contains("workspace_2"))
             default: break
             }
         }
@@ -2749,7 +2836,7 @@ private actor WriterCohesionModel: ChatCapability {
         }
         if mode == "unavailable-workspace", round > 1 { #expect(lastTool.contains("workspaceUnavailable")) }
         if mode == "close", commands.last == "workspace.close" {
-            #expect(!editing && lastTool.contains("opened"))
+            #expect(!editing)
             #expect(request.messages.contains { $0.role == .system && $0.content.contains(target + " closed") })
         }
         commands.append(command)
@@ -2763,7 +2850,6 @@ private actor WriterCohesionModel: ChatCapability {
             } else {
                 args["workspaceID"] = target
             }
-        case "reopen": args = ["command": "workspace.open", "workspaceID": "workspace_2"]
         case "workspace.close": args["workspaceID"] = target
         case "workspace.search": args["query"] = "Saved"
         case "workspace.page": args["number"] = "1"
@@ -2774,7 +2860,7 @@ private actor WriterCohesionModel: ChatCapability {
             } else if mode != "duplicate-create" {
                 args["entry"] = "document.md"
             }
-        case "ask": args["summary"] = "请选择要修改的作品。"
+        case "publishWorkspace": args["summary"] = "Premature publication"
         case "read": args["path"] = mode == "duplicate-create" ? "index.html" : "document.md"
         case "edit":
             args.merge(
@@ -2794,28 +2880,26 @@ private actor WriterCohesionModel: ChatCapability {
         case "finish":
             args["summary"] = "已完成"
             args["description"] = "Draft document with a final heading"
-        case "cancel": args = ["command": "finish", "outcome": "cancelled", "summary": "Cancelled"]
-        case "explanation": args = ["command": "finish", "outcome": "explanation", "summary": "当前不支持外部下载，未创建文件。"]
-        case "declined": args = ["command": "finish", "outcome": "declined", "summary": "我无法执行外部下载。"]
+        case "cancel": args = ["command": "cancel", "reason": "Request withdrawn"]
+        case "explanation": args = ["command": "finish", "summary": "当前不支持外部下载，未创建文件。"]
+        case "declined": args = ["command": "finish", "summary": "我无法执行外部下载。"]
         default: break
         }
-        try pair.emitter.yield(
-            .toolCall(
-                .init(
-                    id: UUID().uuidString, name: try #require(args["command"]),
-                    argumentsJSON: String(
-                        decoding: try JSONEncoder().encode(writerFixtureToolArgs(args)), as: UTF8.self))))
-        try pair.emitter.yield(.finished(.toolCalls))
-        pair.emitter.finish()
-        return pair.session
+        if command == "send" { return try script.question("请选择要修改的作品。", request: request) }
+        if args["command"] == "finish" {
+            return try script.complete(
+                try #require(args["summary"]), publish: commands.contains("render"), request: request)
+        }
+        return try script.respond(args, request)
     }
 }
 
 @Test(
     .actionCatalog, .timeLimit(.minutes(1)),
     arguments: [
-        "open-edit", "clarify-open", "clarify-editing", "open-only", "close", "direct-open", "unavailable-workspace",
-        "explanation", "declined", "render-retry", "explanation-after-edit", "switch-after-edit", "switch-failure",
+        "open-edit", "clarify-open", "clarify-editing", "open-only", "close", "direct-open", "premature-edit",
+        "unavailable-workspace",
+        "explanation", "declined", "render-retry", "explanation-after-edit",
         "duplicate-create", "legacy-missing-entry", "inherited-open", "cancel-open",
     ])
 func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
@@ -2857,7 +2941,6 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     let artifacts = ArtifactService(
         workspace: workspace,
         present: { id, _, _, _ in
-            if mode == "switch-failure", id == workspaceID { throw WindowError.capacity }
             return #"{"status":"source"}"#
         })
     if mode == "inherited-open" {
@@ -2881,16 +2964,17 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
         })
     let island = await IslandState()
     await island.setAvailable(true)
-    let assembly = try BehaviorAssembly(capabilityModules: [
-        DelegationActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
-        EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
-        UIIsland(activities: IslandActivities(island: await IslandPresentationService(state: island))),
-    ])
+    let assembly = try BehaviorAssembly(
+        capabilityModules: [
+            TaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
+            EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
+            UIIsland(activities: IslandActivities(island: await IslandPresentationService(state: island))),
+        ], rootFunctions: SystemActionApp.functions)
     let writer = try WriterAgent(
         capabilityTree: fixtureCapabilityTree(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))),
         model: { ChatModel(capability: model, modelName: "cohesion-fixture") },
         streaming: artifacts, history: journal,
-        executions: records.writerExecutions, communications: records.agentMessages)
+        executions: records.writerExecutions, communications: records.agentMessages, tasks: records.agentTasks)
     let sink = WriterResultSink()
     let manager = AgentManager()
     let session = UUID().uuidString
@@ -2932,7 +3016,6 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     if mode == "inherited-open" {
         let snapshot = try await writer.workspaceActivity()
         #expect(snapshot.phase == .idle && snapshot.current == nil && snapshot.open.map(\.id) == [old.id])
-        #expect(snapshot.outcomes.isEmpty)
     }
     let userRequest: String
     switch mode {
@@ -2951,11 +3034,11 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     let deadline = ContinuousClock.now + .seconds(15)
     while !(await sink.signals.contains { $0.kind == .result && $0.scope.id == requestID }) {
         guard ContinuousClock.now < deadline else { throw WriterFailure.incomplete }
-        if !answered, let question = await sink.questions.last?.content {
+        if !answered, await writer.waiting[scope.id] != nil {
             let waiting = try await writer.workspaceActivity()
             #expect(waiting.phase == .waiting)
             #expect(waiting.current?.id == (mode == "clarify-editing" ? old.id : nil))
-            let reply = AgentTaskRequest(text: "选择 " + old.id, replyTo: scope.id, interactionID: question.interactionID)
+            let reply = AgentTaskRequest(text: "选择 " + old.id)
             let result = try await sendWriterMessage(reply, through: messaging, records: records, session: session)
             #expect(result.rejected.isEmpty)
             answered = true
@@ -2966,18 +3049,21 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     let activity = try await writer.workspaceActivity()
     #expect(activity.phase == .idle && activity.current == nil)
     if mode == "cancel-open" {
-        #expect(completion.status == .cancelled && activity.outcomes[old.id] == .cancelled)
+        #expect(completion.status == .cancelled)
+        let task = try #require(try records.agentTasks.history(agent: "writer", before: nil, limit: 1).first)
+        #expect(task.status == .cancelled && task.reason == "Request withdrawn" && task.summary == nil)
+        #expect(try records.agentTasks.active(session: session).isEmpty)
+        #expect(
+            try await records.writerExecutions.request(requestID, agent: "writer").cancellationReason
+                == "Request withdrawn")
     } else {
-        #expect(completion.status == (mode == "declined" ? .failed : .succeeded))
-        #expect(activity.outcomes.isEmpty)
+        #expect(completion.status == .succeeded)
     }
-    if mode == "switch-after-edit" { #expect(Set(activity.open.map(\.id)) == [old.id, "workspace_2"]) }
     let content = try AgentTaskContent.decode(completion)
     let current = try await records.writerExecutions.request(requestID, agent: "writer")
-    // `finish` clears the selection, so Actions reports no selected workspace afterwards.
-    #expect(current.workspaceID.isEmpty)
-    #expect(await artifacts.selectedFacts(editorID: AgentTaskScope.writerEditorID) == nil)
-    let selected = ["open-edit", "direct-open", "inherited-open", "clarify-open", "clarify-editing"].contains(mode)
+    if mode == "open-only" { #expect(current.workspaceID == old.id) }
+    let selected = ["open-edit", "direct-open", "premature-edit", "inherited-open", "clarify-open", "clarify-editing"]
+        .contains(mode)
     if selected {
         #expect(content.artifactID == old.id)
         #expect(try await workspace.inventory().count == 1)
@@ -2993,13 +3079,6 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
             try await workspace.project(workspaceID).files == [
                 "document.md": "# Draft\nKEEP", "style.css": "KEEP_STYLE",
             ])
-    } else if mode == "switch-after-edit" {
-        #expect(content.artifactID == old.id)
-        #expect(try await workspace.project(workspaceID).files["document.md"] == "# Final\nKEEP")
-        let earlier = try #require(WorkspaceID(rawValue: "workspace_2"))
-        #expect(try await workspace.checkpoint(for: earlier)?.draft.files["document.md"] == "# Draft\nKEEP")
-        // The delegation lists every workspace it worked in.
-        #expect(try await records.writerExecutions.workspaceIDs(requestID: requestID) == ["workspace_2", old.id])
     } else if ["open-only", "close", "cancel-open"].contains(mode) {
         #expect(content.artifactID == old.id)
         #expect(await startup.shown)
@@ -3010,8 +3089,8 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
         #expect(windows == (mode == "close" ? [] : [old.id]))
     } else if ["explanation", "declined", "unavailable-workspace"].contains(mode) {
         if mode == "declined" {
-            #expect(content.event?.kind == .declined)
-            #expect(content.text == "我无法执行外部下载。")
+            #expect(content.event?.kind == .completed)
+            #expect(await sink.signals.contains { (try? AgentTaskContent.decode($0).text) == "我无法执行外部下载。" })
             #expect(try await workspace.project(workspaceID).files["document.md"] == "# Draft\nKEEP")
             let deadline = ContinuousClock.now + .seconds(5)
             while try await records.writerExecutions.request(requestID, agent: "writer").retirement == "pending" {
@@ -3019,10 +3098,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
                 try await Task.sleep(for: .milliseconds(10))
             }
             await #expect(throws: CommunicationError.scopeClosed) { try await manager.taskExecutions(scope) }
-            let persisted = try #require(
-                try await records.writerExecutions.request(requestID, agent: "writer").result)
-            #expect(
-                try JSONDecoder().decode(AgentTaskResponse.self, from: Data(persisted.utf8)).signal == completion)
+            #expect(current.status == "completed")
         }
         #expect(try await workspace.inventory().count == 1)
         #expect(await startup.shown == false)
@@ -3047,8 +3123,27 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     let requests = history.turns.flatMap { $0.modelRequests ?? [] }
     let calls = requests.flatMap(\.toolCalls)
     #expect(!calls.isEmpty && !calls.contains { $0.state == .received })
-    if ["open-only", "direct-open", "switch-after-edit", "unavailable-workspace", "close"].contains(mode) {
+    if ["open-only", "direct-open", "premature-edit", "unavailable-workspace", "close"].contains(mode) {
         #expect(!calls.contains { $0.name == "workspace.search" })
+    }
+    if ["open-only", "close"].contains(mode) {
+        #expect(try records.agentTasks.history(agent: "writer", before: nil, limit: 1).isEmpty)
+        #expect(!calls.contains { ["update", "finish", "cancel"].contains($0.name) })
+        #expect(
+            try await journal.preflightPreviews(requestMessageID: current.messageID, after: 0, limit: 21).count
+                == requests.count)
+    }
+    if mode == "clarify-editing" || mode == "clarify-open" || mode == "open-edit" {
+        let registrations = requests.filter { $0.toolCalls.contains { $0.name == "update" } }
+        #expect(registrations.count == (mode == "clarify-editing" ? 2 : 1))
+        #expect(registrations.first?.producerMetadata?["controlDomain"] == "ready:" + old.id)
+        if mode == "clarify-editing" {
+            #expect(registrations.last?.producerMetadata?["controlDomain"] == "amendment:" + old.id + "#0")
+        }
+    }
+    if mode == "premature-edit" {
+        #expect(calls.prefix(3).map(\.name) == ["workspace.open", "edit", "update"])
+        #expect(calls[1].state == .failed)
     }
     if mode == "unavailable-workspace" {
         #expect(calls.filter { $0.state == .failed }.count == 2)
@@ -3059,16 +3154,16 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
         #expect(entryRequests.flatMap(\.toolCalls).map(\.name) == ["workspace.open"])
         let entry = try await journal.preflightPreviews(requestMessageID: current.messageID, after: 0, limit: 21)
         #expect(entry.count == 1)
-        let call = try #require(entry.first?.toolCalls.first)
+        let call = try #require(entry.flatMap(\.toolCalls).first { $0.argumentsJSON.contains(old.id) })
         #expect(call.state == "completed" && call.argumentsJSON.contains(old.id))
-        #expect(requests.dropFirst().allSatisfy { $0.decisionMetadata?.workspaceID == old.id })
+        #expect(requests.dropFirst(2).allSatisfy { $0.decisionMetadata?.workspaceID == old.id })
     }
     #expect(entryRequests.allSatisfy { $0.decisionMetadata?.workspaceID == nil })
-    if let edited = content.artifactID, !["open-only", "close"].contains(mode) {
+    if let edited = content.artifactID, !["open-only", "close", "cancel-open"].contains(mode) {
         let scoped = requests.filter { $0.producerMetadata?["controlDomain"] == "editing:" + edited }
         #expect(!scoped.isEmpty && scoped.allSatisfy { $0.decisionMetadata?.workspaceID == edited })
     }
-    if ["render-retry", "explanation-after-edit", "switch-failure", "duplicate-create", "legacy-missing-entry"]
+    if ["render-retry", "explanation-after-edit", "premature-edit", "duplicate-create", "legacy-missing-entry"]
         .contains(mode)
     {
         #expect(calls.contains { $0.state == .failed })
@@ -3097,8 +3192,6 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     let controller = try #require(container.records)
     let empty = try await controller.workspaces(before: nil)
     #expect(empty.items.isEmpty && empty.nextID == nil)
-    let emptyDelegations = try await controller.delegations(before: nil)
-    #expect(emptyDelegations.items.isEmpty && emptyDelegations.next == nil && emptyDelegations.total == 0)
     let task = try await records.seedDelegation(
         workspaceID: nil, goal: "Paging", input: "Paging", sourceDialog: nil, agent: "writer")
     let store = WriterHistoryStore(
@@ -3113,20 +3206,30 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
             try await history.event(.text("row"), id: id)
             try await history.event(.finished(.stop), id: id)
             try await history.finish(id)
+            if total == 0 {
+                let key = try #require(try await store.readCurrent().current.turns.last?.modelRequests?.last?.messageID)
+                try records.agentTasks.update(session: "paging", agent: "writer", text: "Paging", requestID: key)
+            }
             total += 1
         }
-        let first = try await controller.requests(workspaceID: task.id, before: nil)
+        let edits = try await controller.edits(workspaceID: task.id, query: "", before: nil)
+        if count == 0 {
+            #expect(edits.items.isEmpty)
+            continue
+        }
+        let block = try #require(edits.items.first)
+        let first = try await controller.editMessages(workspaceID: task.id, scope: block.id, after: 0)
         #expect(first.items.count == min(count, 20))
-        #expect(first.items.map(\.number) == Array((1...max(count, 1)).reversed().prefix(min(count, 20))))
+        #expect(first.items.map(\.number) == Array(1...min(count, 20)))
         #expect((first.nextPosition != nil) == (count > 20))
         if let next = first.nextPosition {
             #expect(next == first.items.last?.position)
-            let second = try await controller.requests(workspaceID: task.id, before: next)
+            let second = try await controller.editMessages(workspaceID: task.id, scope: block.id, after: next)
             #expect(second.items.count == count - 20 && second.nextPosition == nil)
             #expect(Set((first.items + second.items).map(\.id)).count == count)
-            #expect((first.items + second.items).map(\.number) == Array((1...count).reversed()))
+            #expect((first.items + second.items).map(\.number) == Array(1...count))
             let detail = try await controller.requestDetail(#require(second.items.first?.id))
-            #expect(detail.summary.number == count - 20)
+            #expect(detail.summary.number == 21)
         }
     }
     try await records.writerExecutions.prepareWorkspace(
@@ -3149,16 +3252,6 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
             #expect(second.items.count == count - 20 && second.nextID == nil)
             #expect(Set((first.items + second.items).map(\.id)).count == count)
         }
-        let delegations = try await controller.delegations(before: nil)
-        #expect(delegations.total == count && delegations.items.count == min(count, 20))
-        #expect((delegations.next != nil) == (count > 20))
-        if let next = delegations.next {
-            #expect(next == delegations.items.last?.position)
-            let older = try await controller.delegations(before: next)
-            #expect(older.items.count == count - 20 && older.next == nil)
-            let positions = (delegations.items + older.items).map(\.position)
-            #expect(Set(positions).count == count && positions == positions.sorted(by: >))
-        }
     }
     try await records.shutdown()
 }
@@ -3175,8 +3268,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
         id: requestID, requester: "assistant", executor: "writer", goal: "Create", input: "Original input",
         sourceDialog: "source")
     let admission = try await records.writerExecutions.beginRequest(
-        delegateID: requestID, workspaceID: nil, goal: "Create", input: "Original input", sourceDialog: "source",
-        agent: "writer")
+        delegateID: requestID, workspaceID: nil, input: "Original input", agent: "writer")
     #expect(admission.workspaceID.isEmpty)
     #expect(try await records.writerExecutions.delegationCount() == 1)
     #expect(try await records.writerExecutions.workspaces(agent: "writer", before: nil, limit: 20).isEmpty)
@@ -3187,6 +3279,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     let first = try await history.begin(request, phase: "Control request")
     try await history.dispatched(first)
     try await history.event(.text("selecting"), id: first)
+    try await history.event(.toolCall(.init(id: "start", name: "workspace.create", argumentsJSON: "{}")), id: first)
     try await history.event(.finished(.stop), id: first)
     try await history.finish(first)
     let workspace = try await records.writerExecutions.createWorkspace(requestID: requestID, title: "A workspace")
@@ -3195,6 +3288,11 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     _ = try await files.publish(
         id: #require(WorkspaceID(rawValue: workspace.workspaceID)), expecting: nil, title: "A workspace",
         draft: ArtifactDraft(files: ["index.html": "<h1>Created</h1>"]))
+    let declare = try await history.begin(request, phase: "Control request", domain: "ready:" + workspace.id)
+    try await history.dispatched(declare)
+    try await history.event(.toolCall(.init(id: "declare", name: "update", argumentsJSON: "{}")), id: declare)
+    try await history.event(.finished(.toolCalls), id: declare)
+    try await history.finish(declare)
     let second = try await history.begin(request, phase: "File content request", path: "index.html")
     try await history.dispatched(second)
     try await history.event(.text("<h1>Created</h1>"), id: second)
@@ -3205,60 +3303,148 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
         messages: records.writerMessages, executions: records.writerExecutions, communications: records.agentMessages,
         logs: records.logs)
     let controller = try #require(container.records)
-    let preflight = try await controller.preflight(requestID, after: 0)
-    let inside = try await controller.requests(workspaceID: workspace.id, after: 0)
-    #expect(preflight.items.count == 1 && inside.items.count == 1)
-    #expect(preflight.items.first?.position ?? 0 < inside.items.first?.position ?? 0)
-    #expect(preflight.items.first?.delegateID == requestID && inside.items.first?.delegateID == requestID)
-    // Workspace messages are grouped by the delegation that sent them, headed by its original text.
-    #expect(inside.items.first?.delegationText == "Original input")
-    let groups = WriterRequestGroup.consecutive(inside.items)
-    #expect(groups.count == 1 && groups.first?.title == "Original input" && groups.first?.delegateID == requestID)
-    let detail = try await controller.delegation(requestID)
-    #expect(
-        detail.input == "Original input" && detail.sourceAgent == "assistant"
-            && detail.workspaces.first?.id == workspace.id)
+    #expect(try await controller.edits(workspaceID: workspace.id, query: "", before: nil).items.isEmpty)
+    #expect(try await controller.workspace(workspace.id).requestCount == 0)
+    let beforeTask = try await controller.shareWorkspace(workspace.id)
+    let emptyExport = try #require(JSONSerialization.jsonObject(with: Data(beforeTask.utf8)) as? [String: Any])
+    #expect((emptyExport["messages"] as? [Any])?.isEmpty == true)
+    #expect((emptyExport["delegations"] as? [Any])?.isEmpty == true)
+    #expect(try await controller.workspaces(before: nil).items.first?.requestCount == 0)
+    let incoming = try #require(try await controller.inbox(before: nil).items.first)
+    #expect(incoming.sender == "assistant" && incoming.id == requestID)
+    let outer = try await controller.managementMessages(execution: #require(incoming.execution), after: 0)
+    #expect(outer.items.count == 1)
+    let start = try await store.callingRequest(execution: requestID, callID: "declare")
+    #expect(outer.items.first?.id != start)
+    let taskID = try await records.agentTasks.update(
+        session: "writer-fixture", agent: "writer", text: "Create", requestID: start)
+    _ = try await records.agentTasks.update(
+        session: "writer-fixture", agent: "writer", text: "Add header", requestID: nil)
+    let active = try #require(
+        try await controller.edits(workspaceID: workspace.id, query: "HEADER", before: nil).items.first)
+    #expect(active.taskID == taskID && active.status == .running)
+    #expect(active.requirements == ["Create", "Add header"])
+    let messages = try await controller.editMessages(workspaceID: workspace.id, scope: active.id, after: 0)
+    #expect(messages.items.count == 2 && messages.items.first?.id == start)
+    #expect(messages.items.map(\.number) == [1, 2])
+    let closing = try #require(messages.items.last?.id)
+    try await records.agentTasks.end(
+        session: "writer-fixture", agent: "writer", id: taskID, outcome: .completed("Published page"),
+        requestID: closing)
+    let completed = try #require(
+        try await controller.edits(workspaceID: workspace.id, query: "published", before: nil).items.first)
+    #expect(completed.preview == "Published page" && completed.status == .completed)
+    #expect(try await controller.workspace(workspace.id).requestCount == 2)
+    #expect(try await controller.workspaces(before: nil).items.first?.requestCount == 2)
     try await records.endSeedDelegation(requestID, status: "completed")
     let secondRequest = UUID().uuidString
     try await records.agentMessages.seedAgentRequest(
         id: secondRequest, requester: "assistant", executor: "writer", goal: "Edit", input: "Continue",
         sourceDialog: nil)
     _ = try await records.writerExecutions.beginRequest(
-        delegateID: secondRequest, workspaceID: nil, goal: "Edit", input: "Continue", sourceDialog: nil, agent: "writer"
+        delegateID: secondRequest, workspaceID: nil, input: "Continue", agent: "writer"
     )
     _ = try await records.writerExecutions.selectWorkspace(requestID: secondRequest, workspaceID: workspace.id)
     #expect(try await records.writerExecutions.delegationCount() == 2)
-    #expect(try await controller.preflight(requestID, after: 0).items.count == 1)
-    #expect(try await controller.requests(workspaceID: workspace.id, after: 0).items.count == 1)
+    #expect(try await controller.edits(workspaceID: workspace.id, query: "", before: nil).items.count == 1)
     let continued = WriterHistory(store: store, delegateID: secondRequest, goal: "Continue")
+    var secondTask: String?
     for index in 1...39 {
         let input = try await continued.begin(request, phase: "Control request")
         try await continued.dispatched(input)
         try await continued.event(.text("Workspace message \(index)"), id: input)
         try await continued.finish(input)
+        if index == 1 {
+            let key = try #require(try await store.readCurrent().current.turns.last?.modelRequests?.last?.messageID)
+            secondTask = try records.agentTasks.update(
+                session: "writer-fixture", agent: "writer", text: "Continue", requestID: key)
+        } else if index == 39 {
+            let closing = try #require(try await store.readCurrent().current.turns.last?.modelRequests?.last?.messageID)
+            try records.agentTasks.end(
+                session: "writer-fixture", agent: "writer", id: #require(secondTask), outcome: .completed("Continued"),
+                requestID: closing)
+        }
     }
-    let firstPage = try await controller.requests(workspaceID: workspace.id, before: nil)
-    let secondPage = try await controller.requests(workspaceID: workspace.id, before: #require(firstPage.nextPosition))
-    #expect(firstPage.items.count == 20 && secondPage.items.count == 20 && secondPage.nextPosition == nil)
-    #expect(firstPage.items.first?.delegateID == secondRequest && secondPage.items.last?.delegateID == requestID)
-    #expect(try await controller.preflight(requestID, after: 0).items.count == 1)
-    #expect(try await controller.delegations(before: nil).total == 2)
+    let blocks = try await controller.edits(workspaceID: workspace.id, query: "", before: nil)
+    #expect(blocks.items.map(\.count) == [39, 2])
+    let recent = try #require(blocks.items.first)
+    let early = try await controller.editMessages(workspaceID: workspace.id, scope: recent.id, after: 0)
+    let late = try await controller.editMessages(
+        workspaceID: workspace.id, scope: recent.id, after: #require(early.nextPosition))
+    #expect((early.items + late.items).allSatisfy { $0.delegateID == secondRequest })
+    #expect((early.items + late.items).map(\.number) == Array(1...39) && late.nextPosition == nil)
+    #expect(
+        try await controller.edits(workspaceID: workspace.id, query: "message 39", before: nil).items.map(\.id) == [
+            recent.id
+        ])
     let exported = try await controller.shareWorkspace(workspace.id)
     let export = try #require(JSONSerialization.jsonObject(with: Data(exported.utf8)) as? [String: Any])
     let exportedWorkspace = try #require(export["workspace"] as? [String: Any])
     #expect(exportedWorkspace["workspaceID"] as? String == workspace.id)
     #expect(export["task"] == nil && exportedWorkspace["taskID"] == nil)
+    #expect((export["messages"] as? [Any])?.count == 41)
+    #expect((export["delegations"] as? [Any])?.count == 2)
     try await records.endSeedDelegation(secondRequest, status: "completed")
+    for number in 1...21 {
+        let id = UUID().uuidString
+        let goal = "Revision \(number)"
+        try await records.agentMessages.seedAgentRequest(
+            id: id, requester: "assistant", executor: "writer", goal: goal, input: goal, sourceDialog: nil)
+        _ = try await records.writerExecutions.beginRequest(
+            delegateID: id, workspaceID: workspace.id, input: goal, agent: "writer")
+        let edit = WriterHistory(store: store, delegateID: id, goal: goal)
+        let input = try await edit.begin(request, phase: "Control request")
+        try await edit.dispatched(input)
+        try await edit.event(.toolCall(.init(id: "update", name: "update", argumentsJSON: "{}")), id: input)
+        try await edit.finish(input)
+        let key = try await store.callingRequest(execution: id, callID: "update")
+        let task = try await records.agentTasks.update(
+            session: "writer-fixture", agent: "writer", text: goal, requestID: key)
+        let outcome: AgentTaskOutcome =
+            number == 21
+            ? .failed("Retry limit reached")
+            : number == 20 ? .cancelled("Stopped by user") : .completed("Saved revision \(number)")
+        try await records.agentTasks.end(
+            session: "writer-fixture", agent: "writer", id: task, outcome: outcome, requestID: nil)
+        try await records.endSeedDelegation(id, status: "completed")
+    }
+    let newest = try await controller.edits(workspaceID: workspace.id, query: "", before: nil)
+    #expect(newest.items.count == 20)
+    #expect(newest.items.prefix(3).map(\.status) == [.failed, .cancelled, .completed])
+    #expect(newest.items.prefix(2).map(\.preview) == ["Retry limit reached", "Stopped by user"])
+    let oldest = try await controller.edits(workspaceID: workspace.id, query: "", before: #require(newest.next))
+    #expect(oldest.items.count == 3 && oldest.next == nil && oldest.items.last?.taskID == taskID)
+    #expect(Set((newest.items + oldest.items).map(\.id)).count == 23)
+    #expect(
+        try await controller.edits(workspaceID: workspace.id, query: taskID, before: nil).items.contains {
+            $0.id == active.id
+        })
+    let lookupID = UUID().uuidString
+    try await records.agentMessages.seedAgentRequest(
+        id: lookupID, requester: "assistant", executor: "writer", goal: "Find", input: "Find a workspace",
+        sourceDialog: nil)
+    _ = try await records.writerExecutions.beginRequest(
+        delegateID: lookupID, workspaceID: nil, input: "Find a workspace", agent: "writer")
+    let lookup = WriterHistory(store: store, delegateID: lookupID, goal: "Find")
+    let search = try await lookup.begin(request, phase: "Control request", domain: "workspaceEntry")
+    try await lookup.dispatched(search)
+    try await lookup.event(
+        .toolCall(.init(id: "lookup", name: "workspace.search", argumentsJSON: #"{"query":"A workspace"}"#)), id: search
+    )
+    try await lookup.event(.finished(.toolCalls), id: search)
+    try await lookup.finish(search)
+    try await lookup.toolOutcome("lookup", output: "A workspace")
+    try await records.endSeedDelegation(lookupID, status: "completed")
+    let inbox = try await controller.inbox(before: nil)
+    let more = try await controller.inbox(before: #require(inbox.next))
+    #expect(inbox.items.first?.text == "Find a workspace")
+    #expect(inbox.items.count == 20 && more.items.count == 4 && more.next == nil)
+    #expect(Set((inbox.items + more.items).map(\.id)).count == 24)
+    let management = try await controller.managementMessages(
+        execution: #require(inbox.items.first?.execution), after: 0)
+    #expect(management.items.count == 1)
+    #expect(try await controller.edits(workspaceID: workspace.id, query: "Find a workspace", before: nil).items.isEmpty)
     if let destination = ProcessInfo.processInfo.environment["WRITER_SEPARATION_UI_SEED"] {
-        for number in 1...25 {
-            let id = UUID().uuidString
-            let goal = "Pagination fixture delegation \(number)"
-            try await records.agentMessages.seedAgentRequest(
-                id: id, requester: "assistant", executor: "writer", goal: goal, input: "Fixture", sourceDialog: nil)
-            _ = try await records.writerExecutions.beginRequest(
-                delegateID: id, workspaceID: nil, goal: goal, input: "Fixture", sourceDialog: nil, agent: "writer")
-            try await records.endSeedDelegation(id, status: "completed")
-        }
         let target = URL(fileURLWithPath: destination)
         let source = try DatabaseQueue(path: root.appendingPathComponent("records.sqlite").path)
         let snapshot = try DatabaseQueue(path: target.appendingPathComponent("records.sqlite").path)

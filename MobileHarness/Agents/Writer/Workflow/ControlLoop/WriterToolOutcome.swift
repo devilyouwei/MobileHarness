@@ -29,20 +29,18 @@ enum WriterToolGroup {
     ]
     /// Calls that change the selected workspace and therefore the layer of the next request.
     static let transitions: Set<String> = ["workspace.open", "workspace.create", "workspace.close"]
-    /// Calls after which late user revisions must be applied before acting.
-    static let boundaries: Set<String> = transitions.union(["finish"])
-    /// Calls that must be the only call in their model round.
-    static let exclusive: Set<String> = boundaries.union(["ask"])
+    /// Calls that require a separate round and a check for late revisions before dispatch.
+    static let boundaries: Set<String> = transitions.union([
+        "update", "finish", "cancel", "send", "publishWorkspace", "saveWorkspace",
+    ])
 }
 
-/// A settled `ask`. The delegation suspends until a matching answer or cancellation.
 public struct WriterNeedsInput: Error, Sendable {
     public let question: String
     public let questionID: String
 }
 
 public enum WriterToolOutcome: Sendable {
-    case waiting(question: String, questionID: String)
     case observation(String)
     /// The selected workspace may have changed; the next request samples the new layer.
     case transitioned(String)

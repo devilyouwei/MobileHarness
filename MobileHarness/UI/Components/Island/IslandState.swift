@@ -100,13 +100,6 @@ public enum IslandBackgroundStyle: Sendable, Equatable {
     public var headerActivity: IslandActivity? { expanded ? statusActivity : compact }
     public var detailActivity: IslandActivity? { ranked.first { $0.content.detail != nil } }
     public var detail: IslandDetail? { expanded ? detailActivity?.content.detail : nil }
-    private var homeLoading: String?
-    func setHomeLoading(_ title: String?) {
-        guard available, title != homeLoading else { return }
-        homeLoading = title
-        localChanged()
-    }
-
     var localContent: IslandContent? {
         compact?.content ?? localHeader
     }
@@ -118,7 +111,6 @@ public enum IslandBackgroundStyle: Sendable, Equatable {
             return detail
         }
         if let status { return status }
-        if let homeLoading { return .loading(title: language.text(homeLoading)) }
         return expanded ? nil : detail
     }
 
@@ -249,7 +241,6 @@ public enum IslandBackgroundStyle: Sendable, Equatable {
             }
             generation = UUID()
             message = nil
-            homeLoading = nil
             wasExpanded = false
             activities.removeAll()
             ledger.removeAll()

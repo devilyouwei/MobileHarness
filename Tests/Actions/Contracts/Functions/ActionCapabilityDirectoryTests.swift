@@ -776,7 +776,7 @@ private actor ContextReadCounter {
     #expect(resize.utf8Bytes > signature.utf8.count)
 }
 
-@Test func manifestVerifiesOnlyPresentedWellFormedCalls() throws {
+@Test func manifestVerifiesInstalledCallsIndependentlyOfPresentedInventory() throws {
     let path = try #require(ActionIdentifier(path: "Media.play"))
     let play = ActionDeclaration(
         path: path, doc: "Play.",
@@ -795,12 +795,20 @@ private actor ContextReadCounter {
         FunctionRequest(actionPath: action.path, parameters: arguments)
     }
     try manifest.verify(request(play, ["id": "a", "volume": "0.5", "loop": "true", "mode": "once"]))
+    #expect(manifest.action(at: hidden.path) == nil)
+    let resolved = try manifest.resolve(request(hidden, [:]))
+    #expect(try directory.action(resolved.member).path == hidden.path)
+    #expect(resolved.request.actionPath == hidden.path)
     try manifest.verify(request(play, ["id": "a"]), scope: .start)
     try manifest.verify(request(play, [:]), scope: .end)
     try manifest.verify(
         FunctionRequest(actionPath: path, scalarArguments: ["id": .string("a"), "volume": .integer(1)]))
     let failures: [(FunctionRequest, CallScope?, ActionCallManifest.VerificationError)] = [
-        (request(hidden, [:]), nil, .unknownAction("Media.Admin.reset")),
+        (
+            .init(actionPath: .init(domain: "Media", module: "", function: "missing"), parameters: [:]), nil,
+            .unknownAction("Media.missing")
+        ),
+        (request(hidden, ["extra": "1"]), nil, .unexpectedArgument("extra")),
         (request(stop, [:]), .start, .unsupportedScope("Media.stop")),
         (request(play, ["id": "a"]), .end, .unexpectedArgument("id")),
         (request(play, [:]), nil, .missingArgument("id")),

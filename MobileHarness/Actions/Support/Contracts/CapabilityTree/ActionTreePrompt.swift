@@ -221,9 +221,10 @@ public struct ActionTreePrompt: Sendable {
             let localActions = node.actions + members.flatMap(\.actions)
             let localStates = node.states + members.flatMap(\.states)
             if !localActions.isEmpty { try append("\n**Actions**\n", depth: 0) }
+            var printedChoices: [String: (path: String, values: Set<String>)] = [:]
             for action in localActions.sorted(by: { $0.path.description < $1.path.description }) {
                 let actionStart = bytes
-                guard let member = node.members[action.path] else { throw NodeError.unavailable }
+                guard let member = node.installed.entries[action.path]?.member else { throw NodeError.unavailable }
                 defer {
                     manifestActions.append(
                         .init(member: member, declaration: action, node: node.path, utf8Bytes: bytes - actionStart))
@@ -246,7 +247,20 @@ public struct ActionTreePrompt: Sendable {
                     if !parameter.required { details.append("optional") }
                     if options.parameters && options.parameterConstraints {
                         if !parameter.values.isEmpty {
-                            details.append(parameter.values.joined(separator: " | "))
+                            // A localized reference can replace only choices already printed in this Node.
+                            let choices = Set(parameter.values)
+                            let referenced =
+                                printedChoices[parameter.name].map { prior in
+                                    parameter.constraints.contains("`\(prior.path)`")
+                                        && prior.values.isSubset(of: choices)
+                                        && choices.subtracting(prior.values).allSatisfy {
+                                            parameter.constraints.contains("`\($0)`")
+                                        }
+                                } ?? false
+                            if !referenced {
+                                details.append(parameter.values.joined(separator: " | "))
+                                printedChoices[parameter.name] = (name, choices)
+                            }
                         } else if parameter.valueType == .boolean {
                             details.append("true | false")
                         }
@@ -347,7 +361,8 @@ public struct ActionTreePrompt: Sendable {
         for (view, depth) in roots { try visit(view, depth: depth) }
         utf8Bytes = bytes
         markdown = lines.joined(separator: "\n")
-        manifest = ActionCallManifest(nodes: manifestNodes, actions: manifestActions, states: manifestStates)
+        manifest = ActionCallManifest(
+            nodes: manifestNodes, actions: manifestActions, states: manifestStates, installed: roots.first?.0.installed)
         self.states = states
         self.sampledStateBytes = sampledStateBytes
     }

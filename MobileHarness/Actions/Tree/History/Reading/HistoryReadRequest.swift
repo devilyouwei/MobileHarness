@@ -7,14 +7,14 @@ public enum HistoryReadQuery: Sendable {
     case snapshot
     case conversation(String)
     case message(String)
-    case page(id: String, after: UInt64, taskID: String?)
+    case page(id: String, after: UInt64)
     case archives(before: Int64)
 
     public func validate() throws {
         let ids: [String]
         switch self {
         case .conversation(let id), .message(let id): ids = [id]
-        case .page(let id, _, let taskID): ids = [id] + (taskID.map { [$0] } ?? [])
+        case .page(let id, _): ids = [id]
         case .archives, .snapshot: ids = []
         }
         guard ids.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 128 }) else {
@@ -25,7 +25,7 @@ public enum HistoryReadQuery: Sendable {
 
 public enum HistoryReadResult: Sendable {
     case snapshot(HistorySnapshotReply)
-    case conversation(AssistantConversation)
+    case conversation(HistoryConversation)
     case archives([AssistantConversation])
 
     public func validate() throws {

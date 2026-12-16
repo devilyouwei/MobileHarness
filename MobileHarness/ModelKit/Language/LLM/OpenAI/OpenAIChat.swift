@@ -2,7 +2,7 @@ import Foundation
 @_spi(InferenceAdapter) import ModelKit
 import Synchronization
 
-/// OpenAI-compatible text chat; the consumer contract is identical to local chat.
+/// OpenAI-compatible Responses chat; the consumer contract is identical to local chat.
 public actor OpenAIChat: ChatCapability {
     private let configuration: OpenAIChatConfiguration
     private let resource: ModelResource<ChatNetworkSession>
@@ -27,13 +27,11 @@ public actor OpenAIChat: ChatCapability {
     /// Configured, not a claim that the remote service or credentials have been probed.
     public var supportsToolCalls: Bool { true }
     public var supportsImages: Bool { true }
+    public var supportsAudioInput: Bool { configuration.supportsAudioInput }
 
     public var availability: CapabilityAvailability { .available }
 
     public func chat(_ request: ChatRequest) async throws -> InferenceSession<ChatEvent> {
-        guard request.messages.allSatisfy({ $0.audio?.isEmpty != false }) else {
-            throw CapabilityError.invalidRequest("This chat adapter does not accept audio input")
-        }
         let request = request.measuringInference(
             model: .init(modelID: configuration.model, displayName: configuration.model))
         let http = try configuration.request(request)

@@ -19,7 +19,8 @@ extension AssistantChatWorker {
 
         roundCalls.append(
             .init(id: id, path: call.actionPath.description, tool: false, native: nil, modelGenerated: modelGenerated))
-        let accepted = emit(.actionCall(call), for: input, callID: id)
+        let accepted = emit(
+            .actionCall(call), for: input, callID: id, modelAction: modelGenerated ? call.actionPath : nil)
         if accepted, let source,
             decisionTurn?.inputID == input.id, decisionTurn?.replyActions?.requestID == roundID
         {
@@ -54,32 +55,12 @@ extension AssistantChatWorker {
             throw error
         }
     }
-    private func emitReplyWaiting(_ enabled: Bool, requestID: String, for input: AgentInput) async throws {
-        let call = Nodes.Expression.setReplyWaiting(enabled: enabled, requestID: requestID).identified()
-        if let deliverWaitingTool {
-            outputSequence += 1
-            let envelope = OutputEnvelope(
-                source: descriptor.id,
-                context: .init(sessionID: uiSessionID ?? input.sessionID, source: descriptor.id.rawValue),
-                output: .nodeRequest(call), sequence: outputSequence)
-            if enabled {
-                await deliverWaitingTool(envelope)
-            } else {
-                // Retire the indicator even when the generation task has been cancelled.
-                await Task { await deliverWaitingTool(envelope) }.value
-            }
-        } else {
-            guard emit(.nodeRequest(call), for: input, independentOfRound: true) else { throw HarnessError.queueFull }
-        }
+    private func endInferenceActivity(_ requestID: String) async {
+        guard inferenceIndicatorID == requestID else { return }
+        inferenceIndicatorID = nil
+        await inferenceActivity?(false)
     }
 
-    func finishReplyWaiting(_ waitingID: String, input: AgentInput) async throws {
-        guard activeReplyWaitingID == waitingID else { return }
-        activeReplyWaitingID = nil
-        await replyPresentation?(false)
-        guard presentsReply else { return }
-        try await emitReplyWaiting(false, requestID: waitingID, for: input)
-    }
     func dispatchRequest(_ input: AgentInput, requestID: String, model: InferenceModelIdentity? = nil) async throws {
         try await conversations.markModelRequestDispatched(
             input.id, requestID: requestID, modelID: model?.modelID, displayName: model?.displayName)
@@ -96,14 +77,9 @@ extension AssistantChatWorker {
         -> String
     {
         try Task.checkCancellation()
-        let replyWaitingID = roundID
-        if presentsReply {
-            try await emitReplyWaiting(true, requestID: replyWaitingID, for: input)
-            activeReplyWaitingID = replyWaitingID
-        }
-        if let replyPresentation {
-            activeReplyWaitingID = replyWaitingID
-            await replyPresentation(true)
+        if let inferenceActivity {
+            inferenceIndicatorID = roundID
+            await inferenceActivity(true)
         }
         var request = request.measuringInference()
         let recordedRequest = request
@@ -127,7 +103,7 @@ extension AssistantChatWorker {
                         native: { try await self.consumeNativeTools($0, input: input) },
                         evidence: { event in
                             if case .finished = event {
-                                try await self.finishReplyWaiting(replyWaitingID, input: input)
+                                await self.endInferenceActivity(roundID)
                             }
                             try await self.dispatchRequest(input, requestID: roundID)
                             try await self.modelEvidence(event, input: input)
@@ -168,7 +144,7 @@ extension AssistantChatWorker {
             result = .failure(error)
         }
         // Runs for errors before a stream exists as well as cancellation of a live stream.
-        try await finishReplyWaiting(replyWaitingID, input: input)
+        await endInferenceActivity(roundID)
         let answer = try result.get()
         // A tagged turn reserves one Action for caption ownership before consuming model output.
         let captionBeginCalls = begunRoundID == roundID ? 1 : 0
@@ -353,7 +329,7 @@ extension AssistantChatWorker {
                 try AgentPrompts.text("Assistant/ExecutionFeedback", "invalidArgumentValue", ["key": key])
             } ?? ""
         let loading =
-            promptRegistry != nil
+            promptRegistry != nil && rejection.kind == .action && rejection.reason == .unknownCapability
             ? try AgentPrompts.text("Assistant/ExecutionFeedback", "loadNode")
             : ""
         return try AgentPrompts.text(
@@ -383,7 +359,7 @@ extension AssistantChatWorker {
             try reserveGeneratedCall(count: &count)
             if rejection.kind != .tool {
                 let path =
-                    catalog.actions.first(where: { $0.alias == rejection.alias })?.path.description
+                    catalog.action(named: rejection.alias)?.path.description
                     ?? rejection.alias
 
                 let id = UUID().uuidString
@@ -397,7 +373,10 @@ extension AssistantChatWorker {
                         failureCode: rejection.reason == .invalidParameters
                             ? "invalidArguments" : "invalidInvocation", roundID: roundID), at: roundCalls.count - 1)
             }
-            guard emit(.rejectedCall(rejection), for: input) else { throw HarnessError.queueFull }
+            let action =
+                rejection.kind == .action && rejection.reason == .invalidParameters
+                ? ActionIdentifier(path: rejection.alias) : nil
+            guard emit(.rejectedCall(rejection), for: input, modelAction: action) else { throw HarnessError.queueFull }
             return
         }
         if case .tool(let call) = event {
@@ -513,7 +492,7 @@ extension AssistantChatWorker {
     @discardableResult
     func emit(
         _ output: AgentOutput, for input: AgentInput, callID: String? = nil, terminalRound: String? = nil,
-        failure: AgentFailureDiagnostic? = nil, independentOfRound: Bool = false
+        failure: AgentFailureDiagnostic? = nil, independentOfRound: Bool = false, modelAction: ActionIdentifier? = nil
     ) -> Bool {
         if output.terminalReason != nil {
             replyInputs.remove(input.id)
@@ -529,11 +508,16 @@ extension AssistantChatWorker {
         } else {
             outputRoundID = terminalRound ?? (input.id == activeInput?.id ? roundID : nil)
         }
+        var access: AgentPromptRegistry.ModelAccess?
+        if let modelAction, !modelAction.nodePath.isEmpty, let promptRegistry, let requestPublication {
+            access = .init(
+                registry: promptRegistry, publicationID: requestPublication.publication.id, action: modelAction)
+        }
         switch continuation.yield(
             OutputEnvelope(
                 source: descriptor.id, context: input.context, output: output, sequence: outputSequence,
                 roundID: outputRoundID,
-                callID: callID, taskScope: input.taskScope, failure: failure))
+                callID: callID, taskScope: input.taskScope, failure: failure, executionAttachment: access))
         {
         case .enqueued:
             return true

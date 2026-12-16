@@ -1,5 +1,6 @@
 import Foundation
 import StorageFiles
+import StorageTasks
 
 #if os(iOS)
 

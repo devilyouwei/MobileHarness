@@ -15,7 +15,7 @@ enum HistoryReadAdapter {
             case .refresh: query = .snapshot
             case .conversation(let id): query = .conversation(id)
             case .message(let id): query = .message(id)
-            case .page(let id, let after, let taskID): query = .page(id: id, after: after, taskID: taskID)
+            case .page(let id, let after): query = .page(id: id, after: after)
             case .archives(let before): query = .archives(before: before)
             default: throw HistoryQueryError.missingConversation
             }
@@ -26,7 +26,7 @@ enum HistoryReadAdapter {
             switch result {
             case .snapshot(let value): reply = .snapshot(value)
             case .conversation(let value):
-                reply = .conversation(try HistoryPresentationAdapter.conversation(value))
+                reply = .conversation(value)
             case .archives(let values):
                 reply = .archives(
                     try values.map(HistoryPresentationAdapter.conversation))

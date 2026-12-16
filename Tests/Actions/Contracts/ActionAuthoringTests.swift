@@ -609,11 +609,29 @@ private final class MediaStateOwner: Sendable {
     #expect(first.weekday == "Sunday" && second.weekday == "Sunday")
 }
 
+@Test(.actionCatalog, arguments: ["en", "zh-Hans"])
+func expressionPromptSharesChoicesOnlyWhenBothActionsAreVisible(language: String) throws {
+    let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: fixtureActionAssembly()))
+    let selection = ActionCapabilitySelection(["Expression"])
+    let text = try directory.markdown(selection, language: language)
+    let actions = try directory.project(selection, language: language).declarations
+    let transient = try #require(actions.first { $0.path.description == "Expression.express" }?.parameters.first)
+    let persistent = try #require(actions.first { $0.path.description == "Expression.setExpression" }?.parameters.first)
+    #expect(transient.values == UIActions.Emotion.allCases.filter { $0 != .clear }.map(\.rawValue))
+    #expect(persistent.values == UIActions.Emotion.allCases.map(\.rawValue))
+    #expect(text.components(separatedBy: "playful").count == 2)
+    #expect(text.contains(transient.values.joined(separator: " | ")))
+    #expect(text.contains("`Expression.express`"))
+    #expect(text.contains("`clear`"))
+    let isolated = try directory.markdown(.init(["Expression.setExpression"]), language: language)
+    #expect(isolated.contains(persistent.values.joined(separator: " | ")))
+}
+
 /// Static prompt budgets (UTF-8 bytes added by loading one App) for the production declarations.
 /// State samples are excluded because the fixture binds no production State readers.
 private let loadedAppBudgets: [String: Int] = [
-    "Album": 1_650, "Avatar": 2_300, "Camera": 4_200, "Delegation": 950, "Device": 300, "Editor": 5_200,
-    "Expression": 2_600,
+    "Album": 1_650, "Avatar": 2_300, "Camera": 4_200, "Device": 300, "Editor": 5_200,
+    "Expression": 950,
     "History": 1_750, "NexArm": 6_400, "Settings": 500, "Speech": 1_250, "Task": 950, "UI": 2_550,
     "Vim": 6_900, "Web": 3_250, "Workspace": 1_150,
 ]
@@ -1333,58 +1351,43 @@ private final class InjectionFixture: Sendable {
     }
 }
 
-private final class DelegationProbe: AgentDependencies, DelegationControlling {
-    let id: String
+private final class TaskProbe: AgentDependencies, AgentTaskAccess {
     let effects = Mutex<[String]>([])
-    var delegation: (any DelegationControlling)? { self }
-
-    init(_ id: String) { self.id = id }
-
-    func requestQuestion(_ question: String, input: any FunctionInput) async throws -> String {
-        effects.withLock { $0.append(question) }
-        return id
-    }
-    func requestCompletion(_ completion: DelegationCompletion, input: any FunctionInput) async throws {
-        effects.withLock { $0.append(completion.outcome.rawValue) }
-    }
+    var tasks: (any AgentTaskAccess & AnyObject)? { self }
+    func activeTasks() async throws -> [ActiveAgentTask] { [] }
+    func updateTask(text: String, input: any FunctionInput) async throws { effects.withLock { $0.append(text) } }
+    func cancelTask(reason: String, input: any FunctionInput) async throws { effects.withLock { $0.append(reason) } }
+    func finishTask(summary: String, input: any FunctionInput) async throws { effects.withLock { $0.append(summary) } }
 }
 
 @Test(.actionCatalog) @MainActor
-func directDelegationDependenciesAreInvocationScoped() async throws {
+func directTaskDependenciesAreInvocationScoped() async throws {
     let host = ActionsContainer()
-    try host.configure(BehaviorAssembly(capabilityModules: [DelegationActionApp()]))
+    try host.configure(BehaviorAssembly(capabilityModules: [TaskActionApp()]))
     let executor = try host.configureExecution(resources: [])
     try host.start()
-    let node = try host.root.node(Nodes.Delegation.self)
-    let first = DelegationProbe("one")
-    let second = DelegationProbe("two")
-    let ask = Nodes.Delegation.ask(question: "Which project?")
-    #expect(ask.call.parameters == ["question": "Which project?"])
-    async let one = node.call(ask, dependencies: .init(agent: first))
-    async let two = node.call(ask, dependencies: .init(agent: second))
-    let answers = try await (one, two)
-    #expect(answers.0.questionID == "one" && answers.1.questionID == "two")
-    await #expect { try await node.call(ask) } throws: { error in
+    let node = try host.root.node(Nodes.Task.self)
+    let first = TaskProbe()
+    let second = TaskProbe()
+    let update = Nodes.Task.update(text: "work")
+    #expect(update.call.parameters == ["text": "work"])
+    try await node.call(update, dependencies: .init(agent: first))
+    try await node.call(update, dependencies: .init(agent: second))
+    await #expect { try await node.call(update) } throws: { error in
         (error as? ActionExecutionFailure)?.executionFailureCode == .missingDependency
     }
     await #expect(throws: (any Error).self) {
         try await node.call(
-            Nodes.Delegation.ask(question: String(repeating: "字", count: 683)), dependencies: .init(agent: first))
+            Nodes.Task.update(text: String(repeating: "字", count: 1400)), dependencies: .init(agent: first))
     }
-    await #expect(throws: (any Error).self) {
-        try await node.call(
-            Nodes.Delegation.finish(summary: "done", outcome: "unknown"), dependencies: .init(agent: second))
-    }
-    let finish = try await node.call(Nodes.Delegation.finish(summary: "saved"), dependencies: .init(agent: second))
-    #expect(finish.outcome == .artifact)
-    #expect(first.effects.withLock { $0 } == ["Which project?"])
-    #expect(second.effects.withLock { $0 } == ["Which project?", "artifact"])
-
+    try await node.call(Nodes.Task.finish(summary: "saved"), dependencies: .init(agent: second))
+    #expect(first.effects.withLock { $0 } == ["work"])
+    #expect(second.effects.withLock { $0 } == ["work", "saved"])
     let owner = ExecutionOwner(endpoint: "writer", incarnation: "test", sessionID: "session")
     let channel = try await host.shell.register(owner: owner, dependencies: .init(agent: first))
     let tools = ToolDispatcher(
         catalog: try host.catalog(), executor: executor, feedback: .init(manager: AgentManager()))
-    let call = ask.identified(id: "provider")
+    let call = update.identified(id: "provider")
     let input = AgentInput(id: "input", sessionID: owner.sessionID, payload: .text("ask"))
     let envelope = OutputEnvelope(source: .writer, context: input.context, output: .nodeRequest(call))
     try await AgentToolFeedbackDelivery.$returnsToCaller.withValue(true) {
@@ -1394,9 +1397,16 @@ func directDelegationDependenciesAreInvocationScoped() async throws {
             call, envelope: envelope, owner: owner,
             dependencies: ActionShell.Dependencies(agent: second).bindDirect())
         #expect(bound?.isError == false && bound?.callID == call.id)
-        #expect(bound?.value.contains("two") == true)
     }
-    #expect(first.effects.withLock { $0.count } == 1)
+    for reason in ["   ", String(repeating: "字", count: 1400)] {
+        await #expect(throws: (any Error).self) {
+            try await node.call(Nodes.Task.cancel(reason: reason), dependencies: .init(agent: first))
+        }
+    }
+    let cancel = Nodes.Task.cancel(reason: "stop")
+    #expect(cancel.call.parameters == ["reason": "stop"])
+    try await node.call(cancel, dependencies: .init(agent: first))
+    #expect(first.effects.withLock { $0 } == ["work", "stop"])
     #expect(second.effects.withLock { $0.count } == 3)
 
     let fixture = InjectionFixture()

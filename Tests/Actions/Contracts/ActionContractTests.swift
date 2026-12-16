@@ -582,8 +582,8 @@ func actionStoredResultsRetainSubsequentHandlerFailure(_ reported: Bool) async t
         })
     ).setExpression(invocation: invocation("setExpression"))
     #expect(await state.effects == 3)
-    #expect(ExpressionActionApp.expressDeclaration.parameters.first?.constraints.contains("closed") == true)
-    #expect(ExpressionActionApp.setExpressionDeclaration.parameters.first?.constraints.contains("closed") == true)
+    #expect(ExpressionActionApp.expressDeclaration.parameters.first?.values.contains("closed") == true)
+    #expect(ExpressionActionApp.setExpressionDeclaration.parameters.first?.values.contains("closed") == true)
     for emotion in ["clear", "shut"] {
         await #expect(throws: UIActions.ExpressionError.invalidEmotion) {
             try await ExpressionActionApp(

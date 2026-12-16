@@ -27,27 +27,23 @@ public struct AgentTaskFailure: Codable, Sendable, Equatable {
 /// Ordered peer task evidence carried by the authenticated task transport.
 public struct AgentTaskEvent: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable {
-        case started, draftUpdated, recovering, userInput, inputAccepted, completed, declined, failed, cancelled
-
-        var isMilestone: Bool { self == .draftUpdated || self == .recovering }
+        case message, completed, failed, cancelled
     }
     static let version = 1
     public let version: Int
     public let eventID: String
     public let sequence: UInt64
     public let kind: Kind
-    public let goal: String?
     public let windowID: String?
     public let failure: AgentTaskFailure?
     public init(
-        sequence: UInt64, kind: Kind, goal: String? = nil, windowID: String? = nil,
+        sequence: UInt64, kind: Kind, windowID: String? = nil,
         failure: AgentTaskFailure? = nil, eventID: String = UUID().uuidString
     ) {
         version = Self.version
         self.eventID = eventID
         self.sequence = sequence
         self.kind = kind
-        self.goal = goal
         self.windowID = windowID
         self.failure = failure
     }
@@ -99,29 +95,6 @@ public struct AgentTaskContent: Codable, Sendable, Equatable {
     }
 }
 
-/// An executor requests information about an outstanding delegation.
-struct AgentTaskQuestion: Codable, Sendable {
-    static let contract = "agent.task.ask.v1"
-    let scope: AgentTaskScope
-    let content: AgentTaskContent
-
-    func validate() throws {
-        guard scope.execution == .background, scope.requester != scope.executor, scope.id != scope.parentID,
-            UUID(uuidString: scope.id) != nil, !scope.sessionID.isEmpty,
-            !content.text.isEmpty, content.text.utf8.count <= 4096, content.stage == .waitingUser,
-            let event = content.event, event.kind == .userInput,
-            content.interactionID.flatMap(UUID.init(uuidString:)) != nil
-        else { throw CommunicationError.invalidPayload }
-        try event.validate()
-    }
-
-    var message: AgentMessage {
-        AgentMessage(
-            contract: Self.contract, content: self, maximumBytes: 131072,
-            operation: .submit, id: content.event?.eventID, validate: { try $0.validate() })
-    }
-}
-
 /// A peer publishes progress or a terminal outcome for an admitted task.
 public struct AgentTaskResponse: Codable, Sendable, Equatable {
     static let contract = AgentTaskSignal.responseContract
@@ -140,14 +113,14 @@ public struct AgentTaskResponse: Codable, Sendable, Equatable {
             let event = content.event
         else { throw CommunicationError.invalidPayload }
         if signal.kind == .progress {
-            guard [.started, .draftUpdated, .recovering, .inputAccepted].contains(event.kind),
+            guard event.kind == .message,
                 content.stage == .running && content.interactionID == nil
             else { throw CommunicationError.invalidPayload }
             return
         }
         guard signal.kind == .result, content.stage == .completed,
             (event.kind == .completed && signal.status == .succeeded)
-                || ([.failed, .declined].contains(event.kind) && signal.status == .failed)
+                || (event.kind == .failed && signal.status == .failed)
                 || (event.kind == .cancelled && signal.status == .cancelled)
         else { throw CommunicationError.invalidPayload }
     }
@@ -158,42 +131,6 @@ public struct AgentTaskResponse: Codable, Sendable, Equatable {
             contract: Self.contract, content: self, maximumBytes: 131072, task: signal,
             id: signal.id, eventScope: scope ?? signal.scope.id,
             eventOwner: signal.scope.requester, validate: { try $0.validate() })
-    }
-}
-
-struct AgentTaskFact: Codable, Sendable {
-    let kind: AgentTaskEvent.Kind
-    let text: String
-    let receivedAt: Date
-}
-
-public struct AgentTaskView: Codable, Sendable {
-    public let scope: AgentTaskScope
-    public var stage: AgentTaskContent.Stage
-    public var text: String
-    public var interactionID: String?
-    public var artifactID: String?
-    public var goal: String?
-    public var createdAt: Date?
-    public var terminal: Bool
-    public var event: AgentTaskEvent?
-    public var originDialog: String?
-    var facts: [AgentTaskFact]?
-    public init(scope: AgentTaskScope, content: AgentTaskContent, terminal: Bool = false) {
-        self.scope = scope
-        event = content.event
-        stage = content.stage
-        text = content.text
-        interactionID = content.interactionID
-        artifactID = content.artifactID
-        self.terminal = terminal
-    }
-
-    mutating func retainFacts(from previous: Self?) {
-        guard let event else { return }
-        var retained = previous?.facts ?? []
-        retained.append(.init(kind: event.kind, text: String(text.prefix(240)), receivedAt: Date()))
-        facts = Array(retained.suffix(6))
     }
 }
 

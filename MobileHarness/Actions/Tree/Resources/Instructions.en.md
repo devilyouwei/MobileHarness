@@ -1,6 +1,6 @@
 <!-- path:  -->
 # Discover capabilities
-Choose an App from the summaries. [[load]](path="Editor") exposes its members on the next request; then load Editor.Files if needed. Recheck visibility after idle eviction. Prefer a semantic action to screen input.
+For documentation and State, use [[load]](path="Editor") and check the next prompt. Load Editor.Files separately if needed. Prefer a semantic action to screen input.
 
 # Release context
 [[unload]] normally releases one explicit load. Set recursive=true to release the dynamic branch. Windows and device connections have their own lifecycle.

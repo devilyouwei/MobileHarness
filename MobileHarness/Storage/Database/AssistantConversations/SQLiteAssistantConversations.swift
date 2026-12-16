@@ -69,13 +69,6 @@ extension SQLiteAssistantConversationRepository {
     public func rotate(_ id: String) throws -> AssistantConversationRecord {
         let key = try BusinessRecordID.number(id, kind: .dialog)
         try database.write { db in
-            guard
-                try Int.fetchOne(
-                    db,
-                    sql:
-                        "SELECT COUNT(*) FROM assistant_tasks WHERE conversation_id=? AND state IN ('running','finishing','closing','cleanup_failed')",
-                    arguments: [key]) == 0
-            else { throw RecordStorageError.busy }
             try db.execute(
                 sql: "UPDATE assistant_conversations SET archived_at=? WHERE id=? AND archived_at IS NULL",
                 arguments: [Date().timeIntervalSince1970, key])

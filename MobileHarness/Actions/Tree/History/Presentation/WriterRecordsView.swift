@@ -1,8 +1,15 @@
 import Foundation
+
 #if os(iOS)
     import SwiftUI
     import UIKit
     import UI
+
+    extension AppLanguage {
+        fileprivate func messageCount(_ count: Int) -> String {
+            count == 1 ? text("1 message") : format("%@ messages", String(count))
+        }
+    }
 
     @MainActor public struct WriterRecordsView: View {
         @Environment(\.locale) private var appCopyLocale
@@ -17,7 +24,6 @@ import Foundation
         @FeatureViewState private var activityUnavailable = false
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @FeatureViewState private var clearingLogs = false
-        @FeatureViewState private var delegationTotal = 0
         public init(controls: any WriterRecordsControlling, artifacts: any WriterArtifactsControlling) {
             self.controls = controls
             self.artifacts = artifacts
@@ -35,10 +41,10 @@ import Foundation
                 }
                 Section {
                     NavigationLink {
-                        WriterDelegationsView(controls: controls, artifacts: artifacts)
+                        WriterInbox(controls: controls)
                     } label: {
-                        LabeledContent(appCopy.text("Assignments"), value: String(delegationTotal))
-                    }.accessibilityIdentifier("writer.delegations")
+                        Label(appCopy.text("Incoming messages"), systemImage: "tray")
+                    }.accessibilityIdentifier("writer.inbox")
                 }
                 Section {
                     ForEach(items) { item in
@@ -163,20 +169,7 @@ import Foundation
                 .accessibilityElement(children: .ignore).accessibilityLabel(
                     activity == nil ? appCopy.text("Status unavailable") : label)
                 VStack(alignment: .leading, spacing: 6) {
-                    HistoryStateFlowLayout(spacing: 6) {
-                        Text(verbatim: item.title).font(.body).lineLimit(2)
-                        if let outcome = activity?.outcomes[item.id] {
-                            let failed = outcome == .failed
-                            let color: Color = failed ? .red : .orange
-                            Label(
-                                appCopy.text(failed ? "Last run failed" : "Last run cancelled"),
-                                systemImage: failed ? "exclamationmark.circle.fill" : "xmark.circle.fill"
-                            )
-                            .labelStyle(.titleAndIcon).font(.caption2).foregroundStyle(color)
-                            .padding(.horizontal, 6).padding(.vertical, 3)
-                            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
-                        }
-                    }
+                    Text(verbatim: item.title).font(.body).lineLimit(2)
                     ViewThatFits(in: .horizontal) {
                         metadata(item, stacked: false)
                         metadata(item, stacked: true)
@@ -204,7 +197,7 @@ import Foundation
             HStack(spacing: 5) {
                 Text(item.id)
                 Text("·")
-                Text(appCopy.format("%@ messages", String(item.requestCount)))
+                Text(appCopy.messageCount(item.requestCount))
             }
         }
         private func workspaceDate(_ item: WriterWorkspaceItem) -> some View {
@@ -226,7 +219,6 @@ import Foundation
                 activityUnavailable = true
             }
             do {
-                let total = try await controls.delegationCount()
                 var refreshed = reset ? WriterRecordPages<WriterWorkspaceItem, String>() : pages
                 let pageCount = reset ? max(1, (items.count + 19) / 20) : 1
                 for _ in 0..<pageCount {
@@ -235,23 +227,23 @@ import Foundation
                     try refreshed.apply(page.items, next: page.nextID, reset: false)
                     if refreshed.next == nil { break }
                 }
-                delegationTotal = total
                 pages = refreshed
                 failure = nil
             } catch is CancellationError {} catch { failure = "Could not load: \(error)" }
         }
     }
-    @MainActor private struct WriterRecordPagingFooter<Item: Identifiable & Sendable>: View {
-        let cursor: UInt64
-        @Binding var pages: WriterRecordPages<Item, UInt64>
+    @MainActor private struct WriterRecordPagingFooter<Item: Identifiable & Sendable, Cursor: Hashable & Sendable>: View
+    {
+        let cursor: Cursor
+        @Binding var pages: WriterRecordPages<Item, Cursor>
         @Binding var reading: Bool
-        let read: @MainActor (UInt64) async throws -> (items: [Item], next: UInt64?)
+        let read: @MainActor (Cursor) async throws -> (items: [Item], next: Cursor?)
         var body: some View {
             HistoryPagingFooter(cursor: cursor, state: pages.paging, enabled: !reading || pages.paging.isLoading) {
                 retry in await load(before: cursor, retry: retry)
             }
         }
-        private func load(before cursor: UInt64, retry: Bool) async {
+        private func load(before cursor: Cursor, retry: Bool) async {
             guard !reading, pages.next == cursor, !Task.isCancelled,
                 let ticket = pages.paging.begin(after: cursor, retry: retry)
             else { return }
@@ -268,134 +260,107 @@ import Foundation
             }
         }
     }
-    @MainActor private struct WriterDelegationsView: View {
-        @Environment(\.locale) private var appCopyLocale
-        private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
+    @MainActor private struct WriterInbox: View {
+        @Environment(\.locale) private var locale
+        private var copy: AppLanguage { AppLanguage(preferredLanguage: locale.identifier) }
         let controls: any WriterRecordsControlling
-        let artifacts: any WriterArtifactsControlling
-        @FeatureViewState private var pages = WriterRecordPages<WriterDelegationItem, UInt64>()
+        @FeatureViewState private var pages = WriterRecordPages<WriterInboxItem, WriterInboxCursor>()
         @FeatureViewState private var reading = false
         @FeatureViewState private var failure: String?
+
         var body: some View {
             List {
-                if let failure { Text(failure).foregroundStyle(.red) }
+                if let failure {
+                    Text(failure).foregroundStyle(.red)
+                    Button(copy.text("Retry")) { Task { await load() } }
+                }
+                if pages.hasLoaded && pages.items.isEmpty { Text(copy.text("No messages yet")) }
                 ForEach(pages.items) { item in
                     NavigationLink {
-                        WriterDelegationDetail(seed: item, controls: controls, artifacts: artifacts)
+                        WriterManagementHistory(message: item, controls: controls)
                     } label: {
-                        VStack(alignment: .leading) {
-                            Text(item.goal).lineLimit(2)
-                            Text(item.sourceAgent + " · " + item.date.formatted() + " · " + item.state).font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }.accessibilityIdentifier("writer.delegation." + item.id)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Label(item.sender, systemImage: "person.crop.circle")
+                                Spacer()
+                                Text(item.date, format: .dateTime.month().day().hour().minute())
+                            }.font(.caption).foregroundStyle(.secondary)
+                            Text(verbatim: item.text).lineLimit(3)
+                        }.padding(.vertical, 3)
+                    }.accessibilityIdentifier("writer.inbox." + item.id)
                 }
                 if let cursor = pages.next {
-                    WriterRecordPagingFooter(cursor: cursor, pages: $pages, reading: $reading) { before in
-                        let page = try await controls.delegations(before: before)
-                        return (page.items, page.next)
+                    WriterRecordPagingFooter(cursor: cursor, pages: $pages, reading: $reading) {
+                        try await controls.inbox(before: $0)
                     }
                 }
-            }.navigationTitle(appCopy.text("Assignments")).task { if !pages.hasLoaded { await load() } }.refreshable {
-                await load()
-            }
+            }.navigationTitle(copy.text("Incoming messages")).navigationBarTitleDisplayMode(.inline)
+                .task { if !pages.hasLoaded { await load() } }
+                .refreshable { await load() }
         }
+
         private func load() async {
             guard !reading else { return }
             reading = true
             defer { reading = false }
             do {
-                let page = try await controls.delegations(before: nil)
+                let page = try await controls.inbox(before: nil)
                 try pages.apply(page.items, next: page.next, reset: true)
                 failure = nil
-            } catch is CancellationError {} catch { failure = String(describing: error) }
+            } catch is CancellationError {} catch { failure = "Could not load: \(error)" }
         }
     }
-    @MainActor private struct WriterDelegationDetail: View {
-        @Environment(\.locale) private var appCopyLocale
-        private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
-        let seed: WriterDelegationItem
+
+    @MainActor private struct WriterManagementHistory: View {
+        @Environment(\.locale) private var locale
+        private var copy: AppLanguage { AppLanguage(preferredLanguage: locale.identifier) }
+        let message: WriterInboxItem
         let controls: any WriterRecordsControlling
-        let artifacts: any WriterArtifactsControlling
-        @FeatureViewState private var current: WriterDelegationItem?
         @FeatureViewState private var pages = WriterRecordPages<WriterRequestItem, UInt64>()
         @FeatureViewState private var reading = false
         @FeatureViewState private var failure: String?
-        private var item: WriterDelegationItem { current ?? seed }
+
         var body: some View {
             List {
-                Section(appCopy.text("Assignment")) {
-                    LabeledContent(appCopy.text("Source Agent"), value: item.sourceAgent)
-                    if let source = item.sourceContext {
-                        LabeledContent(appCopy.text("Source conversation"), value: source)
+                Section {
+                    Text(verbatim: message.text).textSelection(.enabled)
+                    Text(message.date, format: .dateTime.year().month().day().hour().minute().second())
+                        .font(.caption).foregroundStyle(.secondary)
+                } header: {
+                    Text(verbatim: message.sender)
+                }
+                Section(copy.text("Workspace operations")) {
+                    if let failure {
+                        Text(failure).foregroundStyle(.red)
+                        Button(copy.text("Retry")) { Task { await load() } }
+                    } else if message.execution == nil || (pages.hasLoaded && pages.items.isEmpty) {
+                        Text(copy.text("No workspace operations")).foregroundStyle(.secondary)
                     }
-                    LabeledContent(appCopy.text("Received at"), value: item.date.formatted())
-                    LabeledContent(appCopy.text("Status"), value: appCopy.text(item.stateTitle))
-                    Text(item.goal)
-                }
-                if let waiting = item.waiting { Section(appCopy.text("Waiting for input")) { Text(verbatim: waiting) } }
-                Section(appCopy.text("Original input")) { Text(verbatim: item.input).textSelection(.enabled) }
-                if let result = item.result {
-                    Section(appCopy.text("Result")) { Text(verbatim: result).textSelection(.enabled) }
-                }
-                if let error = item.failure {
-                    Section(appCopy.text("Failed")) { Text(verbatim: error).foregroundStyle(.red) }
-                }
-                if !item.workspaces.isEmpty {
-                    Section(appCopy.text("Workspace")) {
-                        ForEach(item.workspaces) { workspace in
-                            NavigationLink {
-                                WriterWorkspaceDetail(seed: workspace, controls: controls, artifacts: artifacts)
-                            } label: {
-                                Text(workspace.title + (workspace.isDeleted ? appCopy.text(" (deleted)") : ""))
-                            }
+                    ForEach(pages.items) { WriterMessageLink(item: $0, controls: controls) }
+                    if let cursor = pages.next, let execution = message.execution {
+                        WriterRecordPagingFooter(cursor: cursor, pages: $pages, reading: $reading) {
+                            let result = try await controls.managementMessages(execution: execution, after: $0)
+                            return (result.items, result.nextPosition)
                         }
                     }
                 }
-                if let failure { Text(failure).foregroundStyle(.red) }
-                Section(appCopy.text("Workspace entry")) {
-                    ForEach(pages.items) { row in
-                        NavigationLink {
-                            WriterRequestDetail(requestID: row.id, controls: controls)
-                        } label: {
-                            VStack(alignment: .leading) {
-                                Text(row.displayTitle)
-                                Text(row.date.formatted()).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }.accessibilityIdentifier("writer.preflight.request." + row.id)
-                    }
-                    if let next = pages.next {
-                        Button(appCopy.text("Load more")) { Task { await load(after: next, reset: false) } }.disabled(
-                            reading)
-                    }
-                }
-            }.navigationTitle(appCopy.text("Assignment details")).task {
-                if !pages.hasLoaded { await load(after: 0, reset: true) }
-                while !Task.isCancelled {
-                    do {
-                        try await Task.sleep(for: .seconds(2))
-                        current = try await controls.delegation(seed.id)
-                        if pages.next == nil {
-                            let rows = pages.items
-                            await load(after: rows.count > 20 ? rows[rows.count - 21].position : 0, reset: false)
-                        }
-                    } catch { return }
-                }
-            }.refreshable { await load(after: 0, reset: true) }
+            }.navigationTitle(copy.text("Workspace operations")).navigationBarTitleDisplayMode(.inline)
+                .task { if !pages.hasLoaded { await load() } }
+                .refreshable { await load() }
         }
-        private func load(after: UInt64, reset: Bool) async {
-            guard !reading else { return }
+
+        private func load() async {
+            guard let execution = message.execution, !reading else { return }
             reading = true
             defer { reading = false }
             do {
-                let updated = try await controls.delegation(seed.id)
-                let page = try await controls.preflight(seed.id, after: after)
-                try pages.apply(page.items, next: page.nextPosition, reset: reset)
-                current = updated
+                let page = try await controls.managementMessages(execution: execution, after: 0)
+                try pages.apply(page.items, next: page.nextPosition, reset: true)
                 failure = nil
-            } catch is CancellationError {} catch { failure = String(describing: error) }
+            } catch is CancellationError {} catch { failure = "Could not load: \(error)" }
         }
     }
+
     @MainActor private struct WriterWorkspaceDetail: View {
         @Environment(\.locale) private var appCopyLocale
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
@@ -403,8 +368,10 @@ import Foundation
         let controls: any WriterRecordsControlling
         let artifacts: any WriterArtifactsControlling
         @FeatureViewState private var current: WriterWorkspaceItem?
-        @FeatureViewState private var pages = WriterRecordPages<WriterRequestItem, UInt64>()
-        private var items: [WriterRequestItem] { pages.items }
+        @FeatureViewState private var pages = WriterRecordPages<WriterEditBlock, WriterEditCursor>()
+        @FeatureViewState private var search = ""
+        @FeatureViewState private var loadedQuery: String?
+        private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
         @FeatureViewState private var failure: String?
         @FeatureViewState private var sharing: String?
         @FeatureViewState private var showsShare = false
@@ -454,50 +421,21 @@ import Foundation
 
                 }
                 if let failure { Text(failure).foregroundStyle(.red) }
-                ForEach(WriterRequestGroup.consecutive(items)) { group in
-                    Section {
-                        ForEach(group.items) { item in
-                            NavigationLink {
-                                WriterRequestDetail(requestID: item.id, controls: controls)
-                            } label: {
-                                HStack(alignment: .center, spacing: 12) {
-                                    Text(String(item.number)).font(
-                                        .system(.subheadline, design: .rounded).weight(.semibold).monospacedDigit()
-                                    )
-                                    .frame(minWidth: 34, minHeight: 36).padding(.horizontal, 3)
-                                    .foregroundStyle(numberTint(item))
-                                    .background(numberTint(item).opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
-                                    .accessibilityLabel("Round \(item.number)")
-                                    VStack(alignment: .leading, spacing: 7) {
-                                        Text(verbatim: item.displayTitle).font(.body).foregroundStyle(.primary)
-                                            .lineLimit(2).truncationMode(.tail)
-                                        HStack(spacing: 8) {
-                                            Text(item.date, format: .dateTime.month().day().hour().minute().second())
-                                                .foregroundStyle(.secondary).lineLimit(1)
-                                            Spacer(minLength: 0)
-                                            Text(appCopy.text(item.statusTitle)).padding(.horizontal, 6).padding(
-                                                .vertical, 2
-                                            )
-                                            .foregroundStyle(stateTint(item.state))
-                                            .background(stateTint(item.state).opacity(0.12), in: Capsule()).fixedSize()
-                                        }.font(.caption2)
-                                    }
-                                }.padding(.vertical, 3)
-                            }.accessibilityIdentifier("writer.request." + item.id)
-                        }
-                    } header: {
-                        Text(verbatim: group.title ?? appCopy.text("Workspace messages")).lineLimit(2)
-                            .textCase(nil)
-                            .accessibilityIdentifier("writer.workspace.delegation." + group.id)
+                if loadedQuery == query {
+                    ForEach(pages.items) { block in
+                        WriterEditSection(block: block, workspace: seed.id, controls: controls)
                     }
-                }
-                Section {
                     if let cursor = pages.next {
                         WriterRecordPagingFooter(cursor: cursor, pages: $pages, reading: $reading) { before in
-                            let page = try await controls.requests(workspaceID: seed.id, before: before)
-                            return (page.items, page.nextPosition)
-                        }
+                            let page = try await controls.edits(workspaceID: seed.id, query: query, before: before)
+                            return (page.items, page.next)
+                        }.id(query)
+                    } else if pages.items.isEmpty {
+                        Text(appCopy.text(query.isEmpty ? "No messages yet" : "No matching tasks")).foregroundStyle(
+                            .secondary)
                     }
+                } else if failure == nil {
+                    ProgressView()
                 }
             }.navigationTitle(appCopy.text("Workspace"))
                 .toolbar {
@@ -509,16 +447,13 @@ import Foundation
                             .accessibilityIdentifier("writer.workspace.export")
                     }
                 }
-                .task {
-                    if !pages.hasLoaded { await load() }
-                    while !Task.isCancelled {
-                        do {
-                            try await Task.sleep(for: .seconds(2))
-                            await refreshVisible()
-                        } catch is CancellationError { return } catch {
-                            failure = "Could not update records: \(error)"
-                            return
-                        }
+                .searchable(text: $search, prompt: Text(appCopy.text("Search tasks and messages")))
+                .task(id: query) {
+                    if !query.isEmpty { do { try await Task.sleep(for: .milliseconds(250)) } catch { return } }
+                    await load()
+                    while !Task.isCancelled && query.isEmpty {
+                        do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                        await load()
                     }
                 }.refreshable { await load() }
                 .sheet(isPresented: $showsShare) {
@@ -541,6 +476,171 @@ import Foundation
                     }
                 }
         }
+        private func load() async {
+            guard !reading || loadedQuery != query else { return }
+            let requested = query
+            reading = true
+            defer { reading = false }
+            do {
+                let updated = try await controls.workspace(seed.id)
+                let page = try await controls.edits(workspaceID: seed.id, query: requested, before: nil)
+                try Task.checkCancellation()
+                guard query == requested else { return }
+                if loadedQuery == requested, pages.items.count > page.items.count,
+                    let last = page.items.last, let end = pages.items.firstIndex(where: { $0.id == last.id }),
+                    page.next != nil
+                {
+                    try pages.replaceHead(page.items, replacing: end + 1)
+                } else {
+                    try pages.apply(page.items, next: page.next, reset: true)
+                }
+                loadedQuery = requested
+                current = updated
+                failure = nil
+            } catch is CancellationError {} catch {
+                if !Task.isCancelled { failure = "Could not load: \(error)" }
+            }
+        }
+    }
+
+    @MainActor private struct WriterEditSection: View {
+        let block: WriterEditBlock
+        let workspace: String
+        let controls: any WriterRecordsControlling
+        @Environment(\.locale) private var locale
+        private var appCopy: AppLanguage { AppLanguage(preferredLanguage: locale.identifier) }
+        @FeatureViewState private var expanded = false
+        @FeatureViewState private var pages = WriterRecordPages<WriterRequestItem, UInt64>()
+        @FeatureViewState private var reading = false
+        @FeatureViewState private var failure: String?
+
+        private var appearance: (icon: String, color: Color, label: String) { block.status.appearance }
+
+        var body: some View {
+            Section {
+                Button {
+                    expanded.toggle()
+                } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: appearance.icon).foregroundStyle(appearance.color).imageScale(.large)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(appCopy.text(appearance.label)).fontWeight(.semibold).foregroundStyle(
+                                    appearance.color)
+                                Text(verbatim: block.taskID).monospacedDigit()
+                            }.font(.subheadline)
+                            if !expanded {
+                                Text(verbatim: block.preview).foregroundStyle(.primary).lineLimit(3)
+                            }
+                            ViewThatFits(in: .horizontal) {
+                                HStack { metadata }
+                                VStack(alignment: .leading) { metadata }
+                            }.font(.caption).foregroundStyle(.secondary)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.bold()).foregroundStyle(.secondary)
+                    }.padding(.vertical, 4).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityValue(appCopy.text(expanded ? "Expanded" : "Collapsed"))
+                    .accessibilityIdentifier("writer.edit." + block.taskID)
+                if expanded {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !block.input.isEmpty && block.input != block.requirements.first {
+                            Text(appCopy.text("Original input")).font(.caption).foregroundStyle(.secondary)
+                            Text(verbatim: block.input)
+                        }
+                        if !block.requirements.isEmpty {
+                            Text(appCopy.text("Requirements")).font(.caption).foregroundStyle(.secondary)
+                            ForEach(Array(block.requirements.enumerated()), id: \.offset) { index, text in
+                                Text(verbatim: "\(index + 1). \(text)")
+                            }
+                        }
+                        Text(block.started, format: .dateTime.year().month().day().hour().minute().second())
+                            .font(.caption).foregroundStyle(.secondary)
+                    }.textSelection(.enabled)
+                        .task(id: block.finished) {
+                            await reload()
+                            while !Task.isCancelled && block.status == .running {
+                                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                                await reload()
+                            }
+                        }
+                    if let failure {
+                        Text(failure).foregroundStyle(.red)
+                        Button(appCopy.text("Retry")) { Task { await reload() } }
+                    }
+                    ForEach(pages.items) { item in
+                        WriterMessageLink(item: item, controls: controls)
+                    }
+                    if let cursor = pages.next {
+                        WriterRecordPagingFooter(cursor: cursor, pages: $pages, reading: $reading) { after in
+                            let page = try await controls.editMessages(
+                                workspaceID: workspace, scope: block.id, after: after)
+                            return (page.items, page.nextPosition)
+                        }
+                    } else if pages.hasLoaded, let outcome = block.outcome {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label(appCopy.text(appearance.label), systemImage: appearance.icon)
+                                .font(.caption.bold()).foregroundStyle(appearance.color)
+                            Text(verbatim: outcome).textSelection(.enabled)
+                        }
+                    }
+                }
+            }
+        }
+        @ViewBuilder private var metadata: some View {
+            Text(block.finished ?? block.started, format: .dateTime.year().month().day().hour().minute())
+            Text(appCopy.messageCount(block.count))
+        }
+
+        private func reload() async {
+            guard !reading else { return }
+            reading = true
+            defer { reading = false }
+            do {
+                // Refresh the last visible page so earlier requests and the user's scroll position survive.
+                let anchor = max(0, pages.items.count - 20)
+                let after = anchor == 0 ? 0 : pages.items[anchor - 1].position
+                let page = try await controls.editMessages(workspaceID: workspace, scope: block.id, after: after)
+                try pages.apply(page.items, next: page.nextPosition, reset: anchor == 0)
+                failure = nil
+            } catch is CancellationError {} catch { failure = "Could not load: \(error)" }
+        }
+    }
+    @MainActor private struct WriterMessageLink: View {
+        @Environment(\.locale) private var locale
+        private var appCopy: AppLanguage { AppLanguage(preferredLanguage: locale.identifier) }
+        let item: WriterRequestItem
+        let controls: any WriterRecordsControlling
+        var body: some View {
+            NavigationLink {
+                WriterRequestDetail(requestID: item.id, controls: controls)
+            } label: {
+                HStack(alignment: .center, spacing: 12) {
+                    Text(String(item.number)).font(
+                        .system(.subheadline, design: .rounded).weight(.semibold).monospacedDigit()
+                    )
+                    .frame(minWidth: 34, minHeight: 36).padding(.horizontal, 3)
+                    .foregroundStyle(numberTint(item))
+                    .background(numberTint(item).opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityLabel(appCopy.format("Round %@", String(item.number)))
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(verbatim: item.displayTitle).font(.body).foregroundStyle(.primary)
+                            .lineLimit(2).truncationMode(.tail)
+                        HStack(spacing: 8) {
+                            Text(item.date, format: .dateTime.month().day().hour().minute().second())
+                                .foregroundStyle(.secondary).lineLimit(1)
+                            Spacer(minLength: 0)
+                            Text(appCopy.text(item.statusTitle)).padding(.horizontal, 6).padding(
+                                .vertical, 2
+                            )
+                            .foregroundStyle(stateTint(item.state))
+                            .background(stateTint(item.state).opacity(0.12), in: Capsule()).fixedSize()
+                        }.font(.caption2)
+                    }
+                }.padding(.vertical, 3)
+            }.accessibilityIdentifier("writer.request." + item.id)
+        }
         private func stateTint(_ state: String) -> Color {
             switch state {
             case "failed": .red
@@ -552,37 +652,6 @@ import Foundation
         }
         private func numberTint(_ item: WriterRequestItem) -> Color {
             item.state == "failed" ? .red : .gray
-        }
-        private func refreshVisible() async {
-            guard !reading else { return }
-            guard !items.isEmpty else {
-                await load()
-                return
-            }
-            reading = true
-            defer { reading = false }
-            // Read a contiguous ascending batch after the anchor, leaving room for new messages.
-            let count = min(10, items.count)
-            let after = items.count > count ? items[count].position : 0
-            do {
-                let updated = try await controls.workspace(seed.id)
-                let page = try await controls.requests(workspaceID: seed.id, after: after)
-                try pages.replaceHead(Array(page.items.reversed()), replacing: count)
-                current = updated
-                failure = nil
-            } catch is CancellationError {} catch { failure = "Could not update records: \(error)" }
-        }
-        private func load() async {
-            guard !reading else { return }
-            reading = true
-            defer { reading = false }
-            do {
-                let updated = try await controls.workspace(seed.id)
-                let page = try await controls.requests(workspaceID: seed.id, before: nil)
-                try pages.apply(page.items, next: page.nextPosition, reset: true)
-                current = updated
-                failure = nil
-            } catch is CancellationError {} catch { failure = "Could not load: \(error)" }
         }
     }
     @MainActor private struct WriterRequestDetail: View {

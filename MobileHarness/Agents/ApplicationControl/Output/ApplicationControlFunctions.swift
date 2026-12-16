@@ -7,7 +7,6 @@ enum ApplicationControlFunctions {
         InternalTool(Nodes.UI.Members.window),
         InternalTool(Nodes.UI.Members.move),
     ]
-    static let loadingExpression = InternalTool(Nodes.Expression.Members.setLoading)
     static let bluetoothHome = InternalTool(Nodes.Settings.Bluetooth.Members.showBluetoothHome)
     // Application interaction.
     static let deviceControl = InternalTool(Nodes.Settings.Bluetooth.Members.control)

@@ -98,7 +98,7 @@ func interruptedReplyPromptAndHistoryUseTheSameLocalizedMarker(language: String)
 @Test(.actionCatalog) func completeRetainedTextStillRecordsTheInterruption() async throws {
     let database = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.assistantTasks,
+        repository: database.assistantMessages, tasks: database.agentTasks,
         conversations: database.assistantConversations, logs: database.logs)
     let store = AssistantHistoryStore(records: records)
     let id = UUID().uuidString
@@ -124,7 +124,7 @@ func assistantReplyMarkerPersistsOnlyInModelRequestLog(legacy: Bool) async throw
     let database = try SQLiteRepositories(url: url)
     defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: url.path + suffix) } }
     let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.assistantTasks,
+        repository: database.assistantMessages, tasks: database.agentTasks,
         conversations: database.assistantConversations, logs: database.logs)
     let store = AssistantHistoryStore(records: records)
     let marker = #"{"replyInterrupted":true}"#
@@ -144,7 +144,26 @@ func assistantReplyMarkerPersistsOnlyInModelRequestLog(legacy: Bool) async throw
     try await store.finish("next", state: .completed)
     if legacy {
         try database.database.write { db in
-            try db.execute(sql: "PRAGMA user_version = 20261123")
+            // Recreate the legacy task-specific schema around the persisted chat rows.
+            try db.execute(
+                sql: """
+                    DROP TABLE agent_tasks;
+                    CREATE TABLE assistant_tasks(id INTEGER PRIMARY KEY);
+                    INSERT INTO assistant_tasks VALUES(1);
+                    ALTER TABLE assistant_messages ADD COLUMN task_id INTEGER REFERENCES assistant_tasks(id) ON DELETE SET NULL;
+                    UPDATE assistant_messages SET task_id=1;
+                    CREATE INDEX assistant_message_task ON assistant_messages(task_id,position,id);
+                    DROP INDEX single_writer_scope;
+                    ALTER TABLE writer_request_scopes RENAME TO writer_executions;
+                    ALTER TABLE writer_executions RENAME COLUMN run_state TO task_state;
+                    ALTER TABLE writer_executions RENAME COLUMN runtime_failure_json TO failure_json;
+                    ALTER TABLE writer_executions ADD COLUMN pending_question_id TEXT REFERENCES agent_messages(id);
+                    ALTER TABLE writer_executions ADD COLUMN pending_question_json TEXT;
+                    ALTER TABLE writer_executions ADD COLUMN result_json TEXT CHECK(result_json IS NULL OR json_valid(result_json));
+                    ALTER TABLE writer_executions ADD COLUMN request_goal TEXT NOT NULL DEFAULT '';
+                    CREATE UNIQUE INDEX single_writer_execution ON writer_executions((1)) WHERE retirement IN ('pending','failed');
+                    PRAGMA user_version = 20261123;
+                    """)
             try db.execute(
                 sql: """
                     UPDATE assistant_messages SET assistant_response_json = json_set(
@@ -156,6 +175,10 @@ func assistantReplyMarkerPersistsOnlyInModelRequestLog(legacy: Bool) async throw
     try await database.shutdown()
     let reopened = try SQLiteRepositories(url: url)
     try reopened.database.read { db throws -> Void in
+        #expect(try !db.tableExists("assistant_tasks"))
+        #expect(try !db.tableExists("writer_executions"))
+        #expect(try db.tableExists("writer_request_scopes"))
+        #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM agent_tasks") == 0)
         let row = try #require(
             try Row.fetchOne(
                 db,
@@ -469,8 +492,10 @@ func titleGenerationNeverAcceptsIncompleteOutput(text: String) async throws {
     }
 }
 
-@Test(.actionCatalog, arguments: [false, true])
-func assistantLoadsSQLiteHistoryWithFreshRuntimeWithoutReplayingActions(interrupted: Bool) async throws {
+@Test(.actionCatalog, arguments: ["completed", "interrupted", "failed"])
+func assistantLoadsSQLiteHistoryWithFreshRuntimeWithoutReplayingActions(outcome: String) async throws {
+    let interrupted = outcome == "interrupted"
+    let failed = outcome == "failed"
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let scope = UUID().uuidString
@@ -485,7 +510,17 @@ func assistantLoadsSQLiteHistoryWithFreshRuntimeWithoutReplayingActions(interrup
     try await firstStore.beginModelRequest(
         .init(id: priorRequest, input: "previous user", requestJSON: "[]"), for: previousID)
     try await firstStore.append(priorReply, to: previousID)
-    try await firstStore.finish(previousID, state: .completed, reason: "stop")
+    if interrupted || failed {
+        let journal = #"""
+            [
+              {"callID":"action","path":"Expression.express","protocol":"action","internal":false,"requiresReasoning":true,"status":"succeeded","effect":"contractCompleted","result":"retained-value"},
+              {"callID":"other","path":"Expression.express","protocol":"action","internal":false,"requiresReasoning":true,"status":"succeeded","effect":"contractCompleted","result":"unconfirmed-value"},
+              {"callID":"incomplete","path":"Expression.express","protocol":"action","internal":false,"requiresReasoning":true,"status":"cancelled","effect":"unknown","result":"cancelled-value"}
+            ]
+            """#
+        try await firstStore.recordGenerationRound(.init(id: priorRequest, resultsJSON: journal), for: previousID)
+    }
+    try await firstStore.finish(previousID, state: failed ? .failed : .completed, reason: failed ? "error" : "stop")
     if interrupted {
         _ = try await firstStore.recordReplyTruncation(
             .init(roundID: priorRequest, completedCallIDs: ["action"]), fragments: [0..<priorReply.utf8.count],
@@ -507,8 +542,17 @@ func assistantLoadsSQLiteHistoryWithFreshRuntimeWithoutReplayingActions(interrup
     #expect(action.output == .actionCall(expectedActionCall(name: "express", parameters: ["emotion": "smile"])))
     #expect(try await iterator.next()?.output == .control("agent.finished"))
     let request = try #require(await model.requests.first)
-    try #require(request.messages.count == (interrupted ? 5 : 4))
-    if interrupted { #expect(request.messages[3] == .init(role: .system, content: "{\"replyInterrupted\":true}")) }
+    try #require(request.messages.count == (interrupted ? 7 : (failed ? 6 : 5)))
+    #expect(request.messages[interrupted ? 4 : 3].content.hasPrefix("## Latest State\n"))
+    if interrupted {
+        #expect(request.messages[3] == .init(role: .system, content: #"{"replyInterrupted":true}"#))
+        #expect(request.messages[5].content.contains("retained-value"))
+        #expect(!request.messages[5].content.contains("unconfirmed-value"))
+    } else if failed {
+        #expect(request.messages[4].role == .system && request.messages[4].content.contains("retained-value"))
+        #expect(!request.messages[4].content.contains("cancelled-value"))
+        #expect(request.messages.filter { $0.content.contains("retained-value") }.count == 1)
+    }
     #expect(request.messages.last?.content == "continue")
     #expect(
         request.messages.first?.content.contains("\n\n# System") == true)
@@ -804,6 +848,31 @@ extension AssistantHistoryStore {
     await agent.stop()
 }
 
+@Test(.actionCatalog) func joinedSpeechAndObservationReplaySeparatelyAfterSQLiteReopen() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("history.json")
+    let store = try journal(at: url)
+    let id = UUID().uuidString
+    _ = try await store.beginFixture(id: id, user: "capture", system: "policy", model: "fixture")
+    try await store.beginModelRequest(.init(id: UUID().uuidString, input: "capture", requestJSON: "[]"), for: id)
+    try await store.append("<Camera.takePhoto/>", to: id)
+    try await store.finishModelRequest(id, reason: "stop")
+    let speech = "try again\nUser (ASR) ｜ 11:09:58"
+    let result = "## Observations\n" + #"[{"status":"rejected"}]"#
+    var next = AssistantModelRequest(id: UUID().uuidString, input: speech, requestJSON: "[]")
+    next.producerMetadata = ["joinedInput": "true", "actionObservations": result]
+    try await store.beginModelRequest(next, for: id)
+    try await store.append("OK", to: id)
+    try await store.finishModelRequest(id, reason: "stop")
+    try await store.finish(id, state: .completed)
+    let conversation = try await journal(at: url).snapshot().current
+    let messages = try AssistantHistoryProjection.request(
+        system: "policy", user: "next", conversation: conversation, templates: AgentPrompts.load(named: "Assistant"))
+    #expect(messages.map(\.role) == [.system, .user, .assistant, .system, .user, .assistant, .user])
+    #expect(messages.map(\.content) == ["policy", "capture", "<Camera.takePhoto/>", result, speech, "OK", "next"])
+}
+
 @Test(.actionCatalog) func modelRequestJournalKeepsFirstTokenUsageAndLateOutcomesWithTheirRequest() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -935,10 +1004,7 @@ extension AssistantHistoryStore {
     try await store.append("A2 output", to: first)
     try await store.finish(first, state: .completed)
     let current = try await store.snapshot().current
-    let ordered = try current.indexedHistory().compactMap { item -> String? in
-        if case .request(_, let request) = item { return request.input }
-        return nil
-    }
+    let ordered = current.indexedHistory().map(\.request.input)
     #expect(ordered == ["A1", "B1", "A2"])
     let rows = try AssistantHistoryProjection.request(
         system: "s", user: "next", conversation: current, templates: AgentPrompts.load(named: "Assistant"))
@@ -987,7 +1053,6 @@ extension AssistantHistoryStore {
     #expect(restored.state.history.current.turns.first?.response == "<Expression.express emotion=\"happy\"/>")
     #expect(restored.state.history.current.turns.first?.state == .completed)
     #expect(restored.records.isEmpty && restored.consumedBatches.isEmpty && restored.state.history.past.isEmpty)
-    #expect(restored.state.taskState?.activeTaskID == nil)
     await restarted.stop()
 }
 
@@ -1022,4 +1087,34 @@ extension AssistantHistoryStore {
         _ = try await store.prepareAdmittedInput(
             id: "later", dialogID: "another-dialog", user: "another", request: [], model: "fixture")
     }
+}
+
+@Test func sharedTaskUpgradePreservesHistoryAndAcceptsCancellation() async throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+    defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: url.path + suffix) } }
+    let old = try SQLiteRepositories(url: url)
+    let id = try old.agentTasks.update(session: "s", agent: "writer", text: "first")
+    try old.agentTasks.end(session: "s", agent: "writer", id: id, outcome: .failed("timeout"))
+    try old.database.write { db in
+        try db.execute(
+            sql: """
+                ALTER TABLE agent_tasks RENAME COLUMN reason TO failure_reason;
+                PRAGMA user_version = 20261215;
+                """)
+    }
+    try await old.shutdown()
+    let current = try SQLiteRepositories(url: url)
+    let task = try current.agentTasks.update(session: "s", agent: "writer", text: "second")
+    try current.agentTasks.end(session: "s", agent: "writer", id: task, outcome: .cancelled("withdrawn"))
+    try await current.shutdown()
+    let reopened = try SQLiteRepositories(url: url)
+    let history = try reopened.agentTasks.history(agent: "writer", before: nil, limit: 3)
+    #expect(history.map(\.id) == [task, id])
+    #expect(history.map(\.status) == [.cancelled, .failed])
+    #expect(history.map(\.reason) == ["withdrawn", "timeout"])
+    try reopened.database.read { db throws -> Void in
+        #expect(try !db.tableExists("previous_agent_tasks"))
+        #expect(try !db.tableExists("assistant_tasks"))
+    }
+    try await reopened.shutdown()
 }

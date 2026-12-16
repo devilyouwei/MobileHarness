@@ -50,7 +50,6 @@ public final class UIContainer {
         history = UIHistoryContainer(title: configuration.historyTitle, admission: admission)
         devices = UIDeviceSettingsContainer(admission: admission)
         diagnostics = UIDiagnosticsContainer(admission: admission)
-        home.conversation.island = island
         navigation.state.onHomeVisibilityChanged = { [weak windows] visible in
             windows?.isHostVisible = visible
         }

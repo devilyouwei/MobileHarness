@@ -4,13 +4,8 @@ import FunctionContracts
 import ModelKit
 import UI
 
-/// Phase of Writer's draft that the owner reports as a task milestone.
-enum WriterMilestone: Sendable {
-    case draftUpdated, recovering, renderIssue
-}
-
-/// A private native-tool loop. Each request samples the Actions workspace State, which selects the workspace-entry or
-/// editing layer. Source generation has no tools and bypasses every XML parser.
+/// A private native-tool loop. Each request samples the Actions workspace State, which selects catalog management,
+/// task declaration or editing. Source generation has no tools and bypasses every XML parser.
 public struct WriterControlLoop: Sendable {
     let model: any ChatCapability
     private let parkedContexts: WriterParkedContexts?
@@ -19,13 +14,11 @@ public struct WriterControlLoop: Sendable {
     let requestCounter = WriterRequestCounter()
     let requestProgress: @Sendable (WriterRequestProgress) async -> Void
     private let roundCompleted: @Sendable (WriterRequestProgress?, String) async -> Void
-    let milestone: @Sendable (WriterMilestone) async -> Void
     init(
         model: any ChatCapability, parkedContexts: WriterParkedContexts? = nil,
         history: WriterHistory? = nil, diagnostics: WriterDiagnosticCapture? = nil,
         requestProgress: @escaping @Sendable (WriterRequestProgress) async -> Void = { _ in },
-        roundCompleted: @escaping @Sendable (WriterRequestProgress?, String) async -> Void = { _, _ in },
-        milestone: @escaping @Sendable (WriterMilestone) async -> Void = { _ in }
+        roundCompleted: @escaping @Sendable (WriterRequestProgress?, String) async -> Void = { _, _ in }
     ) {
         self.requestProgress = requestProgress
         self.roundCompleted = roundCompleted
@@ -33,10 +26,9 @@ public struct WriterControlLoop: Sendable {
         self.parkedContexts = parkedContexts
         self.history = history
         self.diagnostics = diagnostics
-        self.milestone = milestone
     }
 
-    /// Runs until `finish` or a question. `followUps` are accepted revisions and answers in arrival order, already
+    /// Runs until the task ends or the model yields after a question. `followUps` are accepted revisions and answers in arrival order, already
     /// formatted as requirement messages.
     public func run(
         goal: String, followUps: [String] = [], scope: String, tools: WriterTools,
@@ -48,15 +40,11 @@ public struct WriterControlLoop: Sendable {
         var observation = try await tools.observe?()
         var layer = observation?.layer ?? .editing(workspaceID: nil)
         var guidance = try layer.guidance(using: tools)
-        let restored =
-            try await history?.restoredContext(
-                domain: observation?.domain, availableTools: Set(tools.definitions(for: layer).map(\.name)),
-                revisions: followUps)
-            ?? WriterRestoredContext()
-        var context = try await WriterContextWindow(
-            history: Self.earlierDelegations(layer, tools: tools), assignment: assignment, restored: restored)
         var runtime = WriterRuntimeState()
-        for (kind, text) in restored.notices { runtime.set(kind, text) }
+        var context = try await makeContext(
+            layer: layer, domain: observation?.domain, assignment: assignment, tools: tools, runtime: &runtime)
+        var sentText: String?
+        var managedWorkspace = false
         var failedCalls: [String: any Error] = [:]
         // At most one entry per failure in the bounded tool correction episode.
         var rejectedVimCommands: [String: WriterVimRejection] = [:]
@@ -76,6 +64,9 @@ public struct WriterControlLoop: Sendable {
         var transitionFailure: String?
         func absorb(_ revisions: [String]) throws {
             if !revisions.isEmpty {
+                sentText = nil
+                managedWorkspace = false
+
                 rejectedVimCommands.removeAll()
                 cycles = .init()
                 pendingEdit = nil
@@ -92,12 +83,13 @@ public struct WriterControlLoop: Sendable {
             try absorb(try await revisions())
             if let sampled = try await tools.observe?() {
                 if sampled.layer != layer {
-                    if let observation {
+                    if let observation, !observation.layer.isAmending {
                         try await parked.park(
                             context, observation: observation, requirements: assignment.revisions.count)
                     }
                     layer = sampled.layer
                     runtime.clearLayerScoped()
+
                     rejectedVimCommands.removeAll()
                     cycles = .init()
                     pendingEdit = nil
@@ -105,8 +97,9 @@ public struct WriterControlLoop: Sendable {
                     if let saved = await parked.take(sampled, requirements: assignment.revisions) {
                         context = saved
                     } else {
-                        context = try await WriterContextWindow(
-                            history: Self.earlierDelegations(layer, tools: tools), assignment: assignment)
+                        context = try await makeContext(
+                            layer: layer, domain: sampled.domain, assignment: assignment, tools: tools,
+                            runtime: &runtime, restore: observation?.layer.isAmending == true)
                     }
                     if let transitionFailure { runtime.set(.transitionFailure, transitionFailure) }
                     // The first transition is the one that entered this layer and needs no recap.
@@ -154,10 +147,11 @@ public struct WriterControlLoop: Sendable {
             if case .editing = layer, let sample = tools.editingObservation {
                 let view = try await Self.editorObservation(sample)
                 (editFocus, vimReference) = WriterEditCycles.editorTarget(view)
-                dynamic.append(try AgentPrompts.text("Writer/Prompts", "vimContext") + view)
+                dynamic.append("Vim.context\n" + view)
             }
             let currentScope = [observation?.domain ?? "", observation?.fingerprint ?? "", editFocus]
             if currentScope != vimScope || vimReference == nil {
+
                 rejectedVimCommands.removeAll()
                 vimScope = currentScope
             }
@@ -184,13 +178,26 @@ public struct WriterControlLoop: Sendable {
                 continue
             }
             guard !response.calls.isEmpty else {
+                if let sentText {
+                    if layer.canEndWithoutTask, response.text.trimmingCharacters(in: .whitespacesAndNewlines) != "WAIT"
+                    {
+                        return sentText
+                    }
+                    throw WriterNeedsInput(question: sentText, questionID: UUID().uuidString)
+                }
+                if layer.canEndWithoutTask, managedWorkspace { return response.text }
                 recoveryFailures += 1
                 if recoveryFailures >= WriterRecovery.attempts {
                     throw WriterRecoveryFailure(
                         phase: "Assignment completion", attempts: recoveryFailures, underlying: WriterFailure.incomplete
                     )
                 }
-                runtime.set(.finishRequired, try AgentPrompts.text("Writer/Prompts", "finishRequired"))
+                if !layer.isAmending {
+                    runtime.set(
+                        .finishRequired,
+                        try AgentPrompts.text(
+                            "Writer/Prompts", layer.isEditing ? "finishRequired" : "managementRequired"))
+                }
                 await completeRound(Self.copy.text("Waiting for the model to finish the assignment."), tools: tools)
                 continue
             }
@@ -200,8 +207,10 @@ public struct WriterControlLoop: Sendable {
             var steps: [String] = []
             do {
                 if response.calls.count > 1,
-                    response.calls.contains(where: { WriterToolGroup.exclusive.contains($0.name) })
+                    response.calls.contains(where: { WriterToolGroup.boundaries.contains($0.name) })
                 {
+                    managedWorkspace = false
+                    sentText = nil
                     recoveryFailures += 1
                     for call in response.calls {
                         try await history?.toolOutcome(call.id, output: nil, error: WriterFailure.invalidOutput)
@@ -239,6 +248,9 @@ public struct WriterControlLoop: Sendable {
                     var replayedVimError = false
                     let outcome: WriterToolOutcome
                     do {
+                        if case .ready = layer, !tools.readyDefinitions.contains(where: { $0.name == call.name }) {
+                            throw try WriterToolFailure.taskRequired(command: call.name)
+                        }
                         if let blocked, edits.contains(where: { $0.id == call.id }) {
                             throw WriterToolFailure(
                                 blocked, context: ["command": call.name, "condition": "editCycle", "executed": "false"])
@@ -264,12 +276,15 @@ public struct WriterControlLoop: Sendable {
                         }
                         // Successful navigation can change registers or search state even with identical text.
                         if !["read", "list", "inspect", "listBuffers", "listLayout", "diff"].contains(call.name) {
+
                             rejectedVimCommands.removeAll()
                             vimReference = nil
                         }
                     } catch {
                         try Task.checkCancellation()
                         guard WriterRecovery.repairableTool(error) else { throw error }
+                        managedWorkspace = false
+                        sentText = nil
                         let repeated = replayedVimError || failedCalls[signature] != nil
                         if vimOutput == nil, !replayedVimError,
                             (error as? WriterToolFailure)?.context["condition"] != "editCycle"
@@ -300,16 +315,9 @@ public struct WriterControlLoop: Sendable {
                     let observation: String
                     var generatedContent = false
                     switch outcome {
-                    case .waiting(let question, let questionID):
-                        let receipt = String(
-                            decoding: try JSONEncoder().encode([
-                                "status": "waitingForInput", "questionID": questionID,
-                            ]), as: UTF8.self)
-                        try await history?.toolOutcome(call.id, output: receipt)
-                        pending.remove(call.id)
-                        await tools.refresh()
-                        throw WriterNeedsInput(question: question, questionID: questionID)
                     case .transitioned(let evidence):
+                        managedWorkspace = true
+                        sentText = nil
                         try await history?.toolOutcome(call.id, output: evidence)
                         pending.remove(call.id)
                         context.append(.init(role: .tool, content: evidence, toolCallID: call.id))
@@ -320,6 +328,14 @@ public struct WriterControlLoop: Sendable {
                         await completeRound(WriterRoundSummary.step(call, observation: evidence), tools: tools)
                         continue controlLoop
                     case .observation(let value):
+                        if layer.canEndWithoutTask { managedWorkspace = true }
+                        if call.name == "send" {
+                            sentText =
+                                (try? JSONDecoder().decode([String: String].self, from: Data(call.argumentsJSON.utf8)))?[
+                                    "text"]
+                        } else {
+                            sentText = nil
+                        }
                         observation = value
                         if WriterToolGroup.changed(call.name, receipt: value) {
                             failedCalls.removeAll()
@@ -358,11 +374,6 @@ public struct WriterControlLoop: Sendable {
                                 noChange: edits.count == 1 && facts.noChange)
                         }
                     }
-                    if generatedContent || WriterToolGroup.changed(call.name, receipt: observation) {
-                        await milestone(.draftUpdated)
-                    } else if call.name == "render", observation.contains("\"errors\"") {
-                        await milestone(.renderIssue)
-                    }
                     pending.remove(call.id)
                     let observationBudget = max(
                         0,
@@ -400,6 +411,26 @@ public struct WriterControlLoop: Sendable {
         }
     }
 
+    /// A clarification may resume in registration before this worker has loaded its editing journal.
+    private func makeContext(
+        layer: WriterLayer, domain: String?, assignment: WriterAssignment, tools: WriterTools,
+        runtime: inout WriterRuntimeState, restore: Bool = true
+    ) async throws -> WriterContextWindow {
+        if case .amendment(_, let recorded) = layer {
+            guard recorded < assignment.revisions.count else { throw WriterFailure.invalidOutput }
+            return WriterContextWindow(amendments: assignment.revisions.dropFirst(recorded))
+        }
+        var restored = WriterRestoredContext()
+        if restore, let history {
+            restored = try await history.restoredContext(
+                domain: domain, availableTools: Set(tools.definitions(for: layer).map(\.name)),
+                revisions: assignment.revisions)
+            for (kind, text) in restored.notices { runtime.set(kind, text) }
+        }
+        return try await WriterContextWindow(
+            history: Self.earlierDelegations(layer, tools: tools), assignment: assignment, restored: restored)
+    }
+
     /// Earlier delegations of the workspace an editing layer starts in, as labelled history messages.
     private static func earlierDelegations(_ layer: WriterLayer, tools: WriterTools) async throws -> [ChatMessage] {
         guard case .editing(let workspaceID) = layer, let workspaceID else { return [] }
@@ -432,7 +463,7 @@ public struct WriterControlLoop: Sendable {
             if tool == "workspace.search" || tool == "workspace.page" {
                 return failure.context["condition"] != "workspaceSearchRequired"
             }
-            return failure.context["command"] != "finish" || !failure.description.contains("renderRequired")
+            return failure.context["command"] != "publishWorkspace" || !failure.description.contains("renderRequired")
         }
     }
 

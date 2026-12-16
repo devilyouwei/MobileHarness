@@ -16,6 +16,8 @@ public actor WriterAgent: AgentReportingOnStop {
     let streaming: any ArtifactStreaming
     let history: WriterHistoryStore?
     let communications: any AgentMessageRepository
+    let tasks: any AgentTaskRepository
+    let taskPublication: AgentTaskPublication?
     let executions: any WriterExecutionRepository
     let startBackground: WriterBackgroundExecution.Start?
     let language: @Sendable () -> String
@@ -37,39 +39,29 @@ public actor WriterAgent: AgentReportingOnStop {
     var heldModels: [String: ChatModel] = [:]
     var waiting: [String: String] = [:]
     var suspending: Set<String> = []
-    var cancelling: Set<String> = []
+    var cancellationReasons: [String: String] = [:]
     var cancellationAdmissions: [String: Task<Void, Error>] = [:]
-    struct PendingReport: Sendable {
-        let content: AgentTaskContent
-        let scope: AgentTaskScope
-        let input: AgentInput
-    }
-    // One pending fact per kind plus one immutable in-flight fact. The first draft and retry are emitted once.
-    var pendingReports: [String: [PendingReport]] = [:]
-    var reportWorker: Task<Void, Never>?
     var deliveryFailures: [String: String] = [:]
     var eventSequences: [String: UInt64] = [:]
-    var reportedMilestones: [String: Set<AgentTaskEvent.Kind>] = [:]
     var lastSteps: [String: String] = [:]
     var taskPhases: [String: String] = [:]
-    var questionDelivery: (interactionID: String, task: Task<Void, Never>)?
     var admission: Task<AgentRequestReply, any Error>?
-    var finalizing: Set<String> = []
+    var finalizing: [String: AgentTaskOutcome] = [:]
     /// Writer-owned facts of each delegation. Workspace and window state stays in Actions.
     var delegations: [String: WriterDelegationState] = [:]
-    var workspaceOutcomes: [String: WriterWorkspaceActivity.Outcome] = [:]
     var processedInputs = 0
     var sequence: UInt64 = 0
     let capabilityTree: CapabilityTree
     public nonisolated let editingBackend: WriterEditingBackend
 
-    /// Every installed Action Writer may call: both layers' model tools and the lifecycle Actions it calls itself.
+    /// Every installed Action Writer may call: all model tools and the lifecycle Actions it calls itself.
     public static func capabilities(directory: ActionCapabilityDirectory, backend: WriterEditingBackend = .editor)
         throws
         -> CapabilityRegistry
     {
         let projected =
             try WriterToolProjection.workspaceEntry(directory).registry.tools
+            + WriterToolProjection.ready(directory).registry.tools
             + WriterToolProjection.editing(directory, backend: backend).registry.tools
         var tools: [ToolRegistration] = []
         for tool in projected
@@ -99,9 +91,13 @@ public actor WriterAgent: AgentReportingOnStop {
         history: WriterHistoryStore? = nil, executions: any WriterExecutionRepository,
         communications: any AgentMessageRepository, startBackground: WriterBackgroundExecution.Start? = nil,
         language: @escaping @Sendable () -> String = { "en" },
-        editingBackend: WriterEditingBackend = .editor
+        editingBackend: WriterEditingBackend = .editor,
+        tasks: any AgentTaskRepository,
+        taskPublication: AgentTaskPublication? = nil
     ) throws {
-        guard executions.storageScope == communications.storageScope,
+        self.tasks = tasks
+        self.taskPublication = taskPublication
+        guard executions.storageScope == communications.storageScope, tasks.storageScope == executions.storageScope,
             history.map({ $0.storageScope == executions.storageScope }) ?? true
         else { throw RecordStorageError.invalidRecord }
         self.executions = executions
@@ -145,7 +141,6 @@ public actor WriterAgent: AgentReportingOnStop {
     public func pause() async throws {
         guard lifecycle == .running else { return }
         lifecycle = .paused
-        await stopQuestionDelivery()
         admission?.cancel()
         _ = await admission?.result
         for admission in Array(cancellationAdmissions.values) { _ = await admission.result }
@@ -154,8 +149,6 @@ public actor WriterAgent: AgentReportingOnStop {
         for worker in selected.values { worker.cancel() }
         if !selected.isEmpty { await streaming.revoke(editorID: AgentTaskScope.writerEditorID) }
         for worker in selected.values { await worker.value }
-        reportWorker?.cancel()
-        await reportWorker?.value
         for (id, _) in requests {
             await island.update(delegateID: id, phase: .paused)
         }
@@ -172,11 +165,9 @@ public actor WriterAgent: AgentReportingOnStop {
                 launchWorker(request, input: input, scope: scope)
             }
         }
-        startReports()
     }
     public func stop() async {
         lifecycle = .stopped
-        await stopQuestionDelivery()
         admission?.cancel()
         _ = await admission?.result
         for admission in Array(cancellationAdmissions.values) { _ = await admission.result }
@@ -195,12 +186,7 @@ public actor WriterAgent: AgentReportingOnStop {
                 }
             }
         }
-        await reportWorker?.value
         for id in Array(inputs.keys) { forget(id) }
-        reportWorker?.cancel()
-        await reportWorker?.value
-        pendingReports.removeAll()
-        reportedMilestones.removeAll()
         await island.stop()
         messaging = nil
         continuation.finish()
@@ -221,7 +207,7 @@ public actor WriterAgent: AgentReportingOnStop {
         let active = workers
         for id in active.keys {
             guard let input = inputs[id], let scope = input.taskScope else { continue }
-            await cancelExecution(scope, original: input)
+            await cancelExecution(scope, original: input, reason: "Writer model changed")
         }
         for worker in active.values { await worker.value }
     }

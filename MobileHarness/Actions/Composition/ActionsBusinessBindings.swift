@@ -57,7 +57,7 @@
         any ExecutionFailureReporting, any ModelArtifactsManaging, AssistantConversation
     >
     @MainActor public struct ActionsBusinessBindings {
-        public let presentForegroundTask: @MainActor @Sendable (ForegroundTaskJournal) -> Void
+        public let presentTaskActivity: @MainActor @Sendable (TaskActivity) -> Void
         public let editorRequests: UIRequests<EditorWindowRequest, String>?
         public let artifactStreaming: (any ArtifactStreaming)?
         /// Vim's insertion stream, used when Writer runs with the Vim backend.
@@ -88,7 +88,7 @@
         public let makeVoice: @MainActor (ActionsVoiceHost) throws -> ActionsVoiceExecution
         public init(
             catalog: ActionCatalogSnapshot, capabilityDirectory: ActionCapabilityDirectory,
-            presentForegroundTask: @escaping @MainActor @Sendable (ForegroundTaskJournal) -> Void = { _ in },
+            presentTaskActivity: @escaping @MainActor @Sendable (TaskActivity) -> Void = { _ in },
             editorRequests: UIRequests<EditorWindowRequest, String>? = nil,
             artifactStreaming: (any ArtifactStreaming)? = nil,
             vimStreaming: (any ArtifactStreaming)? = nil,
@@ -123,7 +123,7 @@
             decodeResources: @escaping @Sendable (String) throws -> ModelResourceViewSnapshot,
             makeVoice: @escaping @MainActor (ActionsVoiceHost) throws -> ActionsVoiceExecution
         ) {
-            self.presentForegroundTask = presentForegroundTask
+            self.presentTaskActivity = presentTaskActivity
             self.editorRequests = editorRequests
             self.artifactStreaming = artifactStreaming
             self.vimStreaming = vimStreaming

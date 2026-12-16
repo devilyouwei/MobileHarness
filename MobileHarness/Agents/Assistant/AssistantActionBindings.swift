@@ -8,11 +8,9 @@ import Synchronization
 /// Host callbacks are installed before the worker exists. No Action holds this mutable link.
 final class AssistantActionBindings: Sendable {
     private let agent = Mutex<AssistantAgent?>(nil)
-    let foregroundTaskChanges: ActionStateChanges?
     let speakingPolicyChanges: ActionStateChanges?
 
     @MainActor init() {
-        foregroundTaskChanges = ActionStateChanges()
         speakingPolicyChanges = ActionStateChanges()
     }
 
@@ -31,22 +29,24 @@ final class AssistantActionBindings: Sendable {
 }
 
 /// Scope authenticated writes to this exact worker. Never look up a replacement by role name.
-final class AssistantInvocationPorts<State: AssistantChatState>: ForegroundTaskAccess, SpeakingPolicyAccess,
+final class AssistantInvocationPorts<State: AssistantChatState>: AgentTaskPort, SpeakingPolicyAccess,
     PeerMessageSending
 {
     private let worker: @Sendable () -> AssistantChatWorker<State>?
-    let foregroundTaskChanges: ActionStateChanges?
+    let taskChanges: ActionStateChanges?
     let speakingPolicyChanges: ActionStateChanges?
 
-    init(_ worker: AssistantChatWorker<State>) {
+    let session: String
+    init(_ worker: AssistantChatWorker<State>, session: String) {
+        self.session = session
         self.worker = { [weak worker] in worker }
-        foregroundTaskChanges = worker.foregroundTaskChanges
+        taskChanges = worker.taskPublication?.changes
         speakingPolicyChanges = worker.speakingPolicyChanges
     }
 
-    func currentTask() async throws -> ForegroundTaskSnapshot? {
+    func activeTasks() async throws -> [ActiveAgentTask] {
         guard let assistant = worker() else { throw CommunicationError.unavailableTarget }
-        return try await assistant.contextRepository.snapshot().state.taskState?.current
+        return try await assistant.conversations.tasks.list(session: session)
     }
 
     func speakingPolicy() async throws -> SpeakingPolicySnapshot {
@@ -54,19 +54,9 @@ final class AssistantInvocationPorts<State: AssistantChatState>: ForegroundTaskA
         return try await assistant.contextRepository.snapshot().state.speakingPolicy
     }
 
-    func beginTask(goal: String, previousSummary: String?, input: any FunctionInput) async throws {
+    func changeTask(_ change: AgentTaskChange, input: any FunctionInput) async throws {
         try await perform(input) { assistant, sessionID, inputID, decisionID in
-            try await assistant.changeTask(
-                goal: goal, summary: previousSummary, sessionID: sessionID,
-                inputID: inputID, decisionID: decisionID)
-        }
-    }
-
-    func finishTask(summary: String, input: any FunctionInput) async throws {
-        try await perform(input) { assistant, sessionID, inputID, decisionID in
-            try await assistant.changeTask(
-                goal: nil, summary: summary, sessionID: sessionID,
-                inputID: inputID, decisionID: decisionID)
+            try await assistant.changeTask(change, sessionID: sessionID, inputID: inputID, decisionID: decisionID)
         }
     }
 
@@ -93,6 +83,7 @@ final class AssistantInvocationPorts<State: AssistantChatState>: ForegroundTaskA
     ) async throws {
         guard let assistant = worker() else { throw CommunicationError.unavailableTarget }
         let context = input.context
+        guard session == context.sessionID else { throw CommunicationError.scopeClosed }
         guard let owner = input.executionOwner, owner.endpoint == context.source,
             owner.sessionID == context.sessionID, owner.endpoint == assistant.descriptor.id.rawValue,
             owner.endpoint == AgentID.assistant.rawValue
@@ -104,7 +95,7 @@ final class AssistantInvocationPorts<State: AssistantChatState>: ForegroundTaskA
 
 final class AssistantDependencies: AgentDependencies, GatewayDependencies {
     let prompt: PromptTree?
-    let tasks: (any ForegroundTaskAccess & AnyObject)?
+    let tasks: (any AgentTaskAccess & AnyObject)?
     let speaking: (any SpeakingPolicyAccess & AnyObject)?
     let sender: (any PeerMessageSending & AnyObject)?
 
@@ -133,10 +124,4 @@ extension AssistantChatWorker {
         return input
     }
 
-    func validateTaskContinuity(_ decisionID: String?) async throws {
-        if let decisionID, let parked = pendingRounds[decisionID] {
-            guard parked.requestTaskID == (try await contextRepository.snapshot()).state.taskState?.activeTaskID
-            else { throw CommunicationError.scopeClosed }
-        }
-    }
 }

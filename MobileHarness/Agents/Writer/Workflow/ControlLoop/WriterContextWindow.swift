@@ -62,6 +62,12 @@ struct WriterContextWindow {
         for text in assignment.revisions.dropFirst(restored.revisionCount) { appendRequirement(text) }
     }
 
+    /// Registration sees only accepted inputs that have not already been committed.
+    init(amendments: ArraySlice<String>) {
+        historicalMessages = 0
+        messages = amendments.map { .init(role: .user, content: $0) }
+    }
+
     mutating func append(_ message: ChatMessage) { messages.append(message) }
 
     mutating func appendRequirement(_ text: String) {

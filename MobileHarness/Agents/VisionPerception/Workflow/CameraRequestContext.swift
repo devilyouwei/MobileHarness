@@ -2,7 +2,7 @@ import AgentCore
 import Foundation
 import StorageCore
 
-public struct CameraRequestContext: AgentTaskContextState {
+public struct CameraRequestContext: AgentContextState {
     public static let agentID = AgentID.visionPerception
     public static let configurationName = "VisionPerception"
 
@@ -10,25 +10,21 @@ public struct CameraRequestContext: AgentTaskContextState {
         try CameraTransactionSignalPreprocessor().classify(input, state: state)
     }
 
-    public var taskViews: [String: AgentTaskView]?
-
     public var photoOwners: [String: String]?
     public var cameraRequestID: String?
     public init() {}
     public func validateContextState() throws {
-        try validateTaskState()
         guard (photoOwners?.count ?? 0) <= 32 else { throw CommunicationError.capacityExceeded }
     }
 
     public mutating func recoverInterruptedWork() {
-        recoverTaskState()
         cameraRequestID = nil
     }
 }
 
 extension CameraRequestContext {
     public enum Phase: String, Codable, Sendable {
-        case preparing, awaitingFeedback, reviewingPhoto, waitingUser, cancelling, completed, failed, cancelled,
+        case preparing, awaitingFeedback, reviewingPhoto, cancelling, completed, failed, cancelled,
             interrupted
     }
     public static func phase(_ context: AgentContext<Self>, input: AgentInput) -> Phase {
@@ -41,7 +37,6 @@ extension CameraRequestContext {
             case .interrupted: return .interrupted
             default: break
             }
-            if context.state.taskViews?[task.id]?.stage == .waitingUser { return .waitingUser }
         }
         switch context.work[input.id]?.state {
         case .awaitingFeedback: return .awaitingFeedback

@@ -1068,7 +1068,7 @@ func actionParserFailureCancelsOpenModelStreamWithoutWaitingForAnotherEvent()
     await #expect(throws: FileStorageError.invalidFile) { try await restarted.read(id, owner: owner) }
 }
 
-@Test(.actionCatalog, .timeLimit(.minutes(1))) func admittedUserRunsBeforeReadyContinuationAndPreservesNativePairs()
+@Test(.actionCatalog, .timeLimit(.minutes(1))) func admittedUserJoinsReadyContinuationAndPreservesNativePairs()
     async throws
 {
     let started = RoundAdmissionGate()
@@ -1099,13 +1099,11 @@ func actionParserFailureCancelsOpenModelStreamWithoutWaitingForAnotherEvent()
     await release.open()
     try await pump.value
     let requests = await harness.model.requests
-    try #require(requests.count == 3)
+    try #require(requests.count == 2)
     #expect(requests[1].messages.last?.content == "second user")
     #expect(
-        requests[2].messages.contains {
-            $0.role == .tool && $0.toolCallID == "native-0" && $0.content == "owned observation"
-        })
-    #expect(requests[2].messages.contains { $0.role == .user && $0.content == "second user" })
+        requests[1].messages.dropLast().last == .init(role: .tool, content: "owned observation", toolCallID: "native-0")
+    )
     #expect(await harness.log.failures.isEmpty)
     let snapshot = try await (try #require(harness.agent as? FixtureNativeAgent)).contextSnapshot()
     #expect(snapshot.work[first.id]?.state == .completed)
@@ -1288,10 +1286,7 @@ private func agentRequestFailuresTerminateWithoutRetryOrEffectReplay(_ failure: 
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("继续完成原目标"))
     let context: AgentContextRepository<AssistantContextState>?
     if failure == .taskHTTP {
-        var initial = AssistantContextState()
-        var skills = ForegroundTaskJournal()
-        try skills.beginTask(goal: "保留跨轮目标", taskID: try fixtureTaskID(), sessionID: nil, inputID: input.id)
-        initial.taskState = skills
+        let initial = AssistantContextState()
         context = try AgentContextRepository(
             agent: .assistant, scope: UUID().uuidString, state: initial
         )
@@ -1362,14 +1357,6 @@ private func agentRequestFailuresTerminateWithoutRetryOrEffectReplay(_ failure: 
         #expect(
             await scheduler.executionSnapshot().records.filter { $0.path.description == "Expression.express" }
                 .count == 1)
-    }
-    if let context {
-        let state = try await context.snapshot().state.taskState
-        #expect(state?.activeTaskID != nil)
-        #expect(state?.tasks.last?.status == "waitingUser")
-        #expect(
-            record.modelRequests?.first?.decisionMetadata?.taskID
-                == record.modelRequests?.last?.decisionMetadata?.taskID)
     }
     await gateway.shutdown()
     await manager.stopAll()
@@ -1468,6 +1455,71 @@ func generationRoundUsesBusinessOutputRatherThanAcknowledgment(_ route: String, 
     await harness.close()
 }
 
+@Test(.actionCatalog, .timeLimit(.minutes(1)))
+func rejectedPhotoAndQueuedSpeechStayTogetherAcrossContinuations() async throws {
+    // Installed paths resolve even on collapsed nodes. Use an absent path to force a genuine rejection.
+    let gate = DuplexActionGate()
+    let harness = try await roundHarness(
+        action: true, toolCount: 0, fullDuplex: true, requestRounds: 2,
+        actionMarkup: "<wait>好，拍了。</wait><Camera.unknownPhoto/>",
+        runtimeHandler: { invocation in
+            if invocation.call.actionPath.function == "speak" { try await gate.execute() }
+            return .completed
+        }, handler: { _ in .completed })
+    let pump = try await harness.start(.init(id: "start", sessionID: "photo", payload: .text("拍一张照吧")))
+    for _ in 0..<500 {
+        if await gate.entered { break }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let speech = InputPayload.observation(.transcript("换个角度", final: true))
+    try await harness.agent.receive(
+        .init(
+            id: "angle", sessionID: "photo", payload: speech,
+            metadata: .init(payload: speech, source: AgentID.speechPerception.rawValue, origin: .agent, rootID: "angle")
+        ))
+    #expect(await gate.entered)
+    #expect(await harness.model.requests.count == 1)
+    await gate.release()
+    try await pump.value
+    let requests = await harness.model.requests
+    try #require(requests.count == 3)
+    let joined = requests[1].messages
+    #expect(joined.dropLast(2).last?.content.hasPrefix("## Latest State\n") == true)
+    #expect(joined.dropLast().last?.content.contains("unknownCapability") == true)
+    #expect(joined.last?.content.hasPrefix("换个角度\nUser (ASR)") == true)
+    let next = requests[2].messages
+    #expect(next.filter { $0.role == .user && $0.content.contains("换个角度") }.count == 1)
+    #expect(next.filter { $0.content.hasPrefix("## Latest State\n") }.count == 1)
+    #expect(next.filter { $0.content.hasPrefix("## Observations\n") }.count == 2)
+    #expect(next.last?.role == .system)
+    await harness.close()
+}
+
+@Test(.actionCatalog, arguments: [true, false])
+func modelReferencesAndExplicitUnloadFollowEmissionOrder(unloadFirst: Bool) async throws {
+    let unload = #"<unload path="Camera"/>"#
+    let invalid = #"<Camera.takePhoto delaySeconds="bad"/>"#
+    let markup = unloadFirst ? unload + invalid : invalid + unload
+    let harness = try await roundHarness(action: true, toolCount: 0, actionMarkup: markup) { _ in .completed }
+    let pump = try await harness.start(.init(id: "order", sessionID: "order", payload: .text("Check arguments")))
+    try await pump.value
+    let requests = await harness.model.requests
+    try #require(requests.count == 2)
+    let signature = "- `<Camera.takePhoto"
+    #expect(
+        requests[0].messages.first?.content.components(separatedBy: "\n\n# System\n").last?.contains(signature) == false
+    )
+    #expect(
+        requests[1].messages.first?.content.components(separatedBy: "\n\n# System\n").last?.contains(signature)
+            == unloadFirst)
+    let feedback = requests[1].messages.filter { $0.content.hasPrefix("## Observations") }.map(\.content).joined()
+    #expect(feedback.contains("invalidParameters") && !feedback.contains("Use load"))
+    #expect(!feedback.contains("\"operation\":\"load\""))
+    #expect(
+        await harness.scheduler.executionSnapshot().records.allSatisfy { $0.path.description != "Camera.takePhoto" })
+    await harness.close()
+}
+
 @Test(.actionCatalog) func generationRoundRejectedActionAlwaysReturnsErrorToModel() async throws {
     let harness = try await roundHarness(
         action: false, toolCount: 0, photoCommand: "unknownAction", handler: { _ in .completed })
@@ -1482,7 +1534,7 @@ func generationRoundUsesBusinessOutputRatherThanAcknowledgment(_ route: String, 
         requests[1].messages.contains {
             $0.content.contains("unknownCapability") && $0.content.contains("unknownAction")
                 && $0.content.contains("No function was executed for this rejected call")
-                && $0.content.contains("historical calls do not grant capabilities")
+                && $0.content.contains("Check the exact Action path or declared Tool alias")
         })
     let observation = try #require(
         requests[1].messages.first { $0.role == .system && $0.content.contains("## Observations\n") })
@@ -1614,19 +1666,14 @@ func rollingModelContextKeepsIntentAndWholeLatestNativeResultBlock(stateImages: 
         messages.append(.init(role: .tool, content: "actual result \(index)", toolCallID: id))
     }
     if stateImages {
-        messages = try await AgentChatContextBuilder.applyingStateImages(
-            [.init(id: "preview", width: 1, height: 1, data: try compressionFixture(width: 1, height: 1))],
-            to: messages, user: "original goal", supportsImages: true
-        ).messages
         messages.append(.init(role: .system, content: "current state"))
+        messages.append(.init(role: .user, content: "", images: [try ChatImage(id: "preview", data: Data([1]))]))
     }
     let retained = try AgentChatContextBuilder.retainingRecent(
-        messages, preservingUser: "original goal", protectedSuffixCount: stateImages ? 3 : 2,
-        protectedImageIDs: stateImages ? ["preview"] : [])
+        messages, preservingUser: "original goal", protectedSuffixCount: stateImages ? 4 : 2)
     #expect(retained.count <= 64 && retained.first?.role == .system)
     #expect(retained.contains { $0.content == "original goal" })
-    let event = try #require(retained.firstIndex { $0.content == "interrupted" })
-    #expect(retained.prefix(event).last?.content == "retained partial reply")
+    #expect(!retained.contains { ["interrupted", "retained partial reply"].contains($0.content) })
     #expect(retained.last(where: { $0.role == .tool })?.toolCallID == "fixture-79")
     #expect(retained.flatMap { $0.images ?? [] }.map(\.id) == (stateImages ? ["preview"] : []))
     #expect(!retained.flatMap(\.toolCalls).contains { $0.id == "fixture-0" })
@@ -1779,7 +1826,7 @@ func cameraFirstFramePendingDoesNotCaptureOrStartReact() async throws {
 }
 
 @Test(arguments: ["input", "xml", "native"], [false, true])
-func stateImagesAppendAfterTheRoundWithOrderedMetadata(_ continuation: String, _ supported: Bool) async throws {
+func stateImagesShareCurrentInputWithOrderedStateMetadata(_ continuation: String, _ supported: Bool) async throws {
     let intent = "比较这五张照片"
     var base = [
         ChatMessage(role: .system, content: "instructions"), .init(role: .user, content: "earlier input"),
@@ -1804,14 +1851,20 @@ func stateImagesAppendAfterTheRoundWithOrderedMetadata(_ continuation: String, _
             .init(id: "preview_\($0)", width: 16, height: 32, data: portrait, source: "Camera.preview")
         }
     let ids = images.map(\.id)
-    let result = try await AgentChatContextBuilder.applyingStateImages(
-        images, to: base, user: intent, supportsImages: supported)
-    #expect(result.messages.count == base.count + (supported ? 1 : 0))
-    #expect(Array(result.messages.prefix(base.count)) == base)
+    let result = try await AgentChatContextBuilder.prepareStateImages(
+        images, messages: base, supportsImages: supported)
     let manifest = try #require(result.manifest)
+    let projected = try AgentChatContextBuilder.assemblingState(
+        manifest, in: base, hasCurrentInput: continuation == "input", hasObservations: continuation == "xml",
+        images: result.attachments, audio: [])
+    let stateIndex = base.count - (continuation == "native" ? 0 : 1)
+    #expect(Array(projected.prefix(stateIndex)) == Array(base.prefix(stateIndex)))
+    #expect(projected[stateIndex] == .init(role: .system, content: manifest))
+    if continuation == "xml" { #expect(projected[stateIndex + 1] == base.last) }
+    #expect(projected.count == base.count + 1 + (supported && continuation != "input" ? 1 : 0))
     if supported {
-        #expect(result.messages.last?.role == .user && result.messages.last?.content == manifest)
-        #expect(result.messages.last?.images?.map(\.id) == ids)
+        #expect(projected.last?.role == .user && projected.last?.content == (continuation == "input" ? intent : ""))
+        #expect(projected.last?.images?.map(\.id) == ids)
     }
     let metadata = try #require(JSONSerialization.jsonObject(with: Data(manifest.utf8)) as? [String: Any])
     #expect(metadata["message"] as? String == "state_images")
@@ -1821,38 +1874,78 @@ func stateImagesAppendAfterTheRoundWithOrderedMetadata(_ continuation: String, _
     #expect(entries.compactMap { $0["position"] as? Int } == (supported ? [1, 2, 3, 4, 5] : []))
     #expect(entries[0]["width"] as? Int == 32 && entries[0]["byteCount"] as? Int == landscape.count)
     #expect(!manifest.contains(landscape.base64EncodedString()))
-    #expect(result.ephemeralIDs == (supported ? Set(ids) : []))
-    _ = try ChatRequest(messages: result.messages)
-    let refreshed = try await AgentChatContextBuilder.applyingStateImages(
-        [images[1]], to: base, user: intent, supportsImages: supported)
-    #expect(refreshed.messages.last?.images?.map(\.id) ?? [] == (supported ? ["preview_1"] : []))
+    _ = try ChatRequest(messages: projected)
 }
 
 @Test func stateImageMessagePreservesExistingImagesAndLimitsNewAttachments() async throws {
-    let messages = [ChatMessage(role: .user, content: "input", images: [try ChatImage(id: "media_1", data: Data([1]))])]
+    let messages = [
+        ChatMessage(role: .system, content: "policy"),
+        ChatMessage(role: .user, content: "input", images: [try ChatImage(id: "media_1", data: Data([1]))]),
+    ]
     let jpeg = try compressionFixture(width: 1, height: 1)
-    let image = ContextImage(id: "preview_1", width: 1, height: 1, data: jpeg)
-    let result = try await AgentChatContextBuilder.applyingStateImages(
-        [image], to: messages, user: "input", supportsImages: true)
-    #expect(result.messages.first == messages.first)
-    #expect(result.messages.last?.images?.map(\.id) == ["preview_1"])
-    #expect(result.manifest?.contains("\"position\":1") == true)
-    #expect(result.ephemeralIDs == ["preview_1"])
-    let tooMany = (1...5).map { ContextImage(id: "preview_\($0)", width: 1, height: 1, data: jpeg) }
-    let bounded = try await AgentChatContextBuilder.applyingStateImages(
-        tooMany, to: messages, user: "input", supportsImages: true)
-    #expect(bounded.messages.last?.images?.map(\.id) == ["preview_2", "preview_3", "preview_4", "preview_5"])
+    let images = (1...5).map { ContextImage(id: "preview_\($0)", width: 1, height: 1, data: jpeg) }
+    let bounded = try await AgentChatContextBuilder.prepareStateImages(
+        images, messages: messages, currentImageCount: 1, supportsImages: true)
     #expect(bounded.manifest?.contains("omitted_capacity") == true)
-    #expect(!bounded.ephemeralIDs.contains("preview_1"))
-    _ = try ChatRequest(messages: bounded.messages)
+    #expect(bounded.manifest?.contains("\"position\":2") == true)
+    let projected = try AgentChatContextBuilder.assemblingState(
+        try #require(bounded.manifest), in: messages, hasCurrentInput: true, hasObservations: false,
+        images: bounded.attachments, audio: [])
+    #expect(projected.last?.images?.map(\.id) == ["media_1", "preview_2", "preview_3", "preview_4", "preview_5"])
+    _ = try ChatRequest(messages: projected)
     await #expect(throws: CapabilityError.self) {
-        try await AgentChatContextBuilder.applyingStateImages(
-            [image, image], to: messages, user: "input", supportsImages: true)
+        try await AgentChatContextBuilder.prepareStateImages(
+            [images[0], images[0]], messages: messages, supportsImages: true)
     }
-    await #expect(throws: CapabilityError.self) {
-        try await AgentChatContextBuilder.applyingStateImages(
-            [image], to: messages, user: "missing input", supportsImages: true)
+}
+
+@Test(arguments: [true, false])
+func stateMediaFormsOneUserAfterResults(withText: Bool) throws {
+    let clip = try ChatAudio(id: "mic", mimeType: "audio/wav", data: Data("private-audio".utf8))
+    let photo = try ChatImage(id: "camera", data: Data([1]))
+    var base = [
+        ChatMessage(role: .system, content: "policy"), .init(role: .assistant, content: "partial"),
+        .init(role: .system, content: "interrupt"), .init(role: .system, content: "result"),
+    ]
+    if withText { base.append(.init(role: .user, content: "ASR + Writer")) }
+    let messages = try AgentChatContextBuilder.assemblingState(
+        "state", in: base, hasCurrentInput: withText, hasObservations: true, images: [photo], audio: [clip])
+    #expect(
+        messages.map(\.content) == [
+            "policy", "partial", "interrupt", "state", "result", withText ? "ASR + Writer" : "",
+        ])
+    #expect(messages.map(\.role) == [.system, .assistant, .system, .system, .system, .user])
+    #expect(messages.last?.images == [photo] && messages.last?.audio == [clip])
+    let audit = try AgentModelRequestRecording(ChatRequest(messages: messages)).snapshot().requestJSON
+    #expect(
+        audit.contains("audioReferences") && audit.contains("mic") && !audit.contains(clip.data.base64EncodedString()))
+    let log = try AssistantAgent.historyRequest(messages)
+    #expect(log.contains("audioReferences") && log.contains("mic") && log.contains("camera"))
+    #expect(!log.contains(clip.data.base64EncodedString()))
+}
+
+@Test func currentStateDoesNotPinAnOversizedHistoricalReply() throws {
+    let messages = [
+        ChatMessage(role: .system, content: "policy"),
+        .init(role: .assistant, content: String(repeating: "x", count: 65_536)),
+        .init(role: .system, content: "latest state"), .init(role: .user, content: "new input"),
+    ]
+    let retained = try AgentChatContextBuilder.retainingRecent(
+        messages, preservingUser: "new input", protectedSuffixCount: 2)
+    #expect(retained.map(\.content) == ["policy", "latest state", "new input"])
+}
+
+@Test func oldObservationsCanExpireWithoutDroppingCurrentResults() throws {
+    var messages = [ChatMessage(role: .system, content: "policy")]
+    for index in 0..<80 {
+        messages.append(.init(role: .assistant, content: "call \(index)"))
+        messages.append(.init(role: .system, content: "result \(index)"))
     }
+    messages.append(.init(role: .user, content: "next"))
+    let retained = try AgentChatContextBuilder.retainingRecent(
+        messages, preservingUser: "next", protectedSuffixCount: 3)
+    #expect(retained.first == messages.first && retained.suffix(3) == messages.suffix(3))
+    #expect(retained.count == 64 && retained[1].role == .assistant)
 }
 
 @Test func modelImagePolicyCompressesBeforeManifestAndAudit() async throws {
@@ -1861,19 +1954,21 @@ func stateImagesAppendAfterTheRoundWithOrderedMetadata(_ continuation: String, _
         ContextImage(id: "photo", mimeType: "image/png", width: 2000, height: 1500, data: source),
         ContextImage(id: "broken", width: 1, height: 1, data: Data([1])),
     ]
-    let projection = try await AgentChatContextBuilder.applyingStateImages(
-        images, to: [.init(role: .user, content: "look")], user: "look", supportsImages: true)
-    let message = try #require(projection.messages.last)
-    let sent = try #require(message.images?.first)
+    let projection = try await AgentChatContextBuilder.prepareStateImages(
+        images, messages: [], supportsImages: true)
+    let sent = try #require(projection.attachments.first)
     #expect(sent.id == "photo" && sent.mimeType == "image/jpeg" && sent.data.count <= 512 * 1024)
     let info = try await NativeAlbumImage.inspect(sent.data)
     #expect(max(info.width, info.height) <= 1568 && info.width * info.height <= 1_048_576)
-    let manifest = try #require(JSONSerialization.jsonObject(with: Data(message.content.utf8)) as? [String: Any])
+    let manifest = try #require(
+        JSONSerialization.jsonObject(with: Data((projection.manifest ?? "").utf8)) as? [String: Any])
     let entries = try #require(manifest["images"] as? [[String: Any]])
     #expect(entries[0]["width"] as? Int == info.width && entries[0]["height"] as? Int == info.height)
     #expect(entries[0]["byteCount"] as? Int == sent.data.count && entries[0]["mimeType"] as? String == sent.mimeType)
     #expect(entries[1]["delivery"] as? String == "preparation_failed" && entries[1]["error"] != nil)
-    let audit = try AgentModelRequestRecording(ChatRequest(messages: projection.messages)).snapshot().requestJSON
+    let audit = try AgentModelRequestRecording(
+        ChatRequest(messages: [.init(role: .user, content: "look", images: projection.attachments)])
+    ).snapshot().requestJSON
     #expect(HistoryRecordedImages.data("photo", json: audit) == sent.data)
 }
 
@@ -1975,6 +2070,12 @@ func fullDuplexFreezesEveryQueuedInputInOneRequest() async throws {
 }
 
 private actor DuplexActionGate {
+    private var firstCompleted = false
+    func takeFirst() -> Bool {
+        defer { firstCompleted = true }
+        return !firstCompleted
+    }
+
     var entered = false
     var count = 0
     var released = false
@@ -2066,13 +2167,14 @@ func fullDuplexResumesNativeCallsOnTheirOriginalTurn() async throws {
     let turns = try await harness.store.snapshot().current.turns
     #expect(Set(turns.map(\.id)) == [first.id, second.id])
     let original = try #require(turns.first { $0.id == first.id }?.modelRequests)
-    let followUp = try #require(turns.first { $0.id == second.id }?.modelRequests)
+    let followUp = turns.first { $0.id == second.id }?.modelRequests ?? []
     #expect(original.count == 2)
     #expect(original.last?.requestJSON.contains("original tool evidence") == true)
-    #expect(followUp.count == 1)
-    #expect(followUp.first?.input.contains("also answer the new question") == true)
+    #expect(followUp.isEmpty)
+    #expect(original.last?.input.contains("also answer the new question") == true)
     let requests = await harness.model.requests
-    #expect(requests.count == 3)
+    #expect(requests.count == 2)
+    #expect(requests.last?.messages.last?.content == original.last?.input)
     let messages = try #require(requests.last?.messages)
     #expect(messages.filter { $0.role == .tool && $0.toolCallID == "native-0" }.count == 1)
     #expect(messages.flatMap(\.toolCalls).filter { $0.id == "native-0" }.count == 1)
@@ -2090,8 +2192,10 @@ func fullDuplexInterruptSettlesOldActionAndRetainsQueuedInput(cleanupConfirmed: 
     let decision = AssistantInputDecision(local: UnavailableDecision(), selection: { false }, cloud: { classifier })
     let session = UUID().uuidString
     let harness = try await roundHarness(
-        action: true, toolCount: 0, fullDuplex: true, decision: decision, speechSessionID: session
+        action: true, toolCount: 0, fullDuplex: true, decision: decision, speechSessionID: session,
+        actionCount: 2
     ) { _ in
+        if await gate.takeFirst() { return .value("confirmed-before-interruption") }
         do { try await gate.execute() } catch {
             if !cleanupConfirmed { throw NativeCleanupFailure(errors: [RoundFailure.expected]) }
             throw error
@@ -2160,7 +2264,16 @@ func fullDuplexInterruptSettlesOldActionAndRetainsQueuedInput(cleanupConfirmed: 
         let failures = await harness.log.failures
         let nextTurn = turns.first { $0.id == next.id }
         #expect(nextTurn?.state == .completed, "failures: \(failures); error: \(nextTurn?.error ?? "none")")
-        #expect(await harness.model.requests.count == 2)
+        let requests = await harness.model.requests
+        try #require(requests.count == 2)
+        let tail = Array(requests[1].messages.suffix(4))
+        try #require(tail.map(\.role) == [.system, .system, .system, .user])
+        #expect(tail[0].content == #"{"replyInterrupted":true}"#)
+        #expect(tail[1].content.hasPrefix("## Latest State\n"))
+        #expect(tail[2].content.hasPrefix("## Observations\n"))
+        #expect(tail[2].content.contains("confirmed-before-interruption"))
+        #expect(!tail[2].content.contains("cancelled"))
+        #expect(tail[3].content.contains("stop and answer this"))
         #expect(await feedback.values == [next.id])
     } else {
         #expect(turns.first(where: { $0.id == next.id })?.state != .completed)
@@ -2564,7 +2677,7 @@ private actor StaggeredBusinessResults {
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true])
-func actionResultsContinueTheOriginalInputWhileFollowUpHasItsOwnTurn(fail: Bool) async throws {
+func settledActionsAndSpeechShareOneContinuation(fail: Bool) async throws {
     let gate = StaggeredBusinessResults()
     let classifier = DecisionCloudFixture(events: [
         .text("false"), .finished(.stop),
@@ -2591,29 +2704,43 @@ func actionResultsContinueTheOriginalInputWhileFollowUpHasItsOwnTurn(fail: Bool)
     }
     try #require(await gate.count == 2)
     #expect(await classifier.requests.isEmpty)
-    try await harness.agent.receive(.init(id: "follow-up", sessionID: "settlement", payload: .text("补充要求")))
+    for (id, text) in [("follow-up", "补充要求"), ("more", "第二句")] {
+        let payload = InputPayload.observation(.transcript(text, final: true))
+        try await harness.agent.receive(
+            .init(
+                id: id, sessionID: "settlement", payload: payload,
+                metadata: .init(payload: payload, source: AgentID.speechPerception.rawValue, origin: .agent, rootID: id)
+            ))
+    }
     try await Task.sleep(for: .milliseconds(150))
     #expect(await harness.model.requests.count == 1)
     await gate.release()
     for _ in 0..<1000 {
         let turns = try await harness.store.snapshot().current.turns
-        if turns.count == 2, turns.allSatisfy({ $0.state == .completed }) { break }
+        if turns.count == 3, turns.allSatisfy({ $0.state == .completed }) { break }
         try await Task.sleep(for: .milliseconds(5))
     }
     let turns = try await harness.store.snapshot().current.turns
-    #expect(Set(turns.map(\.id)) == ["first-input", "follow-up"])
-    let original = try #require(turns.first { $0.id == "first-input" }?.modelRequests)
-    let subsequent = try #require(turns.first { $0.id == "follow-up" }?.modelRequests)
-    #expect(original.count == 2)
+    #expect(turns.count == 3 && turns.allSatisfy { $0.state == .completed })
+    let owner = try #require(turns.first { $0.id == "first-input" })
+    let original = try #require(owner.modelRequests)
+    try #require(original.count == 2)
     #expect(original.last?.producerMetadata?["actionObservations"]?.contains("second business result") == true)
     #expect(original.last?.producerMetadata?["actionObservations"]?.contains(fail ? "failed" : "succeeded") == true)
-    #expect(subsequent.count == 1 && subsequent.first?.input.contains("补充要求") == true)
-    #expect(await harness.model.requests.count == 3)
-    for _ in 0..<1000 {
-        if await classifier.requests.count == 1 { break }
-        try await Task.sleep(for: .milliseconds(5))
-    }
-    #expect(await classifier.requests.count == 1)
+    let requests = await harness.model.requests
+    try #require(requests.count == 2)
+    let messages = requests[1].messages
+    #expect(messages.suffix(3).map(\.role) == [.system, .system, .user])
+    #expect(messages.dropLast(2).last?.content.hasPrefix("## Latest State\n") == true)
+    #expect(messages.dropLast().last?.content == original[1].producerMetadata?["actionObservations"])
+    #expect(messages.last?.content.hasPrefix("补充要求\n第二句\nUser (ASR)") == true)
+    #expect(messages.last?.content == original[1].input)
+    #expect(messages.filter { $0.content.hasPrefix("## Latest State") }.count == 1)
+    let replay = try AssistantHistoryProjection.messages(
+        for: original[1], templates: AgentPrompts.load(named: "Assistant"), turn: owner)
+    #expect(Array(replay.prefix(2)) == Array(messages.suffix(2)))
+    #expect(!replay.contains { $0.content.hasPrefix("## Latest State") })
+    #expect(await !classifier.requests.isEmpty)
     await decision.stop()
     await harness.close()
     pump.cancel()

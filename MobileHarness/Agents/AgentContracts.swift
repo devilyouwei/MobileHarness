@@ -81,14 +81,6 @@ public enum AgentContracts {
                             else { throw CommunicationError.invalidPayload }
                         }),
                     CommunicationContract(
-                        name: AgentTaskQuestion.contract, kind: .observation, maximumBytes: 131072, startsNewWork: true,
-                        validateMessage: { message in
-                            guard let question = message.content(as: AgentTaskQuestion.self),
-                                message.operation == .submit
-                            else { throw CommunicationError.invalidPayload }
-                            try question.validate()
-                        }),
-                    CommunicationContract(
                         name: MemoryHistoryIntent.requestContract, kind: .observation, maximumBytes: 2048,
                         validateMessage: { message in
                             guard let value = message.historyIntent, message.operation == .submit else {
@@ -202,11 +194,8 @@ extension AgentContracts {
         return [
             .assistant: [
                 .init(
-                    protocolID: AgentTaskQuestion.contract, role: AssistantAgent.self, operations: [.submit],
-                    handler: { try await $0.receiveRequest($1) }),
-                .init(
                     protocolID: NewConversationRequest.contract, role: AssistantAgent.self, operations: [.submit],
-                    handler: { try await $0.receiveRequest($1) }),
+                    handler: { try await $0.receiveRequest($1) })
             ],
             .writer: [
                 .init(
@@ -333,11 +322,6 @@ extension AgentContracts {
         }
         missing.formUnion(
             eventImplementations[role, default: []].map(\.protocolID).filter { !subscriptions.contains($0) })
-        if (role == .assistant && !declaration.requests.contains(AgentTaskQuestion.contract))
-            || (role == .writer && declaration.sendChannels[AgentTaskQuestion.contract] == nil)
-        {
-            missing.insert(AgentTaskQuestion.contract)
-        }
         let taskProtocol = AgentTaskRequest.contract
         if declaration.requests.contains(taskProtocol)
             != (requestImplementations[role]?.contains { $0.protocolID == taskProtocol } == true)

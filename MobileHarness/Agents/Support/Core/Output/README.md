@@ -37,7 +37,7 @@ flowchart LR
 
 ## Calls and causality
 
-Model XML ActionCall values retain the validated ResolvedAction from the request manifest. Native role-generated calls retain their separate internal authorization path. Both carry correlation in the enclosing OutputEnvelope.
+Model XML ActionCall values retain the ResolvedAction validated against the installation bound to the request. Native role-generated calls retain their separate internal authorization path. Both carry correlation in the enclosing OutputEnvelope.
 
 ActionCall retains the original FunctionRequest and exposes a text projection for token inspection. Scheduling uses the manifest resolution when present and otherwise preserves the generated request and its scalar types. The nodeRequest case carries a NodeInvocation with a call ID and the original FunctionRequest. The encoded OutputKind retains its toolCall wire value. Generated requests preserve their canonical member and native scalar arguments. Rejected calls cannot execute. OutputKind contains only the supported communication, scheduling, Action, Tool and control kinds. Round start, actionsSubmitted, normal finish and abort map to control. The submission marker lets Shell settlement start while Assistant is still collecting Tool responses. An abort identifies the round and can carry a delivery failure. The execution owner returns one roundFinished receipt after cleanup. Rejected calls retain their Action/Tool kind for permission checks.
 

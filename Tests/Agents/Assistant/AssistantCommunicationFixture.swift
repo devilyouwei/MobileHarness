@@ -7,6 +7,7 @@ import Gateway
 @_spi(ModelManagement) import ModelKit
 import ModelKitOpenAI
 import StorageChat
+import StorageTasks
 import Testing
 
 @testable import Actions
@@ -372,7 +373,7 @@ func qwenExpressionIssues(_ expected: QwenTurn, calls: [QwenCall]) -> [String] {
 }
 
 func qwenIssues(
-    _ expected: QwenTurn, calls: [QwenCall], task: ForegroundTaskJournal.TaskRecord? = nil,
+    _ expected: QwenTurn, calls: [QwenCall], task: AgentTaskRecord? = nil,
     loaded: Set<String> = []
 ) -> [String] {
     var issues = qwenExpressionIssues(expected, calls: calls)
@@ -432,7 +433,7 @@ func qwenIssues(
         if business.first?.alias != first { issues.append("first:\(first)") }
     }
     if let expectedTask = expected.task, (task != nil) != expectedTask { issues.append("taskPresence:\(expectedTask)") }
-    if let status = expected.status, task?.status != status {
+    if let status = expected.status, task?.status.rawValue != status {
         issues.append("taskStatus:\(status)")
     }
     for id in expected.loaded ?? [] where !loaded.contains(id) { issues.append("notLoaded:\(id)") }
@@ -455,13 +456,9 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
             ActionCapabilityDirectory(
                 root: CapabilityModules.tree(for: assembly, requiredApps: Set(scenario.startupApps ?? [])))))
     let history = AssistantHistoryStore()
-    var initial = AssistantContextState()
+    let initial = AssistantContextState()
     if let goal = scenario.taskGoal {
-        let taskID = try await history.tasks.createTask(dialog: nil, agent: "assistant", goal: goal)
-        var tasks = ForegroundTaskJournal()
-        try tasks.beginTask(goal: goal, taskID: taskID, sessionID: session, inputID: "setup")
-        try tasks.settleTask()
-        initial.taskState = tasks
+        try await history.tasks.update(session: session, agent: "assistant", text: goal, requestID: nil)
     }
     let repository = try AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: initial)
     let model = QwenBoundedChat(provider, requestLimit: requestLimit)
@@ -508,10 +505,8 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
                 guard ContinuousClock.now < deadline else { throw QwenEvalError.deadline }
                 try await Task.sleep(for: .milliseconds(20))
             }
-            let snapshot = try await repository.snapshot()
-            let current = snapshot.state.taskState
+            let task = try await history.tasks.active(session: session).first { $0.agent == "assistant" }
             let calls = await effects.calls.filter { $0.input == input.id }
-            let task = current?.tasks.first { $0.id == current?.activeTaskID }
             let configuration = try AgentConfigurations.promptConfiguration(named: "Assistant")
             let view = try state.tree(
                 session: session, role: agent.descriptor.id.rawValue, configuration: configuration
@@ -525,7 +520,7 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
                 .init(
                     input: input.id, calls: calls,
                     issues: qwenIssues(turn, calls: calls, task: task, loaded: Set(loaded)),
-                    loaded: loaded, taskGoal: task?.goal, taskStatus: task?.status))
+                    loaded: loaded, taskGoal: task?.requirements.first, taskStatus: task?.status.rawValue))
             if !(await effects.failures.isEmpty) { break }
         }
     } catch { await effects.fail("evaluation:\(error)") }

@@ -38,7 +38,6 @@ extension WriterControlLoop {
             do {
                 var sections = dynamic
                 if let notices = try runtime.section() { sections.append(notices) }
-                sections.append(assignment.currentGoal)
                 let tail = ChatMessage(role: .system, content: sections.joined(separator: "\n\n"))
                 let reserved = assignment.policy.content.utf8.count + tail.content.utf8.count
                 try context.trim(reserving: reserved)
@@ -56,7 +55,6 @@ extension WriterControlLoop {
                     throw WriterRecoveryFailure(phase: "Control request", attempts: attempt, underlying: error)
                 }
                 runtime.set(.retry, try WriterRecovery.retryNotice(error, attempt: attempt))
-                await milestone(.recovering)
                 await progress(
                     AppLanguage(preferredLanguage: AgentPrompts.language).format(
                         "Model request failed. Retrying (%@/%@).", String(attempt + 1), String(WriterRecovery.attempts))
@@ -91,7 +89,9 @@ extension WriterControlLoop {
                         case .text(let text):
                             response.text += text
                         case .toolCall(let call):
-                            guard response.calls.count < 8, request.tools.contains(where: { $0.name == call.name }),
+                            guard response.calls.count < 8,
+                                request.tools.contains(where: { $0.name == call.name })
+                                    || domain?.hasPrefix("ready:") == true,
                                 !response.calls.contains(where: { $0.id == call.id })
                             else { throw WriterFailure.invalidOutput }
                             response.calls.append(call)

@@ -22,7 +22,7 @@ flowchart LR
 
 ## Public interfaces
 
-ChatRequest retains InferenceContext, caller messages, optional output token budget, temperature, Tools and timing sampler. ChatMessage supports text, assistant native calls, tool results and JPEG/PNG ChatImage references/bytes as capability input. Image budget is at most five attachments/16 MiB total, four MiB each. Invalid pairing/images fail before execution.
+ChatRequest retains InferenceContext, caller messages, optional output token budget, temperature, Tools and timing sampler. ChatMessage supports text, assistant native calls, tool results and JPEG/PNG ChatImage and ChatAudio attachments as capability input. Providers declare audio support separately. Image budget is at most five attachments/16 MiB total, four MiB each. Invalid pairing/images fail before execution.
 
 ChatToolDefinition is a neutral function-envelope declaration; Responses flattens it. ChatToolCall identity/name/arguments is data, never execution authority. Native transcripts require complete original call/result pairing; unsupported local requests reject rather than pretending to execute/see images.
 

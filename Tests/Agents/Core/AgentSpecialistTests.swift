@@ -33,11 +33,12 @@ private func specialistEventually(_ predicate: @Sendable () async throws -> Bool
     }
 }
 
-@Test(.actionCatalog) func specialistContextsPersistTaskStateWithoutChatSchema() throws {
-    func verify<State: AgentTaskContextState>(_ state: State) throws {
+@Test(.actionCatalog) func specialistContextsOmitPeerReceiptsAndChatSchema() throws {
+    func verify<State: AgentContextState>(_ state: State) throws {
         let data = try JSONEncoder().encode(state)
         let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(fields["history"] == nil && fields["historyImported"] == nil && fields["chatSchemaVersion"] == nil)
+        #expect(fields["taskViews"] == nil && fields["peerReceipts"] == nil)
         let restored = try JSONDecoder().decode(State.self, from: data)
         try restored.validateContextState()
     }
@@ -93,7 +94,7 @@ private struct SpecialistTools: FixtureRoutes { let definitions: [ActionBinding]
         #expect(await effects.owners == ["visionPerception"])
         let state = try await repository.snapshot().state
         #expect(state.history.current.turns.isEmpty)
-        #expect(state.taskViews?.isEmpty != false)
+        #expect(state.peerReceipts.isEmpty)
         var observation = try await input.observeSignals().makeAsyncIterator()
         let signals = try #require(await observation.next()).records
         #expect(
@@ -102,7 +103,7 @@ private struct SpecialistTools: FixtureRoutes { let definitions: [ActionBinding]
         #expect(await effects.failures == [])
     } catch {
         Issue.record(
-            "UI routing: \(try await repository.snapshot().state.taskViews ?? [:]); effects: \(await effects.owners); executions: \(await gateway.executionResults())"
+            "UI routing: \(try await repository.snapshot().state.peerReceipts); effects: \(await effects.owners); executions: \(await gateway.executionResults())"
         )
         operation.cancel()
         await root.shutdown()
@@ -147,7 +148,9 @@ private actor SpecialistPendingModel: ChatCapability {
         id: UUID().uuidString, requester: .assistant, executor: .visionPerception, sessionID: session)
     try await context.update {
         try $0.tasks.register(scope)
-        $0.state.taskViews = [scope.id: AgentTaskView(scope: scope, content: try AgentTaskContent(text: "In progress"))]
+        $0.state.peerReceipts = [
+            scope.id: AssistantPeerReceipt(scope: scope, content: try AgentTaskContent(text: "In progress"))
+        ]
     }
     let input = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("pending inference"))
     try await failing.receive(input)
@@ -243,7 +246,7 @@ extension LiveRuntimeTests {
             #expect(exposesDance(requests.last))
             #expect(await effects.failures.isEmpty)
             let snapshot = try await context.snapshot()
-            #expect(snapshot.state.taskViews?.isEmpty != false)
+            #expect(snapshot.state.peerReceipts.isEmpty)
             let receipts = try snapshot.records
                 .filter { [ExecutionFeedback.contract, ExecutionFeedback.actionResultContract].contains($0.kind) }
                 .map { record in
@@ -352,17 +355,10 @@ extension LiveRuntimeTests {
     try context.append(.init(taskID: task.id, kind: "user.text", data: JSONEncoder().encode(SignalEvidence(input))))
     context.state.photoOwners = [photo: input.id]
     #expect(CameraRequestContext.phase(context, input: input) == .reviewingPhoto)
-    context.state.taskViews = [
-        task.id: AgentTaskView(
-            scope: task,
-            content: try AgentTaskContent(
-                text: "Save?", stage: .waitingUser, interactionID: UUID().uuidString, artifactID: photo))
-    ]
-    #expect(CameraRequestContext.phase(context, input: input) == .waitingUser)
     let failed = try AgentTaskContent(text: "failure").signal(.result, scope: task, status: .failed)
     try context.tasks.report(failed, agent: .visionPerception)
     #expect(CameraRequestContext.phase(context, input: input) == .failed)
-    #expect(context.state.taskViews?[task.id]?.scope.id == task.id)
+    #expect(context.tasks.task(task.id)?.state == .failed)
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
@@ -540,4 +536,25 @@ func wakePlaybackBusyReturnsOnlyToTheCaller() async throws {
     await agent.stop()
     await gateway.shutdown()
     await manager.stopAll()
+}
+
+@Test func assistantPeerReceiptsPreserveScopeAndRecoverWithoutReplaying() throws {
+    var state = AssistantContextState()
+    let scope = AgentTaskScope(
+        id: UUID().uuidString, requester: .assistant, executor: .writer, sessionID: UUID().uuidString)
+    let message = try AgentTaskContent(text: "Editing")
+    try state.recordPeerReceipt(.init(scope: scope, content: message))
+    let foreign = AgentTaskScope(
+        id: scope.id, requester: .assistant, executor: .writer, sessionID: UUID().uuidString)
+    #expect(throws: CommunicationError.scopeClosed) {
+        try state.recordPeerReceipt(.init(scope: foreign, content: message))
+    }
+    let encoded = try JSONEncoder().encode(state)
+    var restored = try JSONDecoder().decode(AssistantContextState.self, from: encoded)
+    try restored.validateContextState()
+    #expect(restored.peerReceipts[scope.id]?.scope == scope)
+    #expect(restored.peerReceipts[scope.id]?.terminal == false)
+    restored.recoverInterruptedWork()
+    #expect(restored.peerReceipts[scope.id]?.terminal == true)
+    #expect(restored.history.current.turns.isEmpty)
 }

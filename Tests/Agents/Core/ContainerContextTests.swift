@@ -5,6 +5,7 @@ import StorageChat
 import StorageSQLite
 import Synchronization
 import Testing
+import UI
 
 @testable import Actions
 @testable import Agents
@@ -84,14 +85,18 @@ private final class MountedStateFixture: Sendable {
         } == loaded)
 }
 
-private final class ForegroundTaskFixture: ForegroundTaskAccess, AgentDependencies {
-    var tasks: (any ForegroundTaskAccess & AnyObject)? { self }
+private final class AgentTaskFixture: AgentTaskAccess, AgentDependencies {
+    var tasks: (any AgentTaskAccess & AnyObject)? { self }
 
-    func currentTask() async throws -> ForegroundTaskSnapshot? {
-        .init(id: "task_1", goal: "Review the notes", status: "running")
+    func activeTasks() async throws -> [ActiveAgentTask] {
+        [.init(id: "task_1", agent: "assistant", requirements: ["Review the notes"])]
     }
 
-    func beginTask(goal: String, previousSummary: String?, input: any FunctionInput) async throws {
+    func updateTask(text: String, input: any FunctionInput) async throws {
+        throw ActionExecutionError.invalidInvocation
+    }
+
+    func cancelTask(reason: String, input: any FunctionInput) async throws {
         throw ActionExecutionError.invalidInvocation
     }
 
@@ -110,40 +115,44 @@ private final class ForegroundTaskFixture: ForegroundTaskAccess, AgentDependenci
     #expect(
         try ActionTreePrompt(view: context.existing("one", "assistant").node()).states.map {
             $0.declaration.path.description
-        }.contains("Task.current") == false)
+        }.contains("Task.list") == false)
     try actions.configureExecution(resources: [])
     try actions.start()
     let channel = try await actions.shell.register(
         owner: .init(endpoint: "assistant", incarnation: "fixture", sessionID: "one"),
-        dependencies: .init(agent: ForegroundTaskFixture()))
+        dependencies: .init(agent: AgentTaskFixture()))
     await #expect(throws: ActionExecutionFailure.self) {
-        try await context.capabilities.directory.readState(path: "Task.current")
+        try await context.capabilities.directory.readState(path: "Task.list")
     }
-    let initial = try await channel.read(TaskActionApp.Requests.States.current)
-    #expect(try JSONDecoder().decode(ForegroundTaskSnapshot.self, from: initial.facts).id == "task_1")
+    let initial = try await channel.read(TaskActionApp.Requests.States.list)
+    #expect(try JSONDecoder().decode([ActiveAgentTask].self, from: initial.facts).first?.id == "task_1")
 
     try context.tree(session: "one", role: "assistant", configuration: startup).load(path: "Task")
     #expect(
         try ActionTreePrompt(view: context.existing("one", "assistant").node()).states.map {
             $0.declaration.path.description
-        }.contains("Task.current"))
+        }.contains("Task.list"))
     try context.tree(session: "one", role: "assistant", configuration: startup).unload(path: "Task")
     #expect(
         try ActionTreePrompt(view: context.existing("one", "assistant").node()).states.map {
             $0.declaration.path.description
-        }.contains("Task.current") == false)
-    let afterUnload = try await channel.read(TaskActionApp.Requests.States.current)
+        }.contains("Task.list") == false)
+    let afterUnload = try await channel.read(TaskActionApp.Requests.States.list)
     try await actions.stop()
-    #expect(try JSONDecoder().decode(ForegroundTaskSnapshot.self, from: afterUnload.facts).goal == "Review the notes")
+    #expect(
+        try JSONDecoder().decode([ActiveAgentTask].self, from: afterUnload.facts).first?.requirements.first
+            == "Review the notes")
 }
 
 @Test @MainActor func conversationActionsUpdateTheMountedStates() async throws {
     let database = try SQLiteRepositories.temporary()
     let history = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.assistantTasks,
+            repository: database.assistantMessages, tasks: database.agentTasks,
             conversations: database.assistantConversations, logs: database.logs))
     let link = AssistantActionBindings()
+    var displayed: [ActiveAgentTask] = []
+    let publication = AgentTaskPublication { displayed = $0.tasks }
     let speech = SpeechActionApp()
     let task = TaskActionApp()
     let actions = ActionsContainer()
@@ -157,17 +166,26 @@ private final class ForegroundTaskFixture: ForegroundTaskAccess, AgentDependenci
         promptRegistry: context, chat: FixedTextChat(), conversations: history,
         context: try AgentContextRepository(
             agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()),
-        speakingPolicyChanges: link.speakingPolicyChanges, foregroundTaskChanges: link.foregroundTaskChanges)
+        speakingPolicyChanges: link.speakingPolicyChanges, taskPublication: publication)
     try await assistant.start()
     let speakingPath = try #require(ActionIdentifier(path: "Speech.speaking"))
-    let taskPath = try #require(ActionIdentifier(path: "Task.current"))
+    let taskPath = try #require(ActionIdentifier(path: "Task.list"))
     try actions.configureExecution(resources: [])
     try actions.start()
     let provider = await AssistantDependencies(
-        prompt: try context.existing("conversation", "assistant"), ports: assistant.invocationPorts)
+        prompt: try context.existing("conversation", "assistant"), ports: assistant.ports(for: "conversation"))
     let channel = try await actions.shell.register(
         owner: .init(endpoint: "assistant", incarnation: "fixture", sessionID: "conversation"),
         dependencies: .init(agent: provider))
+    let log = RuntimeLogState()
+    let workflow = AgentRuntimeLogWorkflow(log: log)
+    workflow.bindActionsStateLog(
+        context: context, role: .assistant,
+        readers: { session in
+            let ports = AssistantInvocationPorts(assistant, session: session)
+            return .init(tasks: ports, speaking: ports)
+        },
+        session: { "conversation" })
     let observation = try channel.observeState(paths: [speakingPath, taskPath])
     defer { observation.cancel() }
     let round = try await channel.start(roundID: "control")
@@ -180,29 +198,43 @@ private final class ForegroundTaskFixture: ForegroundTaskAccess, AgentDependenci
     #expect(try await events.next()?.wakeCondition == policy.wakeCondition)
     #expect(!policy.enabled && policy.wakeCondition == "literal:wake")
 
-    try await round.push(TaskActionApp.Requests.begin(goal: "Review the notes")).wait()
+    try await round.push(TaskActionApp.Requests.update(text: "Review the notes")).wait()
     #expect(observation.revision == 2)
+    #expect(displayed.first?.requirements == ["Review the notes"])
     let trigger = AgentTriggerInvocation(
         ruleID: "fixture", occurrenceID: UUID(), sample: .init(time: .now, states: [:]), canStart: { true })
     #expect(try await assistant.admitTrigger(trigger) { _ in Issue.record("A user goal was still open") } == .busy)
-    let rejected = try await round.push(TaskActionApp.Requests.begin(goal: "Write a summary"))
+    let rejected = try await round.push(TaskActionApp.Requests.update(text: ""))
     await #expect(throws: NodeError.self) { try await rejected.wait() }
-    let first = try await channel.read(TaskActionApp.Requests.States.current)
-    #expect(try JSONDecoder().decode(ForegroundTaskSnapshot.self, from: first.facts).goal == "Review the notes")
-    try await round.push(TaskActionApp.Requests.begin(goal: "Write a summary", previousSummary: "Notes reviewed"))
+    let first = try await channel.read(TaskActionApp.Requests.States.list)
+    #expect(
+        try JSONDecoder().decode([ActiveAgentTask].self, from: first.facts).first?.requirements.first
+            == "Review the notes")
+    try await round.push(TaskActionApp.Requests.update(text: "Write a summary"))
         .wait()
 
     let prompt = try await context.existing("conversation", "assistant").snapshot(agent: provider).markdown
     #expect(prompt.contains("literal:wake"))
     #expect(prompt.contains("Write a summary"))
     #expect(!prompt.contains("agents.assistant"))
-    let archive = try await assistant.contextSnapshot().state.taskState
-    #expect(archive?.tasks.first?.summary == "Notes reviewed")
-    #expect(archive?.tasks.first?.status == "completed")
+    await log.refreshStateVariables()
+    let speaking = try #require(log.stateVariables.first { $0.path == "Speech.speaking" })
+    let tasks = try #require(log.stateVariables.first { $0.path == "Task.list" })
+    #expect(!speaking.isFailure && speaking.value.contains("literal:wake"))
+    #expect(!tasks.isFailure && tasks.value.contains("Write a summary"))
 
     try await round.push(TaskActionApp.Requests.finish(summary: "Summary written")).wait()
-    let finished = try await channel.read(TaskActionApp.Requests.States.current)
-    #expect(try JSONDecoder().decode(ForegroundTaskSnapshot?.self, from: finished.facts) == nil)
+    let finished = try await channel.read(TaskActionApp.Requests.States.list)
+    #expect(try JSONDecoder().decode([ActiveAgentTask].self, from: finished.facts).isEmpty)
+    await log.refreshStateVariables()
+    #expect(log.stateVariables.first { $0.path == "Task.list" }?.value == "[]")
+    await workflow.shutdown()
+    try await round.push(Nodes.Task.update(text: "Second task")).wait()
+    try await round.push(Nodes.Task.cancel(reason: "User withdrew the request")).wait()
+    #expect(displayed.isEmpty)
+    let cancelled = try #require(try database.agentTasks.history(agent: "assistant", before: nil, limit: 1).first)
+    #expect(cancelled.status == .cancelled && cancelled.reason == "User withdrew the request")
+    #expect(cancelled.summary == nil)
     let ran = Mutex(false)
     #expect(try await assistant.admitTrigger(trigger) { _ in ran.withLock { $0 = true } } == .accepted)
     #expect(ran.withLock { $0 })

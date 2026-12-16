@@ -8,22 +8,20 @@ Agents keeps workflow data and history in role repositories. AgentPromptRegistry
 
 | File | Responsibility |
 | --- | --- |
-| [PromptSelection.swift](../../../Actions/Support/Contracts/CapabilityTree/PromptSelection.swift) | Selection state machine and Agent.json `actions` configuration |
+| [PromptSelection](../../../Actions/Support/Contracts/CapabilityTree/PromptSelection/README.md) | Selection state machine and Agent.json `actions` configuration |
 | [AgentPromptRegistry.swift](AgentPromptRegistry.swift) | Role lifetime, shared installation reference, publication verification and usage attribution |
 | [AgentContextRepository.swift](AgentContextRepository.swift) | Typed private role context |
-| [AgentFixedTaskCoordinator.swift](AgentFixedTaskCoordinator.swift) | Fixed task coordination |
+| [AgentFixedTaskCoordinator.swift](AgentFixedTaskCoordinator.swift) | Admission, status and reply delivery for fixed requests in the private context ledger. Role lifecycle controls admission. |
 
 ## Prompt selection
 
-Role workflows read shared State through typed Nodes. During publication, AgentPromptRegistry passes the matching AgentDependencies to PromptTree so Task.current and Speech.speaking sample the role’s own records. The publication retains no service references. Prompt selection controls publication only. Package fixtures can inspect the underlying directory.
+Role workflows read shared State through typed Nodes. During publication, AgentPromptRegistry passes the matching AgentDependencies to PromptTree so Task.list and Speech.speaking sample the role’s own records. The publication retains no service references. Prompt selection controls publication only. Package fixtures can inspect the underlying directory.
 
 AgentPromptRegistry.tree returns the live PromptTree for a role and session generation. The authenticated producer supplies its binding when the router opens the root Channel. System commands commit to that instance. Direct callers use the instance for GlobalState. Closing or replacing the role invalidates its old tree and publications without invalidating other roles or shared Nodes.
 
 `PromptSelection.Configuration` decodes `startup`, `maximumDynamicLoads` (default 8, range 1...128) and `pressureTieBreak` (`recency` or `promptBytes`). Unknown keys and explicit `null` values are rejected.
 
-Startup paths form the resident footprint: they, their ancestors and their required children are always presented and cannot be unloaded. Each explicit `load` adds one dynamic selection; loading a resident path is a no-op, and repeating a dynamic load counts as a use. `unload` releases the exact dynamic selection, or with `recursive` every dynamic descendant too. Unloading a resident path or a required child throws `requiredNode`; unloading an unselected path has no effect. Members another selection still presents stay visible, so an independently loaded child keeps its content when its parent is released.
-
-Each dynamic selection keeps its footprint, a unique identity, its last-used window and use counts per window. `publish()` begins a new context publication: it advances the window, discards counts older than eight windows and releases selections unused for eight windows. When a load exceeds capacity, the selection with the fewest recent uses is released. Ties go to the older use and then the lexically smaller path. With `promptBytes`, tied candidates are first compared by the UTF-8 size of the remaining selection, measured through the directory with the most recent sampled State sizes, and the incoming selection is never chosen. Sampled sizes belong to one presentation language and are cleared when it changes. Changing a role's configuration restores surviving dynamic selections and their counts under the new startup paths and capacity.
+The [Node selection policy](../../../Actions/Support/Contracts/CapabilityTree/PromptSelection/README.md) owns the startup footprint, access order, overlap, expiration and replacement. A new publication advances the usage window. Inspection leaves it unchanged.
 
 ## Sessions and publications
 
@@ -43,13 +41,13 @@ GlobalState is stored per role context and survives reconfiguration. Actions val
 
 ## Usage counting
 
-A role counts a call when it parses the call from native model output and the manifest of the publication that produced the request verifies it. Calls with unknown aliases or paths, invalid or undeclared arguments, or no matching manifest entry never count. Calls a role constructs itself, such as fixed-task, trigger or expanded playback calls, never count. Counting happens at parse time, so Shell admission, rejection, failure or a cancelled generation do not change it. A paired call counts its opening only. A use credits each dynamic selection whose footprint presents the Action and whose identity is unchanged; resident content is never credited. A publication from an earlier session generation counts nothing.
+A role credits a model call only when its original publication presented the Action and the installed schema verifies it. Calls with unknown aliases or paths, invalid or undeclared arguments, or no matching manifest entry never count. Calls a role constructs itself, such as fixed-task, trigger or expanded playback calls, never count. Counting happens at parse time, so Shell admission, rejection, failure or a cancelled generation do not change it. A paired call counts its opening only. A use credits each dynamic selection whose footprint presents the Action and whose identity is unchanged; resident content is never credited. A publication from an earlier session generation counts nothing.
 
 ## Request flow
 
-Assistant builds its CapabilityRegistry from the publication view. It samples the publication once and passes the snapshot to AgentChatContextBuilder.actionTreeProjection. Chat converts State media to provider inputs and returns the corresponding manifest. Writer uses a fixed Tool projection and reads workspace States on the installed Editor and Web Nodes.
+Assistant binds the visible declarations and shares the installation’s Action index through the publication view. The original model output carries a lightweight ModelAccess with the publication identity, canonical Action and a weak registry reference. AgentOutputRouter checks the producer and active round before applying the report to the role’s PromptTree in order with System commands. PromptTree discards superseded references. Known paths load their owning Node even on argument rejection. Candidate validation precedes commit. The frozen request, native grants and execution checks remain unchanged. No extra State sampling or synthetic load result occurs. Assistant samples the publication once and passes the snapshot to AgentChatContextBuilder.actionTreeProjection. Chat converts State media to provider inputs and returns the corresponding manifest. Writer uses a fixed Tool projection and reads workspace States on the installed Editor and Web Nodes.
 
-Diagnostics walks the visible children of one role view per refresh without rendering Markdown. Each non-media reader runs once, including that role's GlobalState. A changed revision, retired tree or closed session discards the refresh.
+Diagnostics walks only visible children of the existing role view without publishing a request, advancing retention or rendering Markdown. Each mounted State runs once per refresh, including GlobalState and media. The [scoped reader](../../../Actions/Support/Injection/README.md) samples Task.list and Speech.speaking through the current session’s ports. A session change, changed revision, retired tree or cancellation invalidates the refresh.
 
 ## Private evidence
 

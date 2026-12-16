@@ -130,7 +130,7 @@ struct FixtureNativeChatState: AssistantChatState, AssistantProviderCatalog {
     }
     var history = AssistantArchive()
     var admissionSequence: UInt64 = 0
-    var taskViews: [String: AgentTaskView]?
+    var peerReceipts: [String: AssistantPeerReceipt] = [:]
     init() {}
     func validateContextState() throws { try validateChatState() }
     mutating func recoverInterruptedWork() { recoverChatState() }

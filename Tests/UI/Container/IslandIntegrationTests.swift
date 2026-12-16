@@ -329,7 +329,7 @@ private actor WriterIslandPublicationProbe {
         }
     }
     await writer.start()
-    for phase in [WriterIslandPresentation.Phase.completed, .declined, .failed, .cancelled, .interrupted] {
+    for phase in [WriterIslandPresentation.Phase.completed, .failed, .cancelled, .interrupted] {
         let run = UUID().uuidString
         await writer.begin(delegateID: run, goal: "测试终态")
         let start = ContinuousClock.now + .seconds(3)
@@ -356,14 +356,13 @@ private actor WriterIslandPublicationProbe {
 }
 
 @Test func assistantTaskIslandFollowsTaskJournalLifecycle() throws {
-    var tasks = ForegroundTaskJournal()
+    var tasks = TaskActivity()
     #expect(tasks.islandContent == nil)
-    try tasks.beginTask(goal: "测试前台目标", taskID: "task_1", sessionID: nil, inputID: UUID().uuidString)
+    tasks = TaskActivity(tasks: [.init(id: "task_1", agent: "assistant", requirements: ["测试前台目标"])])
     let content = try #require(tasks.islandContent)
-    #expect(content.detail?.text == "测试前台目标")
-    #expect(content.expansionID == tasks.activeTaskID)
-    try tasks.requestFinish(summary: "完成")
-    try tasks.settleTask()
+    #expect(content.detail?.text == "assistant · 测试前台目标")
+    #expect(content.expansionID == "task_1")
+    tasks = TaskActivity()
     #expect(tasks.islandContent == nil)
 }
 
@@ -371,13 +370,13 @@ private actor WriterIslandPublicationProbe {
     let state = IslandState()
     state.setAvailable(true)
     let failures = AgentRuntimeLogWorkflow()
-    let presentation = ForegroundTaskPresentation(island: state, failures: failures)
-    var tasks = ForegroundTaskJournal()
-    try tasks.beginTask(goal: "Assistant 独立前台目标", taskID: "task_1", sessionID: nil, inputID: UUID().uuidString)
+    let presentation = TaskPresentation(island: state, failures: failures)
+    var tasks = TaskActivity()
+    tasks = TaskActivity(tasks: [.init(id: "task_1", agent: "assistant", requirements: ["Assistant 独立前台目标"])])
     presentation.submit(tasks)
     let deadline = ContinuousClock.now + .seconds(5)
     while state.detailActivity == nil, ContinuousClock.now < deadline { await Task.yield() }
-    #expect(state.detailActivity?.content.detail?.text == "Assistant 独立前台目标")
+    #expect(state.detailActivity?.content.detail?.text == "assistant · Assistant 独立前台目标")
     try await presentation.stop()
     #expect(state.activities.isEmpty)
     await state.stop()

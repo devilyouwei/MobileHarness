@@ -68,13 +68,13 @@ Use the localized [English policy](../../../MobileHarness/Agents/Writer/Resource
 | Vim | For a local code change, read the target and replace a unique literal using the read reference. Start with the current viewport. Use search or read for missing context. Check the active tab, window, buffer, mode and reference before keys or ex. Position the cursor before insert or generateInsert. Recheck State after edits. | 先看当前可视区，缺少上下文再用 search 或 read。执行 keys 或 ex 前核对当前标签页、窗口、缓冲区、模式和 reference。使用 insert 或 generateInsert 前先定位光标。修改后复核状态。 |
 | Editor | Read the target before edit or replace. Use its current revision. On conflict, read again and adjust the change. | edit 或 replace 前先读取目标，使用当前版本。遇到冲突时重新读取并调整修改。 |
 | Renderable content | After changes, call render and verify the current version before publication. Resolve errors or report the blocker. | 修改后调用 render，发布前验证当前版本。修复错误或说明阻塞原因。 |
-| Save-only content | Save through finish. Do not claim a web preview. | 通过 finish 保存，不要声称已生成网页预览。 |
+| Save-only content | Use saveWorkspace. Do not claim a web preview. | 用 saveWorkspace 保存，不要声称已生成网页预览。 |
 
 Keep identity and language in existing Writer resources. Use the existing `control.editing` template in `Prompts.json` and its localized counterpart for composition. Keep backend-specific policy in the localized `editingGuide.vim` and `editingGuide.editor` entries. Keep shared instructions in `Instructions.md` and its translation. Project the shared Actions workflows using the registered tool aliases. Actions also owns declarations, validation, execution and State.
 
 | Scope | Native tool families and rules |
 | --- | --- |
-| Both layers | `workspace.open`, `workspace.create`, `workspace.close` run alone. `ask` pauses for essential input. `finish` ends the delegation in a separate round. |
+| Both layers | Use update for requirements. Run workspace transitions, send, finish and cancel in separate turns. After a question, yield a turn without tools. |
 | Entry only | `workspace.search`, `workspace.page`, `workspace.delete`. Directory queries do not search file contents. |
 | Editing | Installed Files tools such as `list`, `search`, `read`, with supported savepoint, diff and restore operations. Paths are workspace-relative. |
 | Vim | Available buffer, tab and window operations such as `openBuffer`, `openTab`, `focusTab`, `focusWindow`, `splitWindow`, `listLayout`, plus read-scoped literal replace, keys, Ex and insertion tools. Only Vim offers Writer's `generateInsert`. |
@@ -104,7 +104,7 @@ sequenceDiagram
         A->>A: Rebuild from intent and confirmed facts
     end
     A->>H: Persist d1 terminal outcome and attribution
-    A->>E: Clear selection after successful finish
+    A->>A: Send a verified report and finish the task separately
     D->>E: New delegation d2
     E->>A: Verified open A, fresh current assignment
     H-->>A: Eligible prior A pairs only
@@ -115,7 +115,7 @@ sequenceDiagram
 3. **Transfer the original goal** with constraints, requested deliverable and confirmed clarifications. For “the second one”, retain the relevant question, verbatim answer and resolved ID. Exclude ranking guesses, search pages, entry reasoning and unrelated tool transcripts. Keep host-confirmed progress separately from requester text. Include only facts needed for the remaining task.
 4. **Track chronological inputs.** Use the accepted revision count to place each update once in local history. Preserve equal text received at different positions. Carry all accepted revisions in the trailing assignment even after history eviction. Never append the entire task again as a User turn during recovery.
 5. **Park within a delegation.** Keep Entry and up to six recent editing contexts. Evict the least recently used editing context first. Restore only a compatible editing fingerprint, refresh live State and invalidate stale references. Rebuild on mismatch or eviction. Rebuilding retains requirements and verified progress, never foreign call groups.
-6. **End the run.** Discard parked contexts at terminal cleanup. Successful finish clears selection and leaves windows open. Surface a failed clear and reobserve before continuing. A new delegation starts at Entry with a new history boundary. Recover unexpected residual selection explicitly.
+6. **End the run.** Discard parked contexts at terminal cleanup. Task.finish and Task.cancel preserve workspace selection and sessions.
 
 Allow up to 160 messages and 120,000 UTF-8 bytes under the [Writer window accounting](Writer-Context-History.md). Drop the oldest historical pairs, then individual User messages and complete native call groups. Keep the latest receipt group intact. If mandatory content cannot fit, report capacity failure.
 
@@ -142,19 +142,19 @@ Replace the dynamic message on every inference. A viewport move does not erase a
 
 ## Terminal results and later delegations
 
-The reporting path can persist an `AgentTaskResponse` in `writer_executions.result_json`, alongside task state, `failure_json` and completion metadata. `finish.summary` supplies a proposed report. The persisted terminal response and confirmed operation outcomes determine what can be recalled. A catalog `description` describes the work itself. It is unsuitable as a delegation result. There is no guaranteed independent model-written retrospective for every exit.
+Task.finish records the summary in agent_tasks. Task.cancel records the cancellation reason instead. Writer execution scopes retain runtime failures and editor evidence. Keep task summaries out of earlier workspace projections. See [shared task routing](Assistant-Writer-Task-Routing.md).
 
 | Terminal evidence | Next delegation's historical projection |
 | --- | --- |
-| Confirmed artifact or explanation | Use the final persisted response text and status. Distinguish saved, published and explanation-only outcomes. |
-| Declined or failed | Label the outcome. Use the recorded reason and confirmed local effects when useful. A rejected finish is still an attempt. |
+| Completed | Report only confirmed edit receipts for this workspace. |
+| Failed | Include recorded failure evidence and confirmed local effects. |
 | Cancelled | Record cancellation and confirmed retained draft effects only. Never infer publication. |
 | Interrupted, pending or missing result | Exclude nonterminal work. For a recorded terminal failure with no response, use a labeled host failure record when supported. Otherwise omit the pair. |
 | Multiple workspaces | Attribute only verified local outcomes. Omit a pair if the request or aggregate result cannot be safely scoped to this workspace. |
 
-At the start of a new delegation, select up to **five** relevant prior pairs within **8 KiB combined UTF-8** as proposed defaults. Filter by stable workspace ID, exclude the current delegation, deduplicate by execution ID, choose newest eligible records and emit oldest first. Skip pure opens and cancellations or failures without lasting relevant effects. Skip an oversized pair whole. Keep the selection stable during this delegation.
+Select up to **five** earlier workspace runs within **6 KiB combined UTF-8**. Filter by stable workspace ID and exclude the current delegation.
 
-Project the original scoped request and material clarifications as a labeled historical User message. Pair it with a labeled historical Assistant result carrying status and provenance. A host-projected failure must say it is a recorded failure. Never fabricate a verbatim model reply. Do not replay old tools, screenshots, revisions as live references, internal diagnostics or unresolved questions. Never use the last free-form Assistant text as a fallback. No additional summarization inference is required. E10 may later add verified local paths and effects when attribution is otherwise impossible.
+Project the scoped input and clearly labeled host evidence as a historical message pair. Discard the pair together under window pressure.
 
 ## Worked request
 
@@ -182,7 +182,9 @@ Entry received “In the second project, find where the game-over title comes fr
     "workspace.open",
     "workspace.create",
     "workspace.close",
-    "ask",
+    "send",
+    "update",
+    "cancel",
     "finish"
   ],
   "messages": [
@@ -248,7 +250,7 @@ Entry received “In the second project, find where the game-over title comes fr
 }
 ```
 
-The next Assistant can call `finish(outcome: "explanation", summary: "app.js line 121 sets the title to ‘Game over’ inside gameOver(). No edits made.")` alone. The host confirms termination and persists the outcome. A later delegation can recall d23 as a pair, without c1, c2 or ref38. If the current revision were 13, Writer would first verify the line again.
+Writer can send the finding to the requester, then call `finish(summary: "app.js line 121 sets the title inside gameOver(). No edits made.")` in a separate turn.
 
 ## Implementation ownership and verification
 
@@ -261,7 +263,7 @@ Paths in each row are relative to its linked directory. These are proposed imple
 | [Editing](../../../MobileHarness/Agents/Writer/Workflow/Editing/) | `WriterEditingTools.swift` composes the dynamic editing guidance. `WriterEditingBackend.swift` defines aliases. `WriterEditingOperations.swift` and `WriterContentGeneration.swift` preserve the operation boundary. |
 | [Control loop](../../../MobileHarness/Agents/Writer/Workflow/ControlLoop/) | `WriterControlLoop.swift`, `WriterModelRequest.swift`, `WriterHistory.swift` and `WriterContextWindow.swift` own assembly, scoped restoration, budgets and roles. `WriterRecovery.swift` owns transient guidance. |
 | [Entry](../../../MobileHarness/Agents/Writer/Workflow/WorkspaceEntry/) and [delegation](../../../MobileHarness/Agents/Writer/Workflow/Delegation/) | `WriterWorkspaceTransitions.swift` verifies switching. `WriterDelegationState.swift` tracks request identity and delivered supplements. |
-| [Output](../../../MobileHarness/Agents/Writer/Output/) and [completion storage](../../../MobileHarness/Storage/Database/WriterMessages/SQLiteWriterCompletion.swift) | `WriterTaskReports.swift` reports the result. `WriterRecordQueries.swift` reads persisted evidence. Reuse the completion contract before considering E10. |
+| [Output](../../../MobileHarness/Agents/Writer/Output/) and [execution storage](../../../MobileHarness/Storage/Database/WriterMessages/) | Record execution state and retire the grant. Save task results through the shared Task repository. |
 | [Vim observations](../../../MobileHarness/Actions/Tree/Vim/VimObservation.swift) and [ModelKit chat](../../../MobileHarness/ModelKit/Language/LLM/ChatCapability.swift) | Source of current editing facts and message/media constraints. Neither owns Writer prompt policy. |
 | [Settings](../../../MobileHarness/UI/Settings/) | `WriterRecordsView.swift` and `ConversationHistoryPresentation.swift` may group response parts by request, response and call IDs. Preserve uncorrelated rows and raw records. |
 | [Writer guide](../../../MobileHarness/Agents/Writer/README.md) and [workflow guide](../../../MobileHarness/Agents/Writer/Workflow/README.md) | Update the implemented architecture and request flow when the corresponding work lands. |

@@ -15,24 +15,18 @@ import Testing
                 db, sql: "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'"))
         #expect(
             names == [
-                "assistant_conversations", "assistant_tasks", "assistant_messages", "writer_workspaces",
-                "writer_messages", "writer_executions",
+                "assistant_conversations", "agent_tasks", "assistant_messages", "writer_workspaces",
+                "writer_messages", "writer_request_scopes",
                 "workspace_files", "agent_messages", "model_request_log", "media_files", "devices",
                 "invocation_evidence", "listening_dialogs",
             ])
         var conversation = AssistantConversationRow(createdAt: 1)
         try conversation.insert(db)
-        var foreground = AssistantTaskRow(conversationID: conversation.id!, description: "First", startedAt: 1)
-        try foreground.insert(db)
-        #expect(throws: (any Error).self) {
-            var nested = AssistantTaskRow(conversationID: conversation.id!, description: "Nested", startedAt: 2)
-            try nested.insert(db)
-        }
         var writer = WriterWorkspaceRow(title: "Independent", createdAt: 1)
         try writer.insert(db)
         var message = AssistantMessageRow(
             inputKey: "input", rootInputKey: "input", position: 1, createdAt: 1, updatedAt: 1,
-            conversationID: conversation.id!, taskID: foreground.id)
+            conversationID: conversation.id!)
         try message.insert(db)
         var log = ModelRequestLogRow(
             assistantMessageID: message.id, invocationID: "http", requestBody: Data([0, 255]),
@@ -43,7 +37,6 @@ import Testing
         try db.execute(sql: "DELETE FROM model_request_log")
         #expect(try AssistantMessageRow.fetchCount(db) == 1)
         try db.execute(sql: "DELETE FROM assistant_conversations")
-        #expect(try AssistantTaskRow.fetchCount(db) == 0)
         #expect(try AssistantMessageRow.fetchCount(db) == 0)
         #expect(try WriterWorkspaceRow.fetchCount(db) == 1)
         #expect(try Row.fetchAll(db, sql: "PRAGMA foreign_key_check").isEmpty)
@@ -177,12 +170,12 @@ import Testing
         workspaceID: nil, goal: "work", input: "work", sourceDialog: nil, agent: "writer")
     let event = UUID().uuidString
     try await repository.writerExecutions.completeRequest(
-        request.delegateID, eventID: event, result: Data("{}".utf8), status: "completed", failure: nil,
+        request.delegateID, eventID: event, status: "completed", failure: nil,
         cancellationReason: nil)
     #expect(try await repository.agentMessages.agentMessage(event) == nil)
     await #expect(throws: RecordStorageError.conflict) {
         try await repository.writerExecutions.completeRequest(
-            request.delegateID, eventID: UUID().uuidString, result: Data("{}".utf8), status: "failed",
+            request.delegateID, eventID: UUID().uuidString, status: "failed",
             failure: "late", cancellationReason: nil)
     }
     try await repository.writerExecutions.retireRequest(request.delegateID, failure: "grant busy")
@@ -195,7 +188,7 @@ import Testing
         try await repository.writerExecutions.request(request.delegateID, agent: "writer").retirement == "done")
     await #expect(throws: RecordStorageError.conflict) {
         try await repository.writerExecutions.completeRequest(
-            request.delegateID, eventID: UUID().uuidString, result: Data("{}".utf8), status: "failed",
+            request.delegateID, eventID: UUID().uuidString, status: "failed",
             failure: "after end", cancellationReason: nil)
     }
     try await repository.shutdown()
@@ -206,7 +199,7 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
     try await records.agentMessages.seedAgentRequest(
         id: id, requester: "assistant", executor: "writer", goal: "next", input: "next", sourceDialog: nil)
     return try await records.writerExecutions.beginRequest(
-        delegateID: id, workspaceID: nil, goal: "next", input: "next", sourceDialog: nil, agent: "writer")
+        delegateID: id, workspaceID: nil, input: "next", agent: "writer")
 }
 
 @Test func recoveryReleasesFailedRetirement() async throws {
@@ -216,7 +209,7 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
     let request = try await records.seedDelegation(
         workspaceID: nil, goal: "work", input: "work", sourceDialog: nil, agent: "writer")
     try await records.writerExecutions.completeRequest(
-        request.delegateID, eventID: UUID().uuidString, result: Data("{}".utf8), status: "completed", failure: nil,
+        request.delegateID, eventID: UUID().uuidString, status: "completed", failure: nil,
         cancellationReason: nil)
     try await records.writerExecutions.retireRequest(request.delegateID, failure: "grant busy")
     let blocked = try await beginNext(records)
@@ -240,14 +233,14 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
     let reopened = try SQLiteRepositories(url: url)
     try reopened.recoverInFlight()
     let interrupted = try await reopened.writerExecutions.request(request.delegateID, agent: "writer")
-    #expect(interrupted.status == "interrupted" && interrupted.taskState == "interrupted")
+    #expect(interrupted.status == "interrupted" && interrupted.runState == "interrupted")
     #expect(interrupted.retirement == "done")
     try await reopened.writerExecutions.completeRequest(
-        request.delegateID, eventID: UUID().uuidString, result: Data("{}".utf8), status: "interrupted",
+        request.delegateID, eventID: UUID().uuidString, status: "interrupted",
         failure: "restart", cancellationReason: nil)
     await #expect(throws: RecordStorageError.conflict) {
         try await reopened.writerExecutions.completeRequest(
-            request.delegateID, eventID: UUID().uuidString, result: Data("{}".utf8), status: "failed",
+            request.delegateID, eventID: UUID().uuidString, status: "failed",
             failure: "again", cancellationReason: nil)
     }
     try await reopened.shutdown()
@@ -255,23 +248,24 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
 
 @Test func narrowTaskAndCommunicationPortsPreserveTheirIndependentState() async throws {
     let repositories = try SQLiteRepositories.temporary()
-    let foreground: any AssistantTaskRepository = repositories.assistantTasks
+    let tasks: any AgentTaskRepository = repositories.agentTasks
     let communication: any AgentMessageRepository = repositories.agentMessages
     let conversation = try repositories.assistantConversations.current()
-    let task = try await foreground.createTask(dialog: conversation.id, agent: "assistant", goal: "Foreground")
+    let task = try await tasks.update(session: conversation.id, agent: "assistant", text: "Plan", requestID: nil)
     let id = UUID().uuidString
     let value = AgentCommunicationRecord(
-        id: id, sender: "assistant", receiver: "writer", contract: "task.delegate",
+        id: id, sender: "assistant", receiver: "writer", contract: "agent.task.v1",
         payload: Data("{\"description\":\"Independent work\"}".utf8), correlationID: id, dedupeKey: id)
     try await communication.enqueueAgentMessage(value)
     try await communication.enqueueAgentMessage(value)
     try await communication.receiveAgentMessage(id, receiver: "writer", consumed: true)
     let stored = try await communication.agentMessage(id)
     #expect(stored?.id == id && stored?.receiver == "writer")
-    try await foreground.endTask(task, status: "completed")
+    try await tasks.end(
+        session: conversation.id, agent: "assistant", id: task, outcome: .completed("done"), requestID: nil)
     let facts = try repositories.database.read { db in
         (
-            try String.fetchOne(db, sql: "SELECT state FROM assistant_tasks"),
+            try String.fetchOne(db, sql: "SELECT status FROM agent_tasks"),
             try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM writer_workspaces"),
             try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM agent_messages WHERE consumed_at IS NOT NULL")
         )
@@ -298,7 +292,7 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
         identity: .init(clientID: "same", inputID: "same", role: "user", kind: "input", order: 1, date: Date()))
     #expect(a != w)
     #expect(try await assistant.dialogForInput("same") == conversation.id)
-    #expect(try await writer.taskForInput("same") == writer.current().id)
+    #expect(try await writer.historyOwnerForInput("same") == writer.current().id)
     await #expect(throws: RecordStorageError.missingRecord) { _ = try await assistant.messageEvidence(w) }
     await #expect(throws: RecordStorageError.missingRecord) { _ = try await writer.messageEvidence(a) }
     await #expect(throws: RecordStorageError.invalidID) {
@@ -315,7 +309,7 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
     let conversation = try await repository.assistantConversations.current()
     let invocation = UUID().uuidString
     let metadata = AssistantDecisionMetadata(
-        taskID: nil, mode: "default", catalogJSON: #"{"actions":[],"tools":[]}"#,
+        mode: "default", catalogJSON: #"{"actions":[],"tools":[]}"#,
         states: ["ui.navigation", "platform.device"])
     let request = AssistantModelRequest(
         id: invocation, input: "fixture", requestJSON: "[]", decisionMetadata: metadata)
@@ -329,7 +323,7 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
             .init(
                 clientID: invocation, inputID: "state-input", role: "assistant", kind: "response", order: 1,
                 date: request.date, body: "reply", state: "completed", detail: try JSONEncoder().encode(request))
-        ], summaries: [])
+        ])
     for cleared in [false, true] {
         if cleared { try await repository.logs.clearRequestLogs(agent: "assistant", requestID: message) }
         let evidence = try await repository.assistantMessages.messageEvidence(message)
@@ -388,17 +382,10 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
         id: id, requester: "assistant", executor: "writer", goal: "Search", input: "original search",
         sourceDialog: "source")
     let first = try await records.writerExecutions.beginRequest(
-        delegateID: id, workspaceID: nil, goal: "Search", input: "original search", sourceDialog: "source",
-        agent: "writer")
+        delegateID: id, workspaceID: nil, input: "original search", agent: "writer")
     let duplicate = try await records.writerExecutions.beginRequest(
-        delegateID: id, workspaceID: nil, goal: "Changed", input: "changed", sourceDialog: nil, agent: "writer")
+        delegateID: id, workspaceID: nil, input: "changed", agent: "writer")
     #expect(first.messageID == duplicate.messageID && duplicate.input == "original search")
-    let question = UUID().uuidString
-    try await records.writerExecutions.saveInteraction(
-        delegateID: id, interactionID: question,
-        data: Data("{\"text\":\"Which color?\",\"stage\":\"waitingUser\"}".utf8))
-    let waiting = try await records.writerExecutions.request(id, agent: "writer")
-    #expect(waiting.status == "running" && waiting.waiting?.contains("Which color?") == true)
     let supplement = UUID().uuidString
     try await records.agentMessages.enqueueAgentMessage(
         .init(
@@ -406,16 +393,15 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
             payload: Data("{\"text\":\"blue\"}".utf8), correlationID: id, replyTo: id, dedupeKey: supplement))
     #expect(
         try await records.writerExecutions.acceptWriterInput(
-            supplement, requestID: id, questionID: question))
+            supplement, requestID: id))
     #expect(
         try await !records.writerExecutions.acceptWriterInput(
-            supplement, requestID: id, questionID: question))
-    try await records.writerExecutions.saveInteraction(delegateID: id, interactionID: nil, data: nil)
+            supplement, requestID: id))
     let busy = UUID().uuidString
     try await records.agentMessages.seedAgentRequest(
         id: busy, requester: "assistant", executor: "writer", goal: "Another", input: "another", sourceDialog: nil)
     let rejected = try await records.writerExecutions.beginRequest(
-        delegateID: busy, workspaceID: nil, goal: "Another", input: "another", sourceDialog: nil, agent: "writer")
+        delegateID: busy, workspaceID: nil, input: "another", agent: "writer")
     #expect(rejected.status == "failed" && rejected.failure != nil)
     #expect(try records.writerMessages.current().id == "writer/request_\(first.messageID)")
     #expect(try await records.writerExecutions.delegationCount() == 2)
@@ -425,11 +411,11 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
     #expect(try await reopened.writerExecutions.request(id, agent: "writer").status == "interrupted")
     #expect(try await reopened.writerExecutions.workspaces(agent: "writer", before: nil, limit: 20).isEmpty)
     try await reopened.writerExecutions.completeRequest(
-        id, eventID: UUID().uuidString, result: Data("{\"result\":\"search complete\"}".utf8), status: "completed",
+        id, eventID: UUID().uuidString, status: "completed",
         failure: nil, cancellationReason: nil)
     try await reopened.logs.clearRequestLogs(agent: "writer", requestID: nil)
     let done = try await reopened.writerExecutions.request(id, agent: "writer")
-    #expect(done.workspaceID.isEmpty && done.status == "completed" && done.result?.contains("search complete") == true)
+    #expect(done.workspaceID.isEmpty && done.status == "completed")
     #expect(
         try reopened.database.read {
             try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM writer_messages WHERE delegation_id IS NOT NULL")
@@ -447,7 +433,7 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
     let scope = try records.writerMessages.current().id
     try records.database.write { db in
         try db.execute(sql: "UPDATE sqlite_sequence SET seq=9000000000 WHERE name='business_message'")
-        try db.execute(sql: "UPDATE writer_executions SET request_revision=7")
+        try db.execute(sql: "UPDATE writer_request_scopes SET request_revision=7")
     }
     let first = try records.writerMessages.beginMessage(
         ownerID: scope,
@@ -476,7 +462,7 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
 @Test func assistantMessagesStartAtDispatchAndDiscardNeverPersists() async throws {
     let db = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
         logs: db.logs)
     let store = AssistantHistoryStore(records: records)
     let current = try await store.readCurrent()
@@ -525,7 +511,7 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
         .init(id: "never-sent", input: "write", requestJSON: "[]"), for: "prepare", awaitingDispatch: true)
     try await store.finish("prepare", state: .failed, error: "configuration rejected before HTTP")
     await #expect(throws: (any Error).self) { try await store.markModelRequestDispatched("prepare") }
-    #expect(try db.database.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM writer_executions") } == 1)
+    #expect(try db.database.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM writer_request_scopes") } == 1)
     #expect(try db.database.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM writer_messages") } == 0)
     #expect(try db.database.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM model_request_log") } == 0)
     _ = try await store.begin(
@@ -565,7 +551,7 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
             id: root, sender: "memory", receiver: "writer", contract: "agent.task.v1", payload: Data("{}".utf8),
             correlationID: root, sourceSessionID: "session", dedupeKey: root))
     _ = try await repository.writerExecutions.beginRequest(
-        delegateID: root, workspaceID: nil, goal: "work", input: "work", sourceDialog: nil, agent: "writer")
+        delegateID: root, workspaceID: nil, input: "work", agent: "writer")
     let outsider = UUID().uuidString
     try await repository.agentMessages.enqueueAgentMessage(
         .init(
@@ -573,14 +559,14 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
             payload: Data("{}".utf8), correlationID: root, replyTo: root, sourceSessionID: "session",
             dedupeKey: outsider))
     await #expect(throws: RecordStorageError.conflict) {
-        try await repository.writerExecutions.acceptWriterInput(outsider, requestID: root, questionID: nil)
+        try await repository.writerExecutions.acceptWriterInput(outsider, requestID: root)
     }
     let update = UUID().uuidString
     try await repository.agentMessages.enqueueAgentMessage(
         .init(
             id: update, sender: "memory", receiver: "writer", contract: "agent.task.v1", payload: Data("{}".utf8),
             correlationID: root, replyTo: root, sourceSessionID: "session", dedupeKey: update))
-    #expect(try await repository.writerExecutions.acceptWriterInput(update, requestID: root, questionID: nil))
+    #expect(try await repository.writerExecutions.acceptWriterInput(update, requestID: root))
     try await repository.shutdown()
 }
 
@@ -608,9 +594,12 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
     try await records.writerExecutions.prepareWorkspace(
         workspaceID: fixture.id, delegateID: fixture.delegateID, agent: "writer")
     let scope = try records.writerMessages.current().id
-    _ = try records.writerMessages.beginMessage(
+    let opening = try records.writerMessages.beginMessage(
         ownerID: scope,
         identity: .init(clientID: "a", inputID: "a", role: "assistant", kind: "response", order: 1, date: Date()))
+    let task = try records.agentTasks.update(
+        session: "repair", agent: "writer", text: "Repair button", requestID: opening)
+    try records.agentTasks.end(session: "repair", agent: "writer", id: task, outcome: .failed("Tool correction"))
     try await records.endSeedDelegation(fixture.delegateID, status: "failed", failure: "Tool correction")
     let receipts = [
         ["name": "replace", "state": "completed", "output": "[]"],

@@ -2,6 +2,7 @@ import Foundation
 internal import GRDB
 import StorageChat
 import StorageCore
+import StorageTasks
 
 extension SQLiteWriterMessageRepository {
     static func records(_ row: Row, owner: Owner, db: Database) throws -> [WriterMessageRecord] {
@@ -160,22 +161,19 @@ extension SQLiteWriterMessageRepository {
             return .init(ordinal: preceding + 1, toolSources: sources)
         }
     }
-    public func taskForMessage(_ id: String) throws -> String {
+    public func historyOwnerForMessage(_ id: String) throws -> String {
         try database.read { try Self.locate(SQLiteRecordCoding.key(id), db: $0).0.id }
     }
-    public func taskForInput(_ input: String) throws -> String? {
+    public func historyOwnerForInput(_ input: String) throws -> String? {
         try database.read { db in
-            var owners: Set<String> = []
-            for (table, column, _) in [
-                ("writer_messages", "delegation_id", "writer")
-            ] {
-                for key in try Int64.fetchAll(
-                    db, sql: "SELECT DISTINCT \(column) FROM \(table) WHERE root_input_key=? AND \(column) IS NOT NULL",
-                    arguments: [input])
-                { owners.insert(Owner(key: key, request: true).id) }
-            }
+            let owners = try Int64.fetchAll(
+                db,
+                sql: """
+                    SELECT DISTINCT delegation_id FROM writer_messages
+                    WHERE root_input_key=? AND delegation_id IS NOT NULL LIMIT 2
+                    """, arguments: [input])
             guard owners.count <= 1 else { throw RecordStorageError.conflict }
-            return owners.first
+            return owners.first.map { Owner(key: $0, request: true).id }
         }
     }
     public func inputRows(_ input: String, ownerID id: String) throws -> [WriterMessageRecord] {
@@ -199,10 +197,121 @@ extension SQLiteWriterMessageRepository {
             ).flatMap { try Self.records($0, owner: owner, db: db) }
         }
     }
-    static func previewSQL(owner: Owner, comparison: String = ">", descending: Bool = false) -> String {
+    public func callingRequest(execution: String, callID: String) throws -> String {
+        try database.read { db in
+            guard
+                let key = try Int64.fetchOne(
+                    db,
+                    sql: """
+                        SELECT m.id FROM writer_messages m
+                        WHERE m.request_message_id=? AND json_extract(m.assistant_response_json,'$.id') IS NOT NULL
+                          AND EXISTS (SELECT 1 FROM json_each(m.tool_calls_json) c
+                                      WHERE json_extract(c.value,'$.providerID')=?)
+                        ORDER BY m.position DESC, m.id DESC LIMIT 1
+                        """, arguments: [execution, callID])
+            else { throw RecordStorageError.missingRecord }
+            return SQLiteRecordKey.id(.request, key)
+        }
+    }
+
+    public func inbox(before: (Double, String)?, limit: Int) throws -> [WriterInboxRecord] {
+        guard (1...50).contains(limit) else { throw RecordStorageError.invalidRecord }
+        return try database.read { db in
+            try Row.fetchAll(
+                db,
+                sql: """
+                    SELECT a.id, a.sender_agent_id, a.created_at, s.id AS execution,
+                           COALESCE(json_extract(a.payload_json,'$.text'),json_extract(s.user_input_json,'$.text'),'') AS body
+                    FROM agent_messages a
+                    LEFT JOIN writer_request_scopes s ON s.request_message_id=COALESCE(a.reply_to_id,a.id)
+                    WHERE a.receiver_agent_id='writer' AND a.contract='agent.task.v1'
+                      AND (a.created_at,a.id)<(?,?)
+                    ORDER BY a.created_at DESC,a.id DESC LIMIT ?
+                    """, arguments: [before?.0 ?? Double.greatestFiniteMagnitude, before?.1 ?? "", limit]
+            ).map {
+                WriterInboxRecord(
+                    id: $0["id"], sender: $0["sender_agent_id"], text: $0["body"],
+                    created: $0["created_at"], execution: $0["execution"])
+            }
+        }
+    }
+
+    /// A management turn can finish while the workspace is selected. Rejected edit attempts remain diagnostic.
+    private static let managementFilter = """
+        (CASE WHEN json_extract(m.assistant_response_json,'$.producerMetadata.controlDomain') LIKE 'ready:%'
+              THEN NOT EXISTS (SELECT 1 FROM json_each(m.tool_calls_json) c
+                               WHERE json_extract(c.value,'$.name') NOT IN ('send','workspace.close'))
+              ELSE m.workspace_id IS NULL END)
+        """
+
+    /// The opening call fixes both workspace and execution. A runtime failure can lack a closing call.
+    static let taskBlocks = taskBlockSource + " AND first.workspace_id=:workspace"
+    static let taskBlockSource = """
+        SELECT t.*, first.delegation_id AS execution, first.id AS first_id,
+               COALESCE(last.id,9223372036854775807) AS last_id,
+               json_extract(s.user_input_json,'$.text') AS original
+        FROM writer_messages first
+        JOIN agent_tasks t ON t.agent_id='writer' AND t.start_request_id='request_'||first.id
+        JOIN writer_request_scopes s ON s.id=first.delegation_id
+        LEFT JOIN writer_messages last ON last.id=CAST(substr(t.end_request_id,9) AS INTEGER)
+            AND last.delegation_id=first.delegation_id AND last.workspace_id=first.workspace_id
+        WHERE first.position>0
+          AND (t.end_request_id IS NULL OR last.id IS NOT NULL)
+        """
+
+    public func edits(workspace: String, query: String, before: (Double, Int64)?, limit: Int) throws
+        -> [WriterEditRecord]
+    {
+        guard (1...50).contains(limit), query.utf8.count <= 1024 else { throw RecordStorageError.invalidRecord }
+        return try database.read { db in
+            let owner = try Self.owner(workspace, db: db)
+            guard !owner.request else { throw RecordStorageError.invalidID }
+            let rows = try Row.fetchAll(
+                db,
+                sql: """
+                    WITH blocks AS (\(Self.taskBlocks))
+                    SELECT b.*, (SELECT COUNT(*) FROM writer_messages m WHERE m.delegation_id=b.execution
+                        AND m.workspace_id=:workspace AND m.id BETWEEN b.first_id AND b.last_id
+                        AND m.position>0 AND json_extract(m.assistant_response_json,'$.id') IS NOT NULL) AS message_count
+                    FROM blocks b
+                    WHERE (COALESCE(finished_at,:active),id)<(:time,:scope)
+                      AND (:query='' OR instr(lower(original),lower(:query))>0
+                           OR instr(lower('task_'||id),lower(:query))>0
+                           OR instr(lower(COALESCE(summary,reason)),lower(:query))>0
+                           OR EXISTS (SELECT 1 FROM json_each(requirements_json) WHERE instr(lower(value),lower(:query))>0)
+                           OR EXISTS (SELECT 1 FROM writer_messages m WHERE m.delegation_id=b.execution
+                               AND m.workspace_id=:workspace AND m.id BETWEEN b.first_id AND b.last_id
+                               AND m.position>0 AND json_extract(m.assistant_response_json,'$.id') IS NOT NULL
+                               AND (instr(lower(json_extract(m.user_input_json,'$.text')),lower(:query))>0
+                                 OR instr(lower(json_extract(m.assistant_response_json,'$.text')),lower(:query))>0
+                                 OR instr(lower(m.target_path),lower(:query))>0)))
+                    ORDER BY COALESCE(finished_at,:active) DESC, id DESC LIMIT :limit
+                    """,
+                arguments: [
+                    "workspace": owner.key, "active": Double.greatestFiniteMagnitude,
+                    "time": before?.0 ?? Double.greatestFiniteMagnitude, "scope": before?.1 ?? Int64.max,
+                    "query": query, "limit": limit,
+                ])
+            return try rows.map { row in
+                WriterEditRecord(
+                    scope: row["id"], input: row["original"],
+                    task: try SQLiteAgentTaskRepository.record(row), messageCount: row["message_count"])
+            }
+        }
+    }
+
+    public func editPreviews(workspace: String, scope: Int64, after: UInt64, limit: Int) throws
+        -> [WriterMessagePreview]
+    {
+        try readPreviews(ownerID: workspace, after: after, before: nil, limit: limit, offset: 0, scope: scope)
+    }
+
+    private static func previewSQL(owner: Owner, filter: String, comparison: String = ">", descending: Bool = false)
+        -> String
+    {
         let order = descending ? "DESC" : "ASC"
         return
-            "SELECT m.id,m.input_key,m.root_input_key,m.position,m.request_message_id,m.created_at,m.state,m.input_kind,substr(json_extract(m.user_input_json,'$.text'),1,240) AS input_text,substr(json_extract(m.assistant_response_json,'$.text'),1,240) AS response_text,json_extract(m.assistant_response_json,'$.id') AS invocation,(SELECT COALESCE(json_group_array(json_object('id',json_extract(c.value,'$.id'),'providerID',json_extract(c.value,'$.providerID'),'name',json_extract(c.value,'$.name'),'argumentsJSON',substr(CASE WHEN json_valid(json_extract(c.value,'$.argumentsJSON')) THEN (SELECT json_group_object(a.key,substr(CAST(a.value AS TEXT),1,512)) FROM json_each(json_extract(c.value,'$.argumentsJSON')) a WHERE a.key IN ('command','path','title','description','text','reason','agent_id','workspaceID')) ELSE '{}' END,1),'state',json_extract(c.value,'$.state'))),'[]') FROM json_each(m.tool_calls_json) c) AS tool_calls_json,json_extract(m.assistant_response_json,'$.producerMetadata') AS producer_metadata FROM \(owner.table) m WHERE m.\(owner.column)=? AND json_extract(m.assistant_response_json,'$.id') IS NOT NULL AND \(owner.preflight ? "m.workspace_id IS NULL" : "1") AND m.position>0 AND m.position\(comparison)? ORDER BY m.position \(order),m.id \(order) LIMIT ? OFFSET ?"
+            "SELECT m.id,m.input_key,m.root_input_key,m.position,m.request_message_id,m.created_at,m.state,m.input_kind,substr(json_extract(m.user_input_json,'$.text'),1,240) AS input_text,substr(json_extract(m.assistant_response_json,'$.text'),1,240) AS response_text,json_extract(m.assistant_response_json,'$.id') AS invocation,(SELECT COALESCE(json_group_array(json_object('id',json_extract(c.value,'$.id'),'providerID',json_extract(c.value,'$.providerID'),'name',json_extract(c.value,'$.name'),'argumentsJSON',substr(CASE WHEN json_valid(json_extract(c.value,'$.argumentsJSON')) THEN (SELECT json_group_object(a.key,substr(CAST(a.value AS TEXT),1,512)) FROM json_each(json_extract(c.value,'$.argumentsJSON')) a WHERE a.key IN ('command','path','title','description','text','reason','agent_id','workspaceID')) ELSE '{}' END,1),'state',json_extract(c.value,'$.state'))),'[]') FROM json_each(m.tool_calls_json) c) AS tool_calls_json,json_extract(m.assistant_response_json,'$.producerMetadata') AS producer_metadata FROM \(owner.table) m WHERE m.\(owner.column)=? AND json_extract(m.assistant_response_json,'$.id') IS NOT NULL AND \(filter) AND m.position>0 AND m.position\(comparison)? ORDER BY m.position \(order),m.id \(order) LIMIT ? OFFSET ?"
     }
     public func previews(
         ownerID id: String, after: UInt64 = 0, limit: Int = HistoryPaging.pageSize,
@@ -214,7 +323,7 @@ extension SQLiteWriterMessageRepository {
         try readPreviews(ownerID: id, after: nil, before: before, limit: limit, offset: 0)
     }
     private func readPreviews(
-        ownerID id: String, after: UInt64?, before: UInt64?, limit: Int, offset: Int
+        ownerID id: String, after: UInt64?, before: UInt64?, limit: Int, offset: Int, scope: Int64? = nil
     ) throws -> [WriterMessagePreview] {
         let bound = after ?? before ?? UInt64(Int64.max)
         guard bound <= Int64.max, (1...50).contains(limit), offset >= 0 else { throw RecordStorageError.invalidRecord }
@@ -222,17 +331,32 @@ extension SQLiteWriterMessageRepository {
         let comparison = descending ? (before == nil ? "<=" : "<") : ">"
         let ordinalComparison = descending ? comparison : "<="
         return try database.read { db in
-            let owner = try Self.owner(id, db: db)
+            var owner = try Self.owner(id, db: db)
+            var filter = owner.preflight ? Self.managementFilter : "1"
+            if let scope {
+                guard !owner.request,
+                    let block = try Row.fetchOne(
+                        db,
+                        sql: """
+                            WITH blocks AS (\(Self.taskBlocks)) SELECT * FROM blocks WHERE id=:task
+                            """, arguments: ["workspace": owner.key, "task": scope])
+                else { throw RecordStorageError.missingRecord }
+                let first: Int64 = block["first_id"]
+                let last: Int64 = block["last_id"]
+                filter = "m.workspace_id=\(owner.key) AND m.id BETWEEN \(first) AND \(last)"
+                owner = Owner(key: block["execution"], request: true)
+            }
             let args = StatementArguments(
                 [owner.key, Int64(bound)] + [Int64(limit), Int64(offset)])
             let preceding =
                 try Int.fetchOne(
                     db,
                     sql:
-                        "SELECT COUNT(*) FROM \(owner.table) m WHERE m.\(owner.column)=? AND json_extract(m.assistant_response_json,'$.id') IS NOT NULL AND \(owner.preflight ? "m.workspace_id IS NULL" : "1") AND m.position>0 AND m.position\(ordinalComparison)?",
+                        "SELECT COUNT(*) FROM \(owner.table) m WHERE m.\(owner.column)=? AND json_extract(m.assistant_response_json,'$.id') IS NOT NULL AND \(filter) AND m.position>0 AND m.position\(ordinalComparison)?",
                     arguments: StatementArguments([owner.key, Int64(bound)])) ?? 0
             return try Row.fetchAll(
-                db, sql: Self.previewSQL(owner: owner, comparison: comparison, descending: descending), arguments: args
+                db, sql: Self.previewSQL(owner: owner, filter: filter, comparison: comparison, descending: descending),
+                arguments: args
             )
             .enumerated().map { index, row in
                 let invocation: String? = row["invocation"]
@@ -263,7 +387,7 @@ extension SQLiteWriterMessageRepository {
     public func timelineCount(ownerID id: String) throws -> Int {
         try database.read { db in
             let owner = try Self.owner(id, db: db)
-            let sql = Self.previewSQL(owner: owner)
+            let sql = Self.previewSQL(owner: owner, filter: owner.preflight ? Self.managementFilter : "1")
             return try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM (\(sql))", arguments: [owner.key, -1, Int64.max, 0])
                 ?? 0
         }

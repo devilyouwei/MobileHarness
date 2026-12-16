@@ -118,9 +118,9 @@ func promptRenderingRejectsMalformedExpressions(body: String) throws {
         let catalog = try AssistantAgent.runtimeCapabilities(CapabilityRegistry(actions: [send]))
         let description = try AgentConfigurations.publicDescription(named: "Writer")
         let allowed = try AssistantContextState.systemPrompt(
-            catalog, tasks: nil, communication: configuration.communication, displayName: "Alo", tree: "")
+            catalog, communication: configuration.communication, displayName: "Alo", tree: "")
         let denied = try AssistantContextState.systemPrompt(
-            catalog, tasks: nil, communication: .empty, displayName: nil, tree: "")
+            catalog, communication: .empty, displayName: nil, tree: "")
         #expect(allowed.contains("on a phone. Your name is \"Alo\". Understand"))
         #expect(!denied.contains("Your name is"))
         #expect(allowed.contains("Agent ID=writer; description=" + description))
@@ -248,7 +248,7 @@ func assistantSystemPromptOrdersOutputShellTreeThenPeers(language: String) throw
         let catalog = try AssistantAgent.runtimeCapabilities(CapabilityRegistry(actions: [send]))
         let tree = "# System\n\nTree fixture"
         let prompt = try AssistantContextState.systemPrompt(
-            catalog, tasks: nil, communication: configuration.communication, displayName: nil, tree: tree)
+            catalog, communication: configuration.communication, displayName: nil, tree: tree)
         let shell = try ActionShellPrompt(language: language).markdown
         let delegation = try AgentPrompts.load(role: "Assistant", asset: "Delegation.json").render("heading")
         let output = try AgentPrompts.load(role: "Assistant", asset: "OutputProtocol.md").render(

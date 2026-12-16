@@ -173,9 +173,6 @@ struct NexArmTrackingModule: CapabilityModule {
 
 /// Typed effect substitutes for instance Node tests. Unconfigured effects fail explicitly.
 struct ClosureExpressionPort: ExpressionPresentationCapability {
-    func setReplyWaiting(_ enabled: Bool, requestID: String, invocation: any FunctionInput) async throws {
-        throw ActionExecutionError.invalidInvocation
-    }
     var onPresent: @Sendable (UIActions.Emotion, any FunctionInput) async throws -> Void = { _, _ in
         throw ActionExecutionError.invalidInvocation
     }

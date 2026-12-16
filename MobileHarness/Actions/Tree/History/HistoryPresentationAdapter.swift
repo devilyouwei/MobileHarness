@@ -21,7 +21,6 @@ public enum HistoryPresentationAdapter {
             metadata.turnCount = conversation.turnCount ?? conversation.turns.count
             metadata.latestUser = conversation.latestUser ?? conversation.turns.last.map { String($0.user.prefix(80)) }
             metadata.turns = []
-            metadata.taskCompressions = []
             return metadata
         }
         guard let current = records.first else { throw HistoryDetailError.unavailable }

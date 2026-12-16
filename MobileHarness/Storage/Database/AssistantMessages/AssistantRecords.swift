@@ -6,23 +6,14 @@ public enum AssistantHistoryError: Error, Equatable, Sendable {
     case busy, capacityExceeded, invalidRecord, missingTurn, emptyConversation, conflict
 }
 
-/// Recorded task, function catalog and sampled Actions State paths for one request.
+/// Recorded function catalog and sampled Actions State paths for one request.
 public struct AssistantDecisionMetadata: Codable, Sendable {
     public var delegateID: String? = nil
     public var states: [String]? = nil
-    public let taskID: String?
     public let mode: String
     public var catalogJSON: String
-    public let taskGoal: String?
-    public let execution: String?
-    public init(
-        taskID: String?, mode: String, catalogJSON: String, taskGoal: String? = nil,
-        execution: String? = nil, states: [String]? = nil
-    ) {
+    public init(mode: String, catalogJSON: String, states: [String]? = nil) {
         self.states = states
-        self.taskGoal = taskGoal
-        self.execution = execution
-        self.taskID = taskID
         self.mode = mode
         self.catalogJSON = catalogJSON
     }
@@ -76,7 +67,6 @@ public struct AssistantModelRequest: Codable, Sendable, Identifiable {
     public var input: String
     public var requestJSON: String
     public var historyOrder: UInt64 = 0
-    public var historyTaskID: String?
     public var decisionMetadata: AssistantDecisionMetadata?
     public var modelRequestStartedAt: Date?
     public var modelRequestCompletedAt: Date?
@@ -93,9 +83,8 @@ public struct AssistantModelRequest: Codable, Sendable, Identifiable {
     public var failureDiagnostic: ModelFailureDiagnostic?
     public init(
         id: String, input: String, requestJSON: String, decisionMetadata: AssistantDecisionMetadata? = nil,
-        historyTaskID: String? = nil, date: Date = Date()
+        date: Date = Date()
     ) {
-        self.historyTaskID = historyTaskID
         self.decisionMetadata = decisionMetadata
         self.id = id
         self.date = date
@@ -226,36 +215,10 @@ public struct AssistantHistoryReference: Codable, Sendable, Equatable, Hashable 
     }
 }
 
-/// A separately persisted terminal record. Summary is model-reported; status/failure are host facts.
-public struct AssistantTaskCompression: Codable, Sendable, Identifiable {
-    public var id: String { taskID }
-    public let taskID: String
-    public let goal: String
-    public let status: AssistantRecord.State
-    public let reportedSummary: String?
-    public let failure: String?
-    public let completedAt: Date
-    public let sources: [AssistantHistoryReference]
-    public let closedAtAction: Bool?
-    public init(
-        taskID: String, goal: String, status: AssistantRecord.State, reportedSummary: String?, failure: String?,
-        completedAt: Date, sources: [AssistantHistoryReference], closedAtAction: Bool? = nil
-    ) {
-        self.taskID = taskID
-        self.goal = goal
-        self.status = status
-        self.reportedSummary = reportedSummary
-        self.failure = failure
-        self.completedAt = completedAt
-        self.sources = sources
-        self.closedAtAction = closedAtAction
-    }
-}
-
 /// Structural read projection; callers own prompt selection and rendering.
-public enum AssistantHistoryItem: Sendable {
-    case request(input: AssistantRecord, request: AssistantModelRequest)
-    case task(AssistantTaskCompression)
+public struct AssistantHistoryItem: Sendable {
+    public let input: AssistantRecord
+    public let request: AssistantModelRequest
 }
 
 public struct AssistantConversation: Codable, Sendable, Identifiable {
@@ -270,7 +233,6 @@ public struct AssistantConversation: Codable, Sendable, Identifiable {
     public var latestUser: String?
     public var inputIDs: [String]?
     public var turns: [AssistantRecord] = []
-    public var taskCompressions: [AssistantTaskCompression] = []
     public init(id: String, createdAt: Date = Date()) {
         self.id = id
         self.createdAt = createdAt

@@ -5,7 +5,7 @@ import UI
 /// One immutable in-flight publication and one replaceable latest value, independent of reports.
 actor WriterIslandPresentation {
     enum Phase: String, Sendable {
-        case starting, running, waitingUser, paused, cancelling, completed, declined, failed, cancelled, interrupted
+        case starting, running, waitingUser, paused, cancelling, completed, failed, cancelled, interrupted
         var title: String {
             switch self {
             case .starting: "Preparing to write"
@@ -14,13 +14,12 @@ actor WriterIslandPresentation {
             case .paused: "Paused"
             case .cancelling: "Cancelling"
             case .completed: "Completed"
-            case .declined: "Declined"
             case .failed: "Failed"
             case .cancelled: "Cancelled"
             case .interrupted: "Interrupted"
             }
         }
-        var terminal: Bool { [.completed, .declined, .failed, .cancelled, .interrupted].contains(self) }
+        var terminal: Bool { [.completed, .failed, .cancelled, .interrupted].contains(self) }
     }
     typealias Sender = AgentIslandPublication.Sender
     private let publication = AgentIslandPublication()

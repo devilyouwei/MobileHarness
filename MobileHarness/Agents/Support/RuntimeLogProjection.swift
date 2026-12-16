@@ -150,7 +150,7 @@ extension ActionActivityItem {
             source: execution.source, inputID: execution.inputID,
             isInternal: [
                 "Avatar.print", "Avatar.beginReplyTurn", "Avatar.setTranscript",
-                "Avatar.finishTranscript", "Expression.setReplyWaiting", "Avatar.setVoiceState",
+                "Avatar.finishTranscript", "Avatar.setVoiceState",
                 "Speech.update", "UI.Island.present", "UI.Island.end",
                 "UI.Island.setPresentation",
             ].contains(execution.path.description),

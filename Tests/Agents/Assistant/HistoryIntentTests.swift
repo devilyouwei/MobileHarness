@@ -9,6 +9,7 @@ import PlatformKit
 import StorageChat
 import StorageCore
 import StorageSQLite
+import StorageTasks
 import Testing
 
 @testable import Actions
@@ -608,12 +609,11 @@ func summarizeRejectsCurrentAndMissingArchivesWithoutInference() async throws {
     try await agent.start()
     let input = UUID().uuidString
     try await agent.changeTask(
-        goal: "拍照并等待保存", summary: nil, sessionID: session, inputID: input, decisionID: nil)
+        .update("拍照并等待保存"), sessionID: session, inputID: input, decisionID: nil)
     let read = try await store.readCurrent()
     _ = try await store.begin(id: input, user: "帮我拍照", request: [], expecting: read.token, model: "fixture")
-    let historyTaskID = try #require(try await repository.snapshot().state.taskState?.activeTaskID)
     try await store.beginModelRequest(
-        .init(id: UUID().uuidString, input: "帮我拍照", requestJSON: "[]", historyTaskID: historyTaskID),
+        .init(id: UUID().uuidString, input: "帮我拍照", requestJSON: "[]"),
         for: input)
     try await store.append("照片已拍摄，要保存吗？", to: input)
     try await store.finish(input, state: .completed)
@@ -623,23 +623,16 @@ func summarizeRejectsCurrentAndMissingArchivesWithoutInference() async throws {
     #expect(state.archive?.current.latestUser == "帮我拍照")
     let currentRecords = try HistoryPresentationAdapter.conversation((try await store.snapshot()).current)
     #expect(
-        ConversationHistoryPresentation.turns(currentRecords).filter { $0.historyTaskID == historyTaskID }
+        ConversationHistoryPresentation.turns(currentRecords)
             .count == 1)
     try await agent.changeTask(
-        goal: nil, summary: "用户开始新对话", sessionID: session, inputID: UUID().uuidString, decisionID: nil)
+        .finish("用户开始新对话"), sessionID: session, inputID: UUID().uuidString, decisionID: nil)
     let archived = try #require(try await store.startNew())
     #expect(archived.turns.first?.id == input)
-    #expect(archived.taskCompressions.first?.taskID == historyTaskID)
-    #expect(archived.taskCompressions.first?.status == .completed)
-    #expect(try await repository.snapshot().state.taskState?.tasks.isEmpty == true)
+    #expect(try await store.tasks.history(agent: "assistant", before: nil, limit: 1).first?.summary == "用户开始新对话")
     let archivedRecords = try HistoryPresentationAdapter.conversation(try await store.conversation(archived.id))
     let archivedItems = ConversationHistoryPresentation.timeline(archivedRecords)
-    guard case .task(let savedTask, let sources) = try #require(archivedItems.first) else {
-        Issue.record("Archived conversation must retain ended Task and full request source")
-        return
-    }
-    #expect(savedTask.taskID == historyTaskID && savedTask.status == .completed)
-    #expect(sources.count == 1 && sources[0].raw == "照片已拍摄，要保存吗？")
+    #expect(archivedItems.count == 1)
     state.present(try await HistoryPresentationAdapter.listPresentation(store), status: nil)
     #expect(state.archive?.current.turns.isEmpty == true)
     #expect(state.archive?.past.first?.turns.isEmpty == true)
@@ -652,7 +645,7 @@ func summarizeRejectsCurrentAndMissingArchivesWithoutInference() async throws {
     let current = try await store.readCurrent()
     let reads = HistoryReadFixture { query in
         guard case .conversation(let id) = query else { throw CommunicationError.invalidPayload }
-        return .conversation(try await store.page(id))
+        return try await HistoryFullReadService(store: store).read(.conversation(id))
     }
     let session = UUID().uuidString
     let runtime = try await intentRuntime(
@@ -826,7 +819,7 @@ func cancellingAUIReadJoinsWorkAndKeepsTheAgentConsumerAvailable() async throws 
 @Test(.actionCatalog) @MainActor func logClearingTravelsFromUIThroughMemoryAndActionsToSQLite() async throws {
     let database = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.assistantTasks,
+        repository: database.assistantMessages, tasks: database.agentTasks,
         conversations: database.assistantConversations, logs: database.logs)
     let store = AssistantHistoryStore(records: records)
     var requestIDs: [String] = []
@@ -852,7 +845,7 @@ func cancellingAUIReadJoinsWorkAndKeepsTheAgentConsumerAvailable() async throws 
         mutations: mutations,
         reads: HistoryReadFixture { query in
             guard case .message(let id) = query else { throw CommunicationError.invalidPayload }
-            return .conversation(try await store.message(id))
+            return try await HistoryFullReadService(store: store).read(.message(id))
         }, uiHistory: ui.history)
     try await runtime.prepareForInteraction()
     _ = try await ui.history.requests.submit(.clearLogs(requestIDs[0]))
@@ -873,4 +866,121 @@ func cancellingAUIReadJoinsWorkAndKeepsTheAgentConsumerAvailable() async throws 
     await ui.stop()
     await mutations.shutdown()
     try await database.shutdown()
+}
+
+@Test func assistantHistoryShowsTaskBoundariesWithoutReplacingRequests() async throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+    defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: url.path + suffix) } }
+    func history(_ db: SQLiteRepositories) throws -> AssistantHistoryStore {
+        AssistantHistoryStore(
+            records: try AssistantRecordStore(
+                repository: db.assistantMessages, tasks: db.agentTasks,
+                conversations: db.assistantConversations, logs: db.logs))
+    }
+    let db = try SQLiteRepositories(url: url)
+    let store = try history(db)
+    let session = "main"
+    let tasks = db.agentTasks
+    var first = ""
+    let count = HistoryPaging.pageSize + 5
+    for i in 0..<count {
+        let input = "input-\(i)"
+        let id = "round-\(i)"
+        _ = try await store.admitUserInput(id: input, user: input, model: "fixture")
+        var request = AssistantModelRequest(id: id, input: input, requestJSON: "[]")
+        request.producerMetadata = ["sessionID": i == 3 ? "other" : session]
+        try await store.beginModelRequest(request, for: input)
+        if i == 1 {
+            first = try tasks.update(session: session, agent: "assistant", text: "Plan", requestID: id)
+            try tasks.update(session: session, agent: "writer", text: "Private", requestID: id)
+        } else if i == 2 {
+            try tasks.update(session: session, agent: "assistant", text: "Add details", requestID: id)
+        } else if i == count - 5 {
+            try tasks.end(session: session, agent: "assistant", id: first, outcome: .completed("Done"), requestID: id)
+        } else if i == count - 4 {
+            let task = try tasks.update(session: session, agent: "assistant", text: "Draft", requestID: id)
+            try tasks.end(
+                session: session, agent: "assistant", id: task, outcome: .cancelled("Withdrawn"), requestID: id)
+        } else if i == count - 3 {
+            let task = try tasks.update(session: session, agent: "assistant", text: "Retry", requestID: id)
+            try tasks.end(session: session, agent: "assistant", id: task, outcome: .failed("Limit"), requestID: nil)
+        }
+        try await store.append("reply", to: input)
+        try await store.finish(input, state: .completed)
+    }
+    let dialog = try await store.readCurrent().current.id
+    try await db.shutdown()
+    let reopened = try SQLiteRepositories(url: url)
+    let reads = HistoryFullReadService(store: try history(reopened))
+    guard case .conversation(var page) = try await reads.read(.conversation(dialog)) else {
+        Issue.record("Missing first page")
+        return
+    }
+    let initial = ConversationHistoryPresentation.timeline(page)
+    #expect(initial.count == HistoryPaging.pageSize)
+    #expect(initial.flatMap(\.opening).map(\.requirements) == [["Plan", "Add details"]])
+    #expect(initial.flatMap(\.closing).isEmpty)
+    #expect(!initial[0].inTask && initial[1].inTask && !initial[3].inTask && initial[4].inTask)
+    let cursor = try #require(page.nextPosition)
+    guard case .conversation(let next) = try await reads.read(.page(id: dialog, after: cursor)) else {
+        Issue.record("Missing next page")
+        return
+    }
+    try page.appendPage(next)
+    let rows = try await ConversationHistoryPresentation.timelineOffMain(page)
+    #expect(rows.map(\.id) == (0..<count).map { "round-\($0)" })
+    #expect(rows.flatMap(\.opening).map(\.requirements) == [["Plan", "Add details"], ["Draft"], ["Retry"]])
+    #expect(rows.flatMap(\.closing).map(\.status) == [.completed, .cancelled, .failed])
+    #expect(rows.flatMap(\.closing).compactMap(\.result) == ["Done", "Withdrawn", "Limit"])
+    #expect(rows[count - 4].opening.first?.id == rows[count - 4].closing.first?.id)
+    #expect(rows[count - 3].inTask && !rows[count - 2].inTask && !rows[count - 1].inTask)
+    try await reopened.shutdown()
+}
+
+@Test func assistantHistoryHighlightsOnlyAnchoredRunningTasks() async throws {
+    let store = AssistantHistoryStore()
+    let tasks = store.tasks
+    try await tasks.update(session: "other", agent: "assistant", text: "No dispatch", requestID: nil)
+    for id in ["first", "next"] {
+        _ = try await store.admitUserInput(id: id, user: "same text", model: "fixture")
+        var request = AssistantModelRequest(id: id, input: "same text", requestJSON: "[]")
+        request.producerMetadata = ["sessionID": "main"]
+        try await store.beginModelRequest(request, for: id)
+        try await store.append("reply", to: id)
+        try await store.finish(id, state: .completed)
+    }
+    try await tasks.update(session: "main", agent: "assistant", text: "In progress", requestID: "first")
+    let reads = HistoryFullReadService(store: store)
+    let dialog = try await store.readCurrent().current.id
+    guard case .conversation(let page) = try await reads.read(.conversation(dialog)) else {
+        Issue.record("Missing task history")
+        return
+    }
+    let rows = ConversationHistoryPresentation.timeline(page)
+    #expect(rows.flatMap(\.opening).map(\.status) == [.running])
+    #expect(rows.map(\.inTask) == [true, true])
+    #expect(rows.flatMap(\.closing).isEmpty)
+}
+
+@Test func sharedTaskChangesAnchorBothRolesAndKeepTerminalResults() async throws {
+    let tasks: any AgentTaskRepository = MemoryAgentTaskRepository()
+    try await tasks.apply(.update("Plan"), session: "s", agent: "assistant", requestID: "a1")
+    try await tasks.apply(.update("Draft"), session: "s", agent: "writer", requestID: "w1")
+    try await tasks.apply(.update("Revise"), session: "s", agent: "writer", requestID: "w2")
+    let visible = try await tasks.list(session: "s")
+    #expect(visible.map(\.agent) == ["assistant", "writer"])
+    #expect(visible.last?.requirements == ["Draft", "Revise"])
+    await #expect(throws: RecordStorageError.self) {
+        try await tasks.apply(.finish("Wrong session"), session: "other", agent: "writer", requestID: "w3")
+    }
+    try await tasks.apply(.cancel("Withdrawn"), session: "s", agent: "assistant", requestID: "a2")
+    #expect(try await tasks.list(session: "s").map(\.agent) == ["writer"])
+    try await tasks.apply(.finish("Published"), session: "s", agent: "writer", requestID: "w4")
+    try await tasks.settle(session: "s", agent: "writer", outcome: .failed("Late cleanup"), ifActive: true)
+    #expect(try await tasks.list(session: "s").isEmpty)
+    let writer = try #require(try await tasks.boundaries(agent: "writer", requestIDs: ["w4"]).first)
+    #expect(writer.startRequestID == "w1" && writer.endRequestID == "w4")
+    #expect(writer.status == .completed && writer.summary == "Published" && writer.reason == nil)
+    let assistant = try #require(try await tasks.boundaries(agent: "assistant", requestIDs: ["a1"]).first)
+    #expect(assistant.status == .cancelled && assistant.reason == "Withdrawn" && assistant.endRequestID == "a2")
 }

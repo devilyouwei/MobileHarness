@@ -14,9 +14,8 @@ extension AssistantChatWorker where State == AssistantContextState {
         }
         do {
             defer { inputAdmission.release() }
-            let goal = try await contextRepository.snapshot().state.taskState?.activeTaskID
             try Task.checkCancellation()
-            guard goal == nil, triggerTurnIsIdle, !inputAdmission.hasWaitingAdmissions, invocation.canStart()
+            guard taskSessions.isEmpty, triggerTurnIsIdle, !inputAdmission.hasWaitingAdmissions, invocation.canStart()
             else { return .busy }
         }
         try await work(invocation)

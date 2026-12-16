@@ -26,6 +26,33 @@
             settings.tap()
             XCTAssertTrue(app.buttons["settings.writer.records"].waitForExistence(timeout: 20), app.debugDescription)
         }
+        func testWriterInbox() throws {
+            let app = XCUIApplication(bundleIdentifier: "dev.mobileharness.app")
+            app.launchArguments += ["-application.language", "en"]
+            app.launch()
+            defer { app.terminate() }
+            openSettings(app)
+            app.buttons["settings.writer.records"].tap()
+            let inbox = app.buttons["writer.inbox"]
+            XCTAssertTrue(inbox.waitForExistence(timeout: 10))
+            inbox.tap()
+            XCTAssertTrue(app.navigationBars["Incoming messages"].waitForExistence(timeout: 10))
+            let incoming = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "writer.inbox."))
+                .firstMatch
+            XCTAssertTrue(incoming.waitForExistence(timeout: 10))
+            XCTAssertTrue(incoming.label.contains("Find a workspace"), incoming.label)
+            capture("writer-inbox", app: app)
+            incoming.tap()
+            let requests = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "writer.request."))
+            XCTAssertTrue(requests.firstMatch.waitForExistence(timeout: 10))
+            XCTAssertEqual(requests.count, 1)
+            XCTAssertFalse(
+                app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "writer.edit.")).firstMatch.exists)
+            capture("writer-management", app: app)
+            requests.firstMatch.tap()
+            assertRequestHasNoDelegationLink(app)
+        }
+
         func testDelegationWorkspaceSeparation() throws {
             let app = XCUIApplication(bundleIdentifier: "dev.mobileharness.app")
             app.launchArguments += ["-application.language", "en"]
@@ -33,40 +60,9 @@
             defer { app.terminate() }
             openSettings(app)
             app.buttons["settings.writer.records"].tap()
-            XCTAssertTrue(app.buttons["writer.delegations"].waitForExistence(timeout: 15))
             XCTAssertTrue(app.staticTexts["No active workspace"].waitForExistence(timeout: 10))
-            XCTAssertTrue(app.staticTexts["0 workspaces"].exists)
-            capture("writer-separated-overview", app: app)
-            app.buttons["writer.delegations"].tap()
-            XCTAssertTrue(app.navigationBars["Assignments"].waitForExistence(timeout: 10))
-            let delegations = app.buttons.matching(
-                NSPredicate(format: "identifier BEGINSWITH %@", "writer.delegation."))
-            XCTAssertTrue(delegations.firstMatch.waitForExistence(timeout: 10))
-            XCTAssertTrue(delegations.firstMatch.label.contains("Pagination fixture delegation 25"))
-            let delegation = delegations.matching(
-                NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "writer.delegation.", "Create")
-            )
-            .firstMatch
-            XCTAssertFalse(delegation.isHittable)
-            for _ in 0..<25 where !delegation.isHittable { app.swipeUp() }
-            XCTAssertTrue(delegation.isHittable, app.debugDescription)
-            XCTAssertFalse(app.buttons["Load more"].exists)
-            delegation.tap()
-            XCTAssertTrue(app.staticTexts["Original input"].waitForExistence(timeout: 10))
-            XCTAssertTrue(app.staticTexts["Workspace entry"].exists)
-            capture("writer-delegation-detail", app: app)
-            let preflight = app.buttons.matching(
-                NSPredicate(format: "identifier BEGINSWITH %@", "writer.preflight.request.")
-            )
-            .firstMatch
-            for _ in 0..<10 where !preflight.isHittable { app.swipeUp() }
-            XCTAssertTrue(preflight.isHittable)
-            preflight.tap()
-            assertRequestHasNoDelegationLink(app)
-            app.navigationBars.buttons.element(boundBy: 0).tap()
-            XCTAssertTrue(app.navigationBars["Assignment details"].exists)
-            app.navigationBars.buttons.element(boundBy: 0).tap()
-            app.navigationBars.buttons.element(boundBy: 0).tap()
+            XCTAssertFalse(app.buttons["writer.delegations"].exists)
+            capture("writer-overview", app: app)
             let workspace = app.buttons.matching(
                 NSPredicate(format: "identifier BEGINSWITH %@", "writer.workspace.workspace_")
             )
@@ -74,26 +70,69 @@
             XCTAssertTrue(workspace.waitForExistence(timeout: 10))
             workspace.tap()
             XCTAssertTrue(app.navigationBars["Workspace"].waitForExistence(timeout: 10))
+            let edits = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "writer.edit."))
             let messages = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "writer.request."))
-            XCTAssertTrue(messages.firstMatch.waitForExistence(timeout: 10))
-            XCTAssertTrue(messages.firstMatch.label.contains("Round 40"), messages.firstMatch.label)
-            let row = messages.matching(
-                NSPredicate(format: "label CONTAINS %@", "Round 1")
-            ).firstMatch
-            XCTAssertFalse(row.isHittable)
-            for _ in 0..<25 where !row.isHittable { app.swipeUp() }
-            XCTAssertTrue(row.isHittable, app.debugDescription)
-            XCTAssertFalse(app.buttons["Load more"].exists)
-            XCTAssertFalse(app.staticTexts["Assignment 1"].exists)
-            capture("writer-workspace-last-page", app: app)
-            let identity = row.identifier
-            row.tap()
+            XCTAssertTrue(edits.firstMatch.waitForExistence(timeout: 10))
+            XCTAssertTrue(edits.firstMatch.label.contains("Retry limit reached"), edits.firstMatch.label)
+            XCTAssertFalse(messages.firstMatch.exists)
+            capture("writer-edit-outcomes", app: app)
+            let original = edits.matching(NSPredicate(format: "label CONTAINS %@", "Published page")).firstMatch
+            // The floating search bar can cover the center of a partially visible button
+            // even when XCTest reports the exposed edge as hittable.
+            let search = app.searchFields.firstMatch
+            func visibleAboveSearch(_ row: XCUIElement) -> Bool {
+                guard row.exists, row.isHittable else { return false }
+                return !search.exists || search.frame.midY < app.frame.midY || row.frame.maxY <= search.frame.minY
+            }
+            for _ in 0..<24 {
+                if visibleAboveSearch(original) { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(original.isHittable, app.debugDescription)
+            let header = app.buttons[original.identifier]
+            header.tap()
+            let expanded = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "value == %@", "Expanded"), object: header)
+            XCTAssertEqual(XCTWaiter.wait(for: [expanded], timeout: 5), .completed)
+            capture("writer-edit-open", app: app)
+            for _ in 0..<4 {
+                if visibleAboveSearch(messages.firstMatch) { break }
+                app.swipeUp()
+            }
+            let first = messages.firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 10))
+            XCTAssertTrue(first.label.contains("Round 1"), first.label)
+            XCTAssertTrue(app.staticTexts["2. Add header"].exists)
+            capture("writer-edit-expanded", app: app)
+            let identity = first.identifier
+            first.tap()
             assertRequestHasNoDelegationLink(app)
-            capture("writer-request-without-delegation-link", app: app)
             app.navigationBars.buttons.element(boundBy: 0).tap()
             XCTAssertTrue(app.buttons[identity].waitForExistence(timeout: 10))
-            XCTAssertFalse(app.buttons["Load more"].exists)
-            capture("writer-pages-preserved-after-back", app: app)
+            capture("writer-edit-preserved", app: app)
+        }
+        func testSearchWriterEdits() throws {
+            let app = XCUIApplication(bundleIdentifier: "dev.mobileharness.app")
+            app.launchArguments += ["-application.language", "en"]
+            app.launch()
+            defer { app.terminate() }
+            openSettings(app)
+            app.buttons["settings.writer.records"].tap()
+            let workspace = app.buttons.matching(
+                NSPredicate(format: "identifier BEGINSWITH %@", "writer.workspace.workspace_")
+            ).firstMatch
+            XCTAssertTrue(workspace.waitForExistence(timeout: 10))
+            workspace.tap()
+            let search = app.searchFields.firstMatch
+            XCTAssertTrue(search.waitForExistence(timeout: 10))
+            search.tap()
+            search.typeText("Add header")
+            let result = app.buttons.matching(
+                NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "writer.edit.", "Published page")
+            ).firstMatch
+            XCTAssertTrue(result.waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["writer.edit.task_22"].exists)
+            capture("writer-edit-search", app: app)
         }
         func testAppOwnedSettingsPages() throws {
             let app = XCUIApplication(bundleIdentifier: "dev.mobileharness.app")
@@ -104,6 +143,7 @@
             XCTAssertTrue(app.buttons["settings.assistant.records"].waitForExistence(timeout: 10))
             XCTAssertTrue(app.buttons["settings.writer.records"].exists)
             XCTAssertFalse(app.buttons["settings.agent.records"].exists)
+            XCTAssertFalse(app.buttons["settings.tasks.records"].exists)
             XCTAssertTrue(app.navigationBars["Settings"].exists)
             let userEntries: [(String, String)] = [
                 ("settings.user.album", "Album"),
@@ -174,6 +214,9 @@
                 app.buttons["header.closeButton"].tap()
             }
             app.navigationBars.buttons.element(boundBy: 0).tap()
+            let edit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "writer.edit.")).firstMatch
+            XCTAssertTrue(edit.waitForExistence(timeout: 10))
+            edit.tap()
             let request = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "writer.request."))
                 .firstMatch
             if !request.exists { app.swipeUp() }

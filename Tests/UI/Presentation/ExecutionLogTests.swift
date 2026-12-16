@@ -246,23 +246,42 @@ func homeCaptionsKeepFixedDisjointRoleRegions(viewportHeight: CGFloat) {
     #expect(state.visibleActions.map(\.id) == ["custom"])
 }
 
-@Test @MainActor func stateVariablesSortByRecentChangeWithEmptyOnesLast() async {
+@Test @MainActor func stateVariablesTrackTextAndImageChangesUntilDismissed() async {
     let state = RuntimeLogState()
     let box = Mutex<[StateVariableItem]>([])
     state.provideStateVariables { box.withLock { $0 } }
     let early = Date(timeIntervalSince1970: 100)
     box.withLock {
         $0 = [
-            .init(path: "Camera.preview", category: .image, value: nil),
+            .init(path: "Camera.preview", category: .image, value: "[]", images: [Data([1])]),
             .init(path: "Speech.speaking", category: .container, value: "{\"enabled\":true}", writtenAt: early),
             .init(path: "Camera.status", category: .container, value: "{\"on\":false}"),
         ]
     }
     await state.refreshStateVariables(now: Date(timeIntervalSince1970: 200))
-    #expect(state.stateVariables.map(\.path) == ["Speech.speaking", "Camera.status", "Camera.preview"])
+    #expect(state.stateVariables.map(\.path) == ["Speech.speaking", "Camera.preview", "Camera.status"])
     box.withLock {
         $0[2] = .init(path: "Camera.status", category: .container, value: "{\"on\":true}")
     }
     await state.refreshStateVariables(now: Date(timeIntervalSince1970: 300))
     #expect(state.stateVariables.map(\.path) == ["Camera.status", "Speech.speaking", "Camera.preview"])
+    box.withLock {
+        $0[0] = .init(path: "Camera.preview", category: .image, value: "[]", images: [Data([2])])
+    }
+    await state.refreshStateVariables(now: Date(timeIntervalSince1970: 400))
+    #expect(state.stateVariables.first?.images == [Data([2])])
+    state.clearStateVariables()
+    #expect(state.stateVariables.isEmpty)
+    await state.refreshStateVariables()
+    #expect(state.stateVariables.first?.path == "Speech.speaking")
+}
+
+@Test @MainActor func clearedStateLogRejectsLateImages() async {
+    let log = RuntimeLogState()
+    log.provideStateVariables { [weak log] in
+        log?.clearStateVariables()
+        return [.init(path: "Camera.preview", category: .image, value: "[]", images: [Data([1])])]
+    }
+    await log.refreshStateVariables()
+    #expect(log.stateVariables.isEmpty)
 }

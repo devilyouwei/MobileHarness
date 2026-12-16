@@ -6,15 +6,15 @@ Assistant exposes typed admission for a role-owned foreground workflow. The appl
 
 ```swift
 let speaking = ActionIdentifier(domain: "Speech", module: "", function: "speaking")
-let currentTask = ActionIdentifier(domain: "Task", module: "", function: "current")
+let currentTask = ActionIdentifier(domain: "Task", module: "", function: "list")
 
 AgentTriggerRule(
     id: "taskReady",
     observedPaths: [speaking, currentTask],
     matches: { sample in
         let policy = try sample.value(SpeakingPolicySnapshot.self, at: speaking)
-        let task = try sample.value(ForegroundTaskSnapshot?.self, at: currentTask)
-        return policy.enabled && task == nil
+        let task = try sample.value([ActiveAgentTask].self, at: currentTask)
+        return policy.enabled && !task.contains { $0.agent == "assistant" }
     },
     run: { invocation in
         try await workflow.recordReadiness(invocation.occurrenceID)

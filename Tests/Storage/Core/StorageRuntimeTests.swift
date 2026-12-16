@@ -59,7 +59,8 @@ private func waitForStorageClosed(_ storage: SQLiteDatabaseStorage) async throws
         await #expect(throws: RecordStorageError.closed) { try await storage.start() }
         await #expect(throws: RecordStorageError.closed) { try await repositories.devices.nativeDevice(device) }
         await #expect(throws: RecordStorageError.closed) {
-            try await repositories.assistantTasks.createTask(dialog: "dialog_1", agent: "assistant", goal: "late")
+            try await repositories.agentTasks.update(
+                session: "dialog_1", agent: "assistant", text: "late", requestID: nil)
         }
         let replacement = SQLiteDatabaseFactory.make(databaseURL: url)
         try await replacement.start()
@@ -76,10 +77,11 @@ private func waitForStorageClosed(_ storage: SQLiteDatabaseStorage) async throws
         let url = root.appendingPathComponent("records.sqlite")
         let seed = try SQLiteRepositories(url: url)
         let dialog = try await seed.assistantConversations.current()
-        let task = try await seed.assistantTasks.createTask(dialog: dialog.id, agent: "assistant", goal: "interrupted")
+        let task = try await seed.agentTasks.update(
+            session: dialog.id, agent: "assistant", text: "interrupted", requestID: nil)
         let identity = AssistantMessageIdentity(
             clientID: "old-response", inputID: "old-input", role: "assistant", kind: "response", order: 1,
-            date: Date(), taskID: task)
+            date: Date())
         let id = try seed.assistantMessages.beginMessage(dialog: dialog.id, identity: identity)
         try await seed.shutdown()
         let storage = SQLiteDatabaseFactory.make(databaseURL: url)
@@ -87,9 +89,9 @@ private func waitForStorageClosed(_ storage: SQLiteDatabaseStorage) async throws
         let chat = try storage.repositories().assistantMessages
         let message = try #require(try await chat.messages(dialog: dialog.id, after: nil).first)
         #expect(message.id == id && message.state == "interrupted")
-        let data = try await storage.repositories().assistantTasks.compressionData(dialog: dialog.id)
-        #expect(data.isEmpty)
-        #expect(try await storage.repositories().assistantTasks.taskSources(task).map(\.requestID) == ["old-response"])
+        let result = try await storage.repositories().agentTasks.history(agent: "assistant", before: nil, limit: 1)
+            .first
+        #expect(result?.id == task && result?.status == .failed && result?.summary == nil)
         let live = try await chat.beginMessage(
             dialog: dialog.id,
             identity: .init(
@@ -202,7 +204,7 @@ private func waitForStorageClosed(_ storage: SQLiteDatabaseStorage) async throws
         try await storage.start()
         let address = try records.database.read { db in
             var statement: OpaquePointer?
-            let code = sqlite3_prepare_v2(db.sqliteConnection, "SELECT * FROM assistant_tasks", -1, &statement, nil)
+            let code = sqlite3_prepare_v2(db.sqliteConnection, "SELECT * FROM agent_tasks", -1, &statement, nil)
             guard code == SQLITE_OK, let statement else { throw StorageRuntimeFixtureError.open }
             return Int(bitPattern: statement)
         }
@@ -239,9 +241,9 @@ private func waitForStorageClosed(_ storage: SQLiteDatabaseStorage) async throws
             .init(
                 id: "consumer", dependencies: ["storage"], start: { throw StorageRuntimeFixtureError.consumer },
                 stop: {
-                    cleanupTask = try await storage.repositories().assistantTasks.createTask(
-                        dialog: try await storage.repositories().assistantConversations.current().id,
-                        agent: "assistant", goal: "cleanup")
+                    cleanupTask = try await storage.repositories().agentTasks.update(
+                        session: try await storage.repositories().assistantConversations.current().id,
+                        agent: "assistant", text: "cleanup", requestID: nil)
                 }),
         ])
         do {

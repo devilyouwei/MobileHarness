@@ -46,7 +46,7 @@ import UI
         let url = root.appendingPathComponent("records.sqlite")
         let database = try SQLiteRepositories(url: url)
         let records = try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.assistantTasks,
+            repository: database.assistantMessages, tasks: database.agentTasks,
             conversations: database.assistantConversations, logs: database.logs)
         let history = AssistantHistoryStore(records: records)
         let snapshot = try await history.readCurrent()
@@ -77,14 +77,16 @@ import UI
         ).compactMap(\.first)
         #expect(
             tables == [
-                "agent_messages", "assistant_conversations",
-                "assistant_messages", "assistant_tasks", "devices", "invocation_evidence",
+                "agent_messages", "agent_tasks", "assistant_conversations",
+                "assistant_messages", "devices", "invocation_evidence",
                 "listening_dialogs", "media_files",
-                "model_request_log", "workspace_files", "writer_executions",
-                "writer_messages", "writer_workspaces",
+                "model_request_log", "workspace_files",
+                "writer_messages", "writer_request_scopes", "writer_workspaces",
             ])
         #expect(try schemaRows(url, "SELECT COUNT(*) FROM assistant_messages") == [["2"]])
-        #expect(try schemaRows(url, "SELECT COUNT(*) FROM assistant_messages") == [["2"]])
+        #expect(
+            try schemaRows(url, "SELECT name FROM pragma_table_info('assistant_messages') WHERE name='task_id'").isEmpty
+        )
         #expect(
             try schemaRows(url, "SELECT user_input_json || assistant_response_json FROM assistant_messages").allSatisfy
             {
@@ -125,7 +127,7 @@ import UI
         let url = root.appendingPathComponent("records.sqlite")
         let database = try SQLiteRepositories(url: url)
         let records = try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.assistantTasks,
+            repository: database.assistantMessages, tasks: database.agentTasks,
             conversations: database.assistantConversations, logs: database.logs)
         let history = AssistantHistoryStore(records: records)
         let uuid = try await beginLoggedFixture(history, input: "original")
@@ -152,7 +154,7 @@ import UI
 
         let reopened = try SQLiteRepositories(url: url)
         let restored = try AssistantRecordStore(
-            repository: reopened.assistantMessages, tasks: reopened.assistantTasks,
+            repository: reopened.assistantMessages, tasks: reopened.agentTasks,
             conversations: reopened.assistantConversations, logs: reopened.logs)
         let detail = try await restored.message(requestID)
         let view = try JSONDecoder().decode(HistoryConversation.self, from: JSONEncoder().encode(detail))
@@ -193,7 +195,7 @@ import UI
     @Test func completeRequestLogsClearWholeLibraryAcrossAgentsAndFenceBusinessCheckpoints() async throws {
         let database = try SQLiteRepositories.temporary()
         let assistantRecords = try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.assistantTasks,
+            repository: database.assistantMessages, tasks: database.agentTasks,
             conversations: database.assistantConversations, logs: database.logs)
         let assistant = AssistantHistoryStore(records: assistantRecords)
         _ = try await beginLoggedFixture(assistant, input: "assistant-input")
@@ -298,7 +300,7 @@ import UI
 @Test func rawRoundPaginationPreservesAllNestedRequestsAndOriginalInputs() async throws {
     let database = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.assistantTasks,
+        repository: database.assistantMessages, tasks: database.agentTasks,
         conversations: database.assistantConversations, logs: database.logs)
     let history = AssistantHistoryStore(records: records)
     let dialog = try await history.readCurrent().current.id
@@ -369,13 +371,13 @@ func storageSyntheticWriterUIFixture() async throws {
     let database = try await workspaceFixtureRepositories()
     let task = try await database.writerExecutions.workspace("workspace_1", agent: "writer")
     let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.assistantTasks,
+        repository: database.assistantMessages, tasks: database.agentTasks,
         conversations: database.assistantConversations, logs: database.logs)
     let history = AssistantHistoryStore(records: records)
     let snapshot = try await history.readCurrent()
     _ = try await history.begin(
         id: "writer-report", user: "Writer completed", request: [], expecting: snapshot.token, model: "fixture")
-    var metadata = AssistantDecisionMetadata(taskID: task.id, mode: "writer.event", catalogJSON: "{}")
+    var metadata = AssistantDecisionMetadata(mode: "writer.event", catalogJSON: "{}")
     metadata.delegateID = try await database.writerExecutions.requests(task.id, agent: "writer").first?.delegateID
     try await history.beginModelRequest(
         .init(id: UUID().uuidString, input: "Writer completed", requestJSON: "[]", decisionMetadata: metadata),
@@ -414,102 +416,6 @@ func storageSyntheticWriterUIFixture() async throws {
     #expect((events[1]["call"] as? [String: Any])?["argumentsJSON"] as? String == arguments)
 }
 
-@Test func newTaskRequestInvalidatesAnEarlierSummaryAtAdmission() async throws {
-    let database = try SQLiteRepositories.temporary()
-    let dialog = try await database.assistantConversations.current()
-    let task = try await database.assistantTasks.createTask(dialog: dialog.id, agent: "assistant", goal: "Task")
-    let first = UUID().uuidString
-    let input = UUID().uuidString
-    let response = AssistantMessageRecord(
-        clientID: first, inputID: input, role: "assistant", kind: "response", order: 1, date: Date(), body: "First",
-        state: "completed", taskID: task, detail: Data("{}".utf8))
-    let compression = AssistantTaskCompression(
-        taskID: task, goal: "Task", status: .completed, reportedSummary: "Done", failure: nil, completedAt: Date(),
-        sources: [.init(inputID: input, requestID: first)])
-    try await database.assistantMessages.save(
-        dialog: dialog.id, revision: 1, messages: [response],
-        summaries: [
-            .init(
-                id: task, goal: "Task", status: "completed", summary: "Done", failure: nil, finishedAt: Date(),
-                sources: [first], detail: JSONEncoder().encode(compression))
-        ])
-    #expect(try await database.assistantTasks.compressionData(dialog: dialog.id).count == 1)
-    _ = try await database.assistantMessages.beginMessage(
-        dialog: dialog.id,
-        identity: .init(
-            clientID: UUID().uuidString, inputID: input, role: "assistant", kind: "response", order: 2, date: Date(),
-            taskID: task))
-    #expect(try await database.assistantTasks.compressionData(dialog: dialog.id).isEmpty)
-    #expect(try await database.assistantMessages.previews(dialog: dialog.id).count == 2)
-    try await database.shutdown()
-}
-
-@Test func foregroundTaskAssignmentMovesReservedRequestWithoutLosingEarlierReACT() async throws {
-    let database = try SQLiteRepositories.temporary()
-    let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.assistantTasks,
-        conversations: database.assistantConversations, logs: database.logs)
-    let history = AssistantHistoryStore(records: records)
-    let initial = try await history.readCurrent()
-    let input = UUID().uuidString
-    _ = try await history.begin(id: input, user: "帮我拍张照", request: [], expecting: initial.token, model: "fixture")
-    let load = UUID().uuidString
-    try await history.beginModelRequest(.init(id: load, input: "帮我拍张照", requestJSON: "[]"), for: input)
-    try await history.append("<loadSkills skills='[\"photography\"]'/>", to: input)
-    try await history.finishModelRequest(input, reason: "stop")
-    let starting = UUID().uuidString
-    try await history.beginModelRequest(.init(id: starting, input: "Skill loaded", requestJSON: "[]"), for: input)
-    let address = try #require(try await history.snapshot().current.turns.first?.modelRequests?.last?.messageID)
-    let task = try await database.assistantTasks.createTask(
-        dialog: initial.current.id, agent: "assistant", goal: "拍照并等待处理")
-    var captured = try await history.snapshot()
-    try captured.assignHistoryTask(task, inputID: input, requestID: starting)
-    captured.current.turns[0].modelRequests?[1].state = .completed
-    captured.current.turns[0].modelRequests?[1].response = "<task.start description=\"拍照并等待处理\"/>"
-    try await records.saveCurrent(.init(conversation: captured.current, revision: captured.revision))
-    // The same checkpoint can be retried without moving or duplicating the reserved request again.
-    try await records.saveCurrent(.init(conversation: captured.current, revision: captured.revision))
-    let sources = try await database.assistantTasks.taskSources(task)
-    #expect(sources.map(\.requestID) == [starting])
-    let details = try await records.message(address)
-    #expect(details.turns.first?.modelRequests?.first?.historyTaskID == task)
-    #expect(try await records.requestCount(initial.current.id) == 2)
-    #expect(try await database.assistantConversations.dialog(initial.current.id).count == 1)
-    #expect(try await records.read(initial.current.id).turns.first?.modelRequests?.map(\.id) == [load, starting])
-    try await database.shutdown()
-}
-
-@Test func taskAssignmentPreservesSingleRequestAddressAndRejectsForeignRebinding() async throws {
-    let database = try SQLiteRepositories.temporary()
-    let dialog = try await database.assistantConversations.current()
-    let input = UUID().uuidString
-    let request = UUID().uuidString
-    let identity = AssistantMessageIdentity(
-        clientID: request, inputID: input, role: "assistant", kind: "response", order: 1, date: Date())
-    let reserved = try await database.assistantMessages.beginMessage(dialog: dialog.id, identity: identity)
-    let task = try await database.assistantTasks.createTask(dialog: dialog.id, agent: "assistant", goal: "Photo")
-    let assigned = AssistantMessageRecord(
-        clientID: request, inputID: input, role: "assistant", kind: "response", order: 1, date: Date(),
-        body: "<task.start/>", state: "completed", taskID: task, detail: Data("{}".utf8))
-    let saved = try await database.assistantMessages.save(
-        dialog: dialog.id, revision: 1, messages: [assigned], summaries: [])
-    #expect(saved.first?.id == reserved)
-    #expect(try database.storageStatistics().messages == 1)
-    try await database.assistantTasks.endTask(task, status: "completed")
-    let other = try await database.assistantTasks.createTask(dialog: dialog.id, agent: "assistant", goal: "Other")
-    let rebind = AssistantMessageRecord(
-        clientID: request, inputID: input, role: "assistant", kind: "response", order: 1, date: Date(), body: "bad",
-        state: "completed", taskID: other, detail: Data("{}".utf8))
-    await #expect(throws: RecordStorageError.conflict) {
-        try await database.assistantMessages.save(dialog: dialog.id, revision: 2, messages: [rebind], summaries: [])
-    }
-    #expect(try await database.assistantMessages.messageEvidence(reserved).last?.body == "<task.start/>")
-    await #expect(throws: RecordStorageError.invalidID) {
-        try await database.assistantConversations.dialog("workspace_1")
-    }
-    try await database.shutdown()
-}
-
 @Test func pendingDelegationStatusIsANormalReadAndDatabaseFailuresStillPropagate() async throws {
     let database = try SQLiteRepositories.temporary()
     let id = UUID().uuidString
@@ -518,7 +424,7 @@ func storageSyntheticWriterUIFixture() async throws {
         id: id, requester: "assistant", executor: "writer", goal: "Draw", input: "Draw", sourceDialog: nil)
     #expect(try await database.writerExecutions.requestStatus(id, agent: "writer") == "requested")
     let task = try await database.writerExecutions.beginRequest(
-        delegateID: id, workspaceID: nil, goal: "Draw", input: "Draw", sourceDialog: nil, agent: "writer")
+        delegateID: id, workspaceID: nil, input: "Draw", agent: "writer")
     #expect(try await database.writerExecutions.requestStatus(id, agent: "writer") == "running")
     #expect(try await database.writerExecutions.request(id, agent: "writer").messageID == task.messageID)
     try await database.shutdown()
@@ -553,7 +459,7 @@ func storageSyntheticWriterUIFixture() async throws {
     let photo = try await media.save(
         bytes, owner: .init(namespace: "photos", source: "assistant", session: "photo-session", input: input))
     let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.assistantTasks,
+        repository: database.assistantMessages, tasks: database.agentTasks,
         conversations: database.assistantConversations, logs: database.logs)
     let store = AssistantHistoryStore(records: records)
     let initial = try await store.readCurrent()
@@ -606,7 +512,7 @@ func storageSyntheticWriterUIFixture() async throws {
     let original = Data([1, 2, 3, 4])
     try await previews.publish(original, id: photo, width: 2, height: 2)
     let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.assistantTasks,
+        repository: database.assistantMessages, tasks: database.agentTasks,
         conversations: database.assistantConversations, logs: database.logs)
     let store = AssistantHistoryStore(records: records)
     let initial = try await store.readCurrent()
@@ -687,7 +593,7 @@ func storageSyntheticWriterUIFixture() async throws {
         defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: url.path + suffix) } }
         let database = try SQLiteRepositories(url: url)
         let records = try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.assistantTasks,
+            repository: database.assistantMessages, tasks: database.agentTasks,
             conversations: database.assistantConversations, logs: database.logs)
         let history = AssistantHistoryStore(records: records)
         let batch =
@@ -724,7 +630,7 @@ func storageSyntheticWriterUIFixture() async throws {
         try await database.shutdown()
         let reopened = try SQLiteRepositories(url: url)
         let restored = try AssistantRecordStore(
-            repository: reopened.assistantMessages, tasks: reopened.assistantTasks,
+            repository: reopened.assistantMessages, tasks: reopened.agentTasks,
             conversations: reopened.assistantConversations, logs: reopened.logs)
         try await restored.clearRequestLogs(requestID: nil)
         let detail = try await restored.message(selected)

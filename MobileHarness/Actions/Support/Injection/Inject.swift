@@ -9,8 +9,9 @@ import FunctionContracts
 }
 
 public protocol TaskAccess: Sendable {
-    func begin(goal: String, previousSummary: String?) async throws
+    func update(text: String) async throws
     func finish(summary: String) async throws
+    func cancel(reason: String) async throws
 }
 
 public protocol SpeakingAccess: Sendable {

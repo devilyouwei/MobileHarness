@@ -3,11 +3,6 @@
   "category": "cognition",
   "id": "assistant",
   "channels": {
-    "agent.task.ask.v1": {
-      "type": "send",
-      "name": "agent.task.ask",
-      "receive": true
-    },
     "agent.task.v1": {
       "type": "send",
       "name": "agent.request"

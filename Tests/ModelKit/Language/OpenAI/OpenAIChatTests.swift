@@ -826,6 +826,31 @@ private final class UsageProtocol: URLProtocol, @unchecked Sendable {
     #expect(withTextInput[2]["call_id"] as? String == withTextInput[3]["call_id"] as? String)
 }
 
+@Test(arguments: ["", "ASR and Writer"])
+func responsesMediaUsesOneUserAndSkipsEmptyText(text: String) throws {
+    let clip = try ChatAudio(id: "mic", mimeType: "audio/wav", data: Data([1, 2, 3]))
+    let image = try ChatImage(id: "preview", data: Data([4, 5, 6]))
+    let chat = try ChatRequest(messages: [
+        .init(role: .system, content: "state"),
+        .init(role: .system, content: "results"), .init(role: .user, content: text, images: [image], audio: [clip]),
+    ])
+    let deployment = try OpenAIChatConfiguration(
+        baseURL: config().baseURL, apiKey: "", model: "fixture", supportsAudioInput: true)
+    let data = try #require(try deployment.request(chat).httpBody)
+    let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let input = try #require(body["input"] as? [[String: Any]])
+    #expect(input.compactMap { $0["role"] as? String } == ["system", "system", "user"])
+    let parts = try #require(input.last?["content"] as? [[String: Any]])
+    let types = parts.compactMap { $0["type"] as? String }
+    #expect(types == (text.isEmpty ? [] : ["input_text"]) + ["input_image", "input_audio"])
+    #expect(parts.last?["audio_url"] as? String == "data:audio/wav;base64,AQID")
+    #expect(throws: CapabilityError.self) { try config().request(chat) }
+    let raw = try ChatAudio(id: "raw", mimeType: "audio/pcm", data: Data([1, 2]))
+    #expect(throws: CapabilityError.self) {
+        try deployment.request(ChatRequest(messages: [.init(role: .user, content: "", audio: [raw])]))
+    }
+}
+
 @Test func photoAttachmentsEncodeAsNativeImageContentAndHaveSeparateBounds() throws {
     let bytes = Data([0xff, 0xd8, 0xff, 0xd9])
     let image = try ChatImage(id: UUID().uuidString, data: bytes)

@@ -5,6 +5,17 @@ import Foundation
     import UIKit
     import UI
 
+    extension HistoryTaskStatus {
+        var appearance: (icon: String, color: Color, label: String) {
+            switch self {
+            case .running: ("clock.fill", .blue, "Running")
+            case .completed: ("checkmark.circle.fill", .green, "Completed")
+            case .cancelled: ("minus.circle.fill", .orange, "Cancelled")
+            case .failed: ("exclamationmark.triangle.fill", .red, "Failed")
+            }
+        }
+    }
+
     /// Each Agent supplies its own record view and schema; no history workflow lives in the hub.
     @MainActor
     public struct AgentRecordDestination: Identifiable {
@@ -297,15 +308,11 @@ import Foundation
         @FeatureViewState private var initialLoad = HistoryInitialLoad()
         @FeatureViewState private var loadError: String?
         @FeatureViewState private var isRefreshing = false
-        @FeatureViewState private var expandedTasks: Set<String> = []
-        @FeatureViewState private var taskPages: [String: HistoryConversation] = [:]
         @Environment(\.scenePhase) private var scenePhase
         @FeatureViewState private var messageLoader = HistoryMessageLoader()
-        @FeatureViewState private var items: [HistoryTimelineItem] = []
+        @FeatureViewState private var items: [HistoryTimelineRow] = []
         @FeatureViewState private var pageLoading = HistoryPageLoading<UInt64>()
-        @FeatureViewState private var taskLoading: [String: HistoryPageLoading<UInt64>] = [:]
         @FeatureViewState private var pageWorker: Task<Void, Never>?
-        @FeatureViewState private var taskWorkers: [String: Task<Void, Never>] = [:]
         @FeatureViewState private var requestNavigation = HistoryRequestNavigation()
         let title: String
         let controls: any ConversationHistoryControlling
@@ -323,33 +330,11 @@ import Foundation
                     }
                 }
                 Section {
-                    ForEach(items) { item in
-                        switch item {
-                        case .request(let turn):
-                            requestRow(turn)
-                        case .task(let compression, let sources):
-                            Group {
-                                taskSummary(compression, sourceCount: compression.sources.count)
-                                if expandedTasks.contains(compression.taskID) {
-                                    let visible =
-                                        taskPages[compression.taskID].map(ConversationHistoryPresentation.turns)
-                                        ?? sources
-                                    ForEach(Array(visible.enumerated()), id: \.element.id) { index, turn in
-                                        requestRow(turn, showsIcon: false, endsTask: index == visible.count - 1)
-                                    }
-                                    if taskPages[compression.taskID] == nil
-                                        || taskPages[compression.taskID]?.nextPosition != nil
-                                    {
-                                        let cursor = taskPages[compression.taskID]?.nextPosition ?? 0
-                                        HistoryPagingFooter(
-                                            cursor: cursor, state: taskLoading[compression.taskID] ?? .init(),
-                                            enabled: !isRefreshing
-                                        ) { retry in await loadTask(compression.taskID, after: cursor, retry: retry) }
-                                        .listRowInsets(EdgeInsets(top: 8, leading: 52, bottom: 8, trailing: 20))
-                                    }
-                                }
-                            }
-                        }
+                    ForEach(items) { row in
+                        ForEach(row.opening) { task in taskBoundary(task, opening: true) }
+                        requestRow(row.turn)
+                            .listRowBackground(row.inTask ? taskBackground : nil)
+                        ForEach(row.closing) { task in taskBoundary(task, opening: false) }
                     }
                     if let next = loaded?.nextPosition {
                         HistoryPagingFooter(cursor: next, state: pageLoading, enabled: !isRefreshing) { retry in
@@ -388,58 +373,49 @@ import Foundation
                 }
             }
         }
-        private func taskSummary(_ compression: HistoryTaskCompression, sourceCount: Int) -> some View {
-            let expanded = expandedTasks.contains(compression.taskID)
-            return Button {
-                var transaction = Transaction(animation: nil)
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    if !expandedTasks.insert(compression.taskID).inserted {
-                        expandedTasks.remove(compression.taskID)
-                    }
-                }
-            } label: {
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "checklist").foregroundStyle(.blue).frame(width: 24)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(verbatim: compression.goal).font(.headline).foregroundStyle(.blue)
-                        HStack(spacing: 6) {
-                            Text(
-                                appCopy.format(
-                                    "%@ · %@ exchanges", String(describing: compression.status.rawValue),
-                                    String(describing: sourceCount))
-                            )
-                            .font(.caption).foregroundStyle(.secondary)
-                            typeBadge(appCopy.text("Task"), color: .blue)
-                        }
-                        if !compression.text.isEmpty {
-                            Text(verbatim: compression.text).font(.subheadline).textSelection(.enabled)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.tertiary).padding(.top, 4)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 8).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.primary)
-            .accessibilityIdentifier("history.compression.\(compression.taskID)")
-            .accessibilityValue(expanded ? appCopy.text("Expanded") : appCopy.text("Collapsed"))
-            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 20))
-            .modifier(HistoryTimelineRowSeparator(leading: expanded && sourceCount > 0 ? 36 : -16))
+        private var taskBackground: some View {
+            Color(uiColor: .secondarySystemGroupedBackground).overlay(Color.accentColor.opacity(0.055))
         }
-        private func requestRow(_ turn: HistoryTurn, showsIcon: Bool = true, endsTask: Bool = false) -> some View {
+
+        private func taskBoundary(_ task: HistoryTask, opening: Bool) -> some View {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    if opening {
+                        Label(appCopy.text("Task"), systemImage: "list.bullet.clipboard")
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    if !opening || task.status == .running {
+                        let appearance = task.status.appearance
+                        Label(appCopy.text(appearance.label), systemImage: appearance.icon)
+                            .foregroundStyle(appearance.color)
+                    }
+                    Rectangle().fill(.quaternary).frame(height: 1)
+                }
+                .font(.caption.weight(.semibold))
+                if opening {
+                    ForEach(task.requirements.indices, id: \.self) { index in
+                        Text(verbatim: task.requirements[index])
+                            .font(index == 0 ? .headline : .subheadline)
+                    }
+                } else if let result = task.result {
+                    Text(verbatim: result).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, 6)
+            .listRowBackground(taskBackground)
+            .listRowSeparator(.hidden)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("history.task.\(opening ? "start" : "end").\(task.id)")
+        }
+
+        private func requestRow(_ turn: HistoryTurn) -> some View {
             Button {
                 guard !requestNavigation.isPresented else { return }
                 messageLoader.open(read: { try await controls.loadMessage(turn) }) { requestNavigation.open($0) }
             } label: {
                 HStack(alignment: .center, spacing: 12) {
-                    if showsIcon {
-                        Image(systemName: turn.isReACT == true ? "arrow.clockwise" : "text.bubble")
-                            .foregroundStyle(turn.isReACT == true ? Color.orange : Color.secondary).frame(width: 24)
-                    }
+                    Image(systemName: turn.isReACT == true ? "arrow.clockwise" : "text.bubble")
+                        .foregroundStyle(turn.isReACT == true ? Color.orange : Color.secondary).frame(width: 24)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(verbatim: turn.displayInput).lineLimit(2).truncationMode(.tail)
                             .foregroundStyle(turn.isReACT == true ? Color.orange : Color.primary)
@@ -464,8 +440,8 @@ import Foundation
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("history.request.\(turn.id)")
-            .listRowInsets(EdgeInsets(top: 12, leading: showsIcon ? 16 : 52, bottom: 12, trailing: 20))
-            .modifier(HistoryTimelineRowSeparator(leading: showsIcon ? -16 : (endsTask ? -52 : 0)))
+            .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 20))
+            .modifier(HistoryTimelineRowSeparator(leading: -16))
             .foregroundStyle(.primary)
         }
 
@@ -474,12 +450,11 @@ import Foundation
             isRefreshing = true
             messageLoader.cancel()
             defer { isRefreshing = false }
-            let readers = Array(taskWorkers.values) + [pageWorker].compactMap { $0 }
+            let readers = [pageWorker].compactMap { $0 }
             for reader in readers { reader.cancel() }
             for reader in readers { await reader.value }
             // Joined readers cannot append into the refreshed generation or exceed its read bound.
             pageLoading = .init()
-            taskLoading.removeAll()
             do {
                 try Task.checkCancellation()
                 let conversation = try await controls.loadConversation(seed.id)
@@ -487,7 +462,6 @@ import Foundation
                 try Task.checkCancellation()
                 loaded = conversation
                 items = timeline
-                taskPages.removeAll()
                 loadError = nil
                 initialLoad.finish(succeeded: true)
             } catch {
@@ -514,7 +488,7 @@ import Foundation
         private func readPage(after: UInt64, ticket: UUID) async {
             do {
                 try Task.checkCancellation()
-                let page = try await controls.loadConversation(seed.id, after: after, taskID: nil)
+                let page = try await controls.loadConversation(seed.id, after: after)
                 try Task.checkCancellation()
                 guard pageLoading.accepts(ticket) else { return }
                 guard page.nextPosition.map({ $0 > after }) ?? true else { throw HistoryDetailError.unavailable }
@@ -533,56 +507,6 @@ import Foundation
                     pageLoading.cancel(ticket)
                 } else {
                     pageLoading.finish(ticket, error: appCopy.format("Could not load: %@", String(describing: error)))
-                }
-            }
-        }
-        private func loadTask(_ id: String, after: UInt64, retry: Bool) async {
-            guard !isRefreshing, !Task.isCancelled, expandedTasks.contains(id) else { return }
-            if let page = taskPages[id] {
-                guard page.nextPosition == after else { return }
-            } else if after != 0 {
-                return
-            }
-            let active = taskLoading.values.filter(\.isLoading).count
-            guard let ticket = taskLoading[id, default: .init()].begin(after: after, retry: retry) else { return }
-            guard active < 16 else {
-                taskLoading[id]?.finish(ticket, error: appCopy.text("Too many tasks are loading. Try again."))
-                return
-            }
-            let worker = Task {
-                defer { taskWorkers[id] = nil }
-                await readTask(id, after: after, ticket: ticket)
-            }
-            taskWorkers[id] = worker
-            await withTaskCancellationHandler {
-                await worker.value
-            } onCancel: {
-                worker.cancel()
-            }
-        }
-        private func readTask(_ id: String, after: UInt64, ticket: UUID) async {
-            do {
-                try Task.checkCancellation()
-                let page = try await controls.loadConversation(seed.id, after: after, taskID: id)
-                try Task.checkCancellation()
-                guard taskLoading[id]?.accepts(ticket) == true else { return }
-                guard page.nextPosition.map({ $0 > after }) ?? true else { throw HistoryDetailError.unavailable }
-                if var existing = taskPages[id] {
-                    try existing.appendPage(page)
-                    taskPages[id] = existing
-                } else {
-                    guard page.id == seed.id else { throw HistoryDetailError.unavailable }
-                    taskPages[id] = page
-                }
-                taskLoading[id]?.finish(ticket)
-            } catch is CancellationError {
-                taskLoading[id]?.cancel(ticket)
-            } catch {
-                if Task.isCancelled {
-                    taskLoading[id]?.cancel(ticket)
-                } else {
-                    taskLoading[id]?.finish(
-                        ticket, error: appCopy.format("Could not load: %@", String(describing: error)))
                 }
             }
         }
@@ -709,11 +633,6 @@ import Foundation
                 }
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
-                        Label(appCopy.text("Tasks"), systemImage: "checklist").foregroundStyle(.blue)
-                            .font(.subheadline.weight(.semibold))
-                        taskInformation
-                    }
-                    VStack(alignment: .leading, spacing: 12) {
                         statesInformation
                     }
                     VStack(alignment: .leading, spacing: 12) {
@@ -798,36 +717,6 @@ import Foundation
                     catalogSource = source
                 }
             }
-        }
-
-        private var taskInformation: some View {
-            VStack(alignment: .leading, spacing: 10) {
-                if turn.decisionMetadata == nil && turn.historyTaskID == nil {
-                    Text(appCopy.text("Not recorded")).foregroundStyle(.secondary)
-                }
-                if let metadata = turn.decisionMetadata {
-                    Text(
-                        metadata.execution.map {
-                            $0 == "foreground" ? appCopy.text("Foreground task") : appCopy.text("Background task")
-                        } ?? appCopy.text("Default conversation at request")
-                    ).font(.caption).foregroundStyle(.secondary)
-                    if let goal = metadata.taskGoal, !goal.isEmpty {
-                        Text(verbatim: goal).font(.subheadline).textSelection(.enabled)
-                    }
-                }
-                ForEach(ConversationHistoryPresentation.taskReferences(for: turn)) { reference in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(
-                            reference.isHistoryOwner
-                                ? (reference.wasActiveAtRequest
-                                    ? appCopy.text("Task ID · Active at request") : appCopy.text("Task ID"))
-                                : appCopy.text("Active task ID at request")
-                        ).font(.caption).foregroundStyle(.secondary)
-                        selectable(reference.id)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
 
         private func contextLabel(_ title: String, icon: String, color: Color) -> some View {

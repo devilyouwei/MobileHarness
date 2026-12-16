@@ -2,7 +2,7 @@
 
 [Development guide](../../../AGENTS.md) · [Function contracts](../README.md)
 
-The directory and its descriptors have stable reference identity per installation. [PromptSelection](PromptSelection.swift) stores startup and dynamic selections, usage and incremental reference counts for one [PromptTree](../../../PromptTree.swift). The directory remains independent of every caller. Collapsed ancestors use an index of visible children in installation order. Expanded nodes present their immediate discovery summaries. See [Agent context](../../../../Agents/Support/Context/README.md) for role ownership.
+The directory and its descriptors have stable reference identity per installation. [PromptSelection](PromptSelection/README.md) stores startup and dynamic selections, usage and incremental reference counts for one [PromptTree](../../../PromptTree.swift). The directory remains independent of every caller. Collapsed ancestors use an index of visible children in installation order. Expanded nodes present their immediate discovery summaries. See [Agent context](../../../../Agents/Support/Context/README.md) for role ownership.
 
 | File | Responsibility |
 | --- | --- |
@@ -10,7 +10,7 @@ The directory and its descriptors have stable reference identity per installatio
 | [ActionCapabilityDirectory.swift](ActionCapabilityDirectory.swift) | `ActionCapabilityDirectory`, `ActionCapabilitySelection`, `ActionCapabilityFootprint` and `ActionCapabilityView` |
 | [ActionTreePrompt.swift](ActionTreePrompt.swift) | Action call Markdown, State sampling and media for one view |
 | [ActionCallManifest.swift](ActionCallManifest.swift) | Declarations a rendering presented, their byte costs and call verification |
-| [PromptSelection.swift](PromptSelection.swift) | Resident paths, dynamic expansion, usage credit and capacity eviction per caller |
+| [PromptSelection](PromptSelection/README.md) | Explicit and automatic Node selection, residency, usage credit and replacement per caller |
 | [ActionCapabilitySnapshot.swift](ActionCapabilitySnapshot.swift) | One frozen publication and the directory's render and measure entry points |
 
 ## Installed tree
@@ -51,17 +51,19 @@ Projection expands overlapping paths into one footprint. Each expanded Node adds
 
 [ActionTreePrompt](ActionTreePrompt.swift) traverses one view in deterministic depth-first order. Each expanded node groups its local Actions, States and Instructions with recursive child headings. A direct deep selection projects the ancestor path with its summary. Missing or whitespace-only guides produce no Instructions section, and collapsed children contribute no workflow text. One shared Action template uses the XML signature as its heading. Attributes are required unless marked optional. Parameter details convey documented meanings, ranges and accepted literals. A description identical to the constraints is rendered once, and a parameter or State field with a self-explanatory name may omit its description. Documented results and supported execution controls follow the signature. A collapsed node shows its status and subtree inventory. The localized System guide explains how to expand nodes.
 
+For each parameter name, the renderer remembers the last full choice list printed within the same Node. A localized constraint can cite that Action's canonical path in backticks and quote any additional literals the same way. The renderer omits the repeated list only if all referenced choices remain valid and every addition is explicit. An isolated selection prints its complete list. The original declaration, native Tool schema and validation retain every choice.
+
 The view selects optional workflow text with exact-language selection and English fallback, and Action translations and State schemas for the request language with English fallback. `sampled(view:)` reads presented States once, inserts UTF-8 facts and attachment IDs under each State, preserves field documentation and hints for fields missing from the sample, and retains typed images and audio by path. A failing reader renders its error at its own path. PromptTree can supply a reader for private State during this pass. Only sampled values survive in the snapshot. The caller can set a UTF-8 output budget; overflow throws `promptCapacity` before returning a partial directory. Invocation examples always use canonical paths. `ActionTreePrompt.Options` independently selects descriptions, invocation syntax, parameter details, returns, controls, State schemas, access labels, fields, values, instructions and subtree counts.
 
 `sampledStateBytes` reports the UTF-8 length of sample-dependent field hints, values and attachment references per State. A caller may retain these sizes to measure alternative selections later without reading State again.
 
 ## Manifest and verification
 
-resolve verifies the actual arguments before constructing a ResolvedAction. It carries the installed member, execution route and lexical boundary. The FunctionRequest retains this member until preparation. The Agent cannot set an execution owner or select a Channel through XML.
+The directory builds one immutable InstalledActionIndex of exact Action paths, declarations, member references and paired paths. Each projection shares it without retaining State readers in the manifest. `resolve` verifies the original arguments before constructing a ResolvedAction. It carries the installed member, execution route and lexical boundary. The FunctionRequest retains this member until preparation. The Agent cannot set an execution owner or select a Channel through XML.
 
 Every rendering returns an `ActionCallManifest` frozen with its text. It lists the Nodes, Actions and States it presented. Each Node entry records whether it was expanded and the bytes of its own section, excluding child sections; the section sizes sum to the rendering size. Each Action and State entry records its owning Node section and its own bytes.
 
-`verify(_:scope:)` checks a resolved `FunctionRequest` against the presented declarations without reading any caller state. It rejects an Action absent from the manifest, an opening or closing phase for an Action without paired form, arguments on a closing phase, missing required arguments, undeclared arguments, and values that do not parse as the declared scalar type or are not among its accepted literals. XML attributes are verified as text; native Tool arguments may also carry typed scalars.
+`verify(_:scope:)` checks a resolved `FunctionRequest` against the installed declarations without reading caller state. Only `action(at:)` and the rendered inventory depend on presentation. Verification rejects an unknown Action, an opening or closing phase for an Action without paired form, arguments on a closing phase, missing required arguments, undeclared arguments, and values that do not parse as the declared scalar type or are not among its accepted literals. XML attributes are verified as text; native Tool arguments may also carry typed scalars.
 
 ## Snapshots
 

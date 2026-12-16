@@ -46,7 +46,6 @@ public struct HistoryQueryService: HistoryQueryCapability {
         let id: String
         let state: AssistantRecord.State
         let kind: String
-        let taskID: String?
         let inputID: String?
         let user: Text
         let response: Text
@@ -97,21 +96,13 @@ public struct HistoryQueryService: HistoryQueryCapability {
         } catch AssistantHistoryError.missingTurn { throw HistoryQueryError.missingConversation }
         let items = page.items
         let turns = items.map { item -> Turn in
-            switch item {
-            case .request(let input, let request):
-                return Turn(
-                    id: request.messageID ?? request.id, state: request.state, kind: "request",
-                    taskID: request.historyTaskID,
-                    inputID: input.messageID ?? input.id,
-                    user: Text(request.input, maximumBytes: 80),
-                    response: Text(request.response, maximumBytes: 160))
-            case .task(let compression):
-                let text = [compression.reportedSummary, compression.failure].compactMap { $0 }.joined(separator: "\n")
-                return Turn(
-                    id: compression.taskID, state: compression.status, kind: "task", taskID: compression.taskID,
-                    inputID: nil,
-                    user: Text(compression.goal, maximumBytes: 80), response: Text(text, maximumBytes: 160))
-            }
+            let input = item.input
+            let request = item.request
+            return Turn(
+                id: request.messageID ?? request.id, state: request.state, kind: "request",
+                inputID: input.messageID ?? input.id,
+                user: Text(request.input, maximumBytes: 80),
+                response: Text(request.response, maximumBytes: 160))
         }
         let next = offset + turns.count
         return try encode(Page(items: turns, total: page.total, nextOffset: next < page.total ? next : nil))

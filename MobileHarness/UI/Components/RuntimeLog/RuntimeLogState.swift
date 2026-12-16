@@ -89,7 +89,7 @@ public final class RuntimeLogState: RuntimeLogWriting {
     public private(set) var decisionEvictions: UInt64 = 0
     public private(set) var stateVariables: [StateVariableItem] = []
     @ObservationIgnored private var stateSource: (@MainActor @Sendable () async -> [StateVariableItem])?
-    @ObservationIgnored private var observedValues: [String: String?] = [:]
+    @ObservationIgnored private var stateRefreshID: UInt64 = 0
     @ObservationIgnored private var observedChanges: [String: Date] = [:]
 
     private func recordIssue(_ issue: ExecutionIssue) {
@@ -144,23 +144,36 @@ public final class RuntimeLogState: RuntimeLogWriting {
         }
     }
     public func provideStateVariables(_ source: @escaping @MainActor @Sendable () async -> [StateVariableItem]) {
+        clearStateVariables()
         stateSource = source
+    }
+
+    func clearStateVariables() {
+        stateRefreshID &+= 1
+        stateVariables = []
+        observedChanges = [:]
     }
 
     /// Reads the current variables. Values without a write time get the moment the display first saw them change.
     public func refreshStateVariables(now: Date = .now) async {
-        guard let stateSource else { return }
+        guard let stateSource, !Task.isCancelled else { return }
+        stateRefreshID &+= 1
+        let refreshID = stateRefreshID
         let items = await stateSource()
-        for item in items {
-            if let previous = observedValues[item.path], previous != item.value { observedChanges[item.path] = now }
-            observedValues[item.path] = .some(item.value)
+        guard refreshID == stateRefreshID, !Task.isCancelled else { return }
+        guard presentationAdmission?.acceptsRetained() ?? true else {
+            clearStateVariables()
+            return
         }
-        observedValues = observedValues.filter { key, _ in items.contains { $0.path == key } }
-        observedChanges = observedChanges.filter { key, _ in items.contains { $0.path == key } }
+        let previous = Dictionary(uniqueKeysWithValues: stateVariables.map { ($0.path, $0) })
+        let paths = Set(items.map(\.path))
+        observedChanges = observedChanges.filter { paths.contains($0.key) }
+        for item in items {
+            if let prior = previous[item.path], prior != item { observedChanges[item.path] = now }
+        }
         let changedAt: (StateVariableItem) -> Date = { $0.writtenAt ?? self.observedChanges[$0.path] ?? .distantPast }
         stateVariables = items.sorted {
-            if ($0.value == nil) != ($1.value == nil) { return $0.value != nil }
-            if $0.value != nil, changedAt($0) != changedAt($1) { return changedAt($0) > changedAt($1) }
+            if changedAt($0) != changedAt($1) { return changedAt($0) > changedAt($1) }
             return $0.path < $1.path
         }
     }
@@ -286,16 +299,29 @@ public struct StateVariableItem: Identifiable, Sendable, Equatable {
     }
     public let path: String
     public let category: Category
-    /// `nil` means the variable currently has no value.
-    public let value: String?
+    public let value: String
+    public let images: [Data]
+    public let isFailure: Bool
     /// Time supplied by the State reader when available.
     public let writtenAt: Date?
     public var id: String { path }
-    public init(path: String, category: Category, value: String?, writtenAt: Date? = nil) {
+
+    public init(path: String, category: Category, value: String, images: [Data] = [], writtenAt: Date? = nil) {
         self.path = path
         self.category = category
-        self.value = value.flatMap { $0.isEmpty ? nil : String($0.prefix(4096)) }
+        self.value = value.isEmpty ? #""""# : String(value.prefix(4096))
+        self.images = images
         self.writtenAt = writtenAt
+        isFailure = false
+    }
+
+    public init(path: String, category: Category, failure: String) {
+        self.path = path
+        self.category = category
+        value = String(failure.prefix(4096))
+        images = []
+        writtenAt = nil
+        isFailure = true
     }
 }
 

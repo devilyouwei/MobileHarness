@@ -63,11 +63,10 @@ extension SQLiteAssistantMessageRepository {
                     id: SQLiteRecordKey.id(.message, original["id"]))
             ]
         guard let invocation = response["id"] as? String else { return result }
-        let task: Int64? = row["task_id"]
         var request = AssistantModelRequest(
             id: invocation, input: input["requestText"] as? String ?? input["text"] as? String ?? turn.user,
             requestJSON: "[]",
-            historyTaskID: task.map { "task_\($0)" }, date: Date(timeIntervalSince1970: row["created_at"]))
+            date: Date(timeIntervalSince1970: row["created_at"]))
         request.historyOrder = UInt64(row["position"] as Int64)
         request.state = AssistantRecord.State(rawValue: row["state"]) ?? .interrupted
         request.response = response["text"] as? String ?? ""
@@ -95,14 +94,14 @@ extension SQLiteAssistantMessageRepository {
             result.append(
                 AssistantMessageRecord(
                     clientID: invocation, inputID: root, role: "user", kind: "observation", order: request.historyOrder,
-                    date: request.date, body: request.input, state: "completed", taskID: request.historyTaskID,
+                    date: request.date, body: request.input, state: "completed",
                     detail: Data(), id: SQLiteRecordKey.id(.message, key)))
         }
         result.append(
             AssistantMessageRecord(
                 clientID: invocation, inputID: root, role: "assistant", kind: "response", order: request.historyOrder,
                 date: request.date, body: request.response, state: request.state.rawValue,
-                taskID: request.historyTaskID, detail: try JSONEncoder().encode(request),
+                detail: try JSONEncoder().encode(request),
                 id: SQLiteRecordKey.id(.request, key)))
         return result
     }
@@ -182,33 +181,28 @@ extension SQLiteAssistantMessageRepository {
             ).flatMap { try Self.records($0, owner: owner, db: db) }
         }
     }
-    static func previewSQL(owner: Owner, task: Bool) -> String {
-        let scope = assistantPreviewScope(task: task)
+    static func previewSQL(owner: Owner) -> String {
         return
-            "SELECT m.id,m.input_key,m.root_input_key,m.position,m.created_at,m.state,m.input_kind,json_extract(m.user_input_json,'$.coordination') AS coordination,json_extract(m.assistant_response_json,'$.replyTruncation') AS reply_truncation,substr(COALESCE(json_extract(m.user_input_json,'$.requestText'),json_extract(m.user_input_json,'$.text')),1,240) AS input_text,substr(json_extract(m.assistant_response_json,'$.text'),1,240) AS response_text,json_extract(m.assistant_response_json,'$.id') AS invocation,\(scope.taskColumn),(SELECT COALESCE(json_group_array(json_object('id',json_extract(c.value,'$.id'),'providerID',json_extract(c.value,'$.providerID'),'name',json_extract(c.value,'$.name'),'argumentsJSON',substr(CASE WHEN json_valid(json_extract(c.value,'$.argumentsJSON')) THEN (SELECT json_group_object(a.key,substr(CAST(a.value AS TEXT),1,512)) FROM json_each(json_extract(c.value,'$.argumentsJSON')) a WHERE a.key IN ('command','path','title','description','text','reason','agent_id')) ELSE '{}' END,1),'state',json_extract(c.value,'$.state'))),'[]') FROM json_each(m.tool_calls_json) c) AS tool_calls_json,json_extract(m.assistant_response_json,'$.producerMetadata') AS producer_metadata FROM \(owner.table) m\(scope.join) WHERE m.\(owner.column)=? AND json_extract(m.assistant_response_json,'$.id') IS NOT NULL AND m.position>?\(scope.filter) ORDER BY m.position,m.id LIMIT ? OFFSET ?"
+            "SELECT m.id,m.input_key,m.root_input_key,m.position,m.created_at,m.state,m.input_kind,json_extract(m.user_input_json,'$.coordination') AS coordination,json_extract(m.assistant_response_json,'$.replyTruncation') AS reply_truncation,substr(COALESCE(json_extract(m.user_input_json,'$.requestText'),json_extract(m.user_input_json,'$.text')),1,240) AS input_text,substr(json_extract(m.assistant_response_json,'$.text'),1,240) AS response_text,json_extract(m.assistant_response_json,'$.id') AS invocation,(SELECT COALESCE(json_group_array(json_object('id',json_extract(c.value,'$.id'),'providerID',json_extract(c.value,'$.providerID'),'name',json_extract(c.value,'$.name'),'argumentsJSON',substr(CASE WHEN json_valid(json_extract(c.value,'$.argumentsJSON')) THEN (SELECT json_group_object(a.key,substr(CAST(a.value AS TEXT),1,512)) FROM json_each(json_extract(c.value,'$.argumentsJSON')) a WHERE a.key IN ('command','path','title','description','text','reason','agent_id')) ELSE '{}' END,1),'state',json_extract(c.value,'$.state'))),'[]') FROM json_each(m.tool_calls_json) c) AS tool_calls_json,json_extract(m.assistant_response_json,'$.producerMetadata') AS producer_metadata FROM \(owner.table) m WHERE m.\(owner.column)=? AND json_extract(m.assistant_response_json,'$.id') IS NOT NULL AND m.position>? ORDER BY m.position,m.id LIMIT ? OFFSET ?"
     }
     public func previews(
-        dialog id: String, after: UInt64 = 0, taskID: String? = nil, limit: Int = HistoryPaging.pageSize,
+        dialog id: String, after: UInt64 = 0, limit: Int = HistoryPaging.pageSize,
         offset: Int = 0
     ) throws -> [AssistantMessagePreview] {
         guard after <= Int64.max, (1...50).contains(limit), offset >= 0 else { throw RecordStorageError.invalidRecord }
         return try database.read { db in
             let owner = try Self.owner(id, db: db)
 
-            let task = try taskID.map { try BusinessRecordID.number($0, kind: .task) }
             let args = StatementArguments(
-                [owner.key, Int64(after)] + (task.map { [$0] } ?? []) + [Int64(limit), Int64(offset)])
-            let scope =
-                Self.assistantPreviewScope(task: task != nil)
+                [owner.key, Int64(after)] + [Int64(limit), Int64(offset)])
             let preceding =
                 try Int.fetchOne(
                     db,
                     sql:
-                        "SELECT COUNT(*) FROM \(owner.table) m\(scope.join) WHERE m.\(owner.column)=? AND json_extract(m.assistant_response_json,'$.id') IS NOT NULL AND m.position>0 AND m.position<=?\(scope.filter)",
-                    arguments: StatementArguments([owner.key, Int64(after)] + (task.map { [$0] } ?? []))) ?? 0
-            return try Row.fetchAll(db, sql: Self.previewSQL(owner: owner, task: task != nil), arguments: args)
+                        "SELECT COUNT(*) FROM \(owner.table) m WHERE m.\(owner.column)=? AND json_extract(m.assistant_response_json,'$.id') IS NOT NULL AND m.position>0 AND m.position<=?",
+                    arguments: StatementArguments([owner.key, Int64(after)])) ?? 0
+            return try Row.fetchAll(db, sql: Self.previewSQL(owner: owner), arguments: args)
                 .enumerated().map { index, row in
-                    let task: Int64? = row["task_id"]
                     let invocation: String? = row["invocation"]
                     var value = AssistantMessagePreview(
                         id: SQLiteRecordKey.id(invocation == nil ? .message : .request, row["id"]),
@@ -216,7 +210,7 @@ extension SQLiteAssistantMessageRepository {
                         input: row["input_text"] as String? ?? "", response: row["response_text"] as String? ?? "",
                         date: Date(timeIntervalSince1970: row["created_at"]),
                         position: UInt64(row["position"] as Int64), state: row["state"],
-                        taskID: task.map { "task_\($0)" }, isObservation: row["input_kind"] as String == "react",
+                        isObservation: row["input_kind"] as String == "react",
                         isInput: invocation == nil)
                     value.ordinal = preceding + offset + index + 1
                     if let coordination: String = row["coordination"] {
@@ -240,20 +234,19 @@ extension SQLiteAssistantMessageRepository {
                 }
         }
     }
-    func previewQueryPlan(dialog id: String, after: UInt64, taskID: String? = nil) throws -> [String] {
+    func previewQueryPlan(dialog id: String, after: UInt64) throws -> [String] {
         try database.read { db in
             let owner = try Self.owner(id, db: db)
-            let task = try taskID.map { try BusinessRecordID.number($0, kind: .task) }
             return try Row.fetchAll(
-                db, sql: "EXPLAIN QUERY PLAN " + Self.previewSQL(owner: owner, task: task != nil),
-                arguments: StatementArguments([owner.key, Int64(after)] + (task.map { [$0] } ?? []) + [20, 0])
+                db, sql: "EXPLAIN QUERY PLAN " + Self.previewSQL(owner: owner),
+                arguments: StatementArguments([owner.key, Int64(after)] + [20, 0])
             ).map { $0["detail"] }
         }
     }
     public func timelineCount(dialog id: String) throws -> Int {
         try database.read { db in
             let owner = try Self.owner(id, db: db)
-            let sql = Self.previewSQL(owner: owner, task: false)
+            let sql = Self.previewSQL(owner: owner)
             return try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM (\(sql))", arguments: [owner.key, -1, Int64.max, 0])
                 ?? 0
         }

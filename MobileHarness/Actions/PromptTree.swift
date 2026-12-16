@@ -25,6 +25,7 @@ public final class PromptTree: Sendable {
         public let view: ActionCapabilityView
         package let globalState: [String: String]
         package let language: String
+        package let id: UUID
         fileprivate let generation: UUID
         fileprivate let measurement: UUID?
         fileprivate let credits: [ActionIdentifier: PromptSelection.Credit]
@@ -37,6 +38,7 @@ public final class PromptTree: Sendable {
     private struct State: Sendable {
         var selection: PromptSelection
         var globalState: [String: String]
+        var publicationID = UUID()
         var measurement: UUID?
         var generation = UUID()
         var revision: UInt64 = 0
@@ -143,7 +145,8 @@ public final class PromptTree: Sendable {
                 state.revision &+= 1
             }
             if state.selection.publish() { state.revision &+= 1 }
-            state.measurement = configuration.pressureTieBreak == .promptBytes ? UUID() : nil
+            state.publicationID = UUID()
+            state.measurement = configuration.pressureTieBreak == .promptBytes ? state.publicationID : nil
             return state
         }
         let view = try current.selection.view(globalState: current.globalState)
@@ -153,7 +156,8 @@ public final class PromptTree: Sendable {
         }
         return Publication(
             session: session, role: role, selection: current.selection.selection, view: view,
-            globalState: current.globalState, language: current.selection.language, generation: current.generation,
+            globalState: current.globalState, language: current.selection.language,
+            id: current.publicationID, generation: current.generation,
             measurement: current.measurement, credits: credits)
     }
 
@@ -181,9 +185,26 @@ public final class PromptTree: Sendable {
         return result
     }
 
+    /// Apply a model reference in command order. Superseded rounds cannot repopulate a newer projection.
+    package func modelAccess(
+        _ action: ActionIdentifier, publicationID: UUID, validate: (ActionCapabilityView) throws -> Void
+    ) throws {
+        try access { current in
+            guard current.publicationID == publicationID else { return }
+            var candidate = current.selection
+            let changed = try candidate.access(action)
+            if changed {
+                try validate(candidate.view(globalState: current.globalState))
+                current.measurement = nil
+                current.revision &+= 1
+            }
+            current.selection = candidate
+        }
+    }
+
     package func record(_ id: ActionIdentifier, publication: Publication) -> Bool {
         state.withLock { current in
-            guard !current.closed, current.generation == publication.generation,
+            guard !current.closed, current.publicationID == publication.id,
                 let credit = publication.credits[id]
             else { return false }
             current.selection.record(credit)

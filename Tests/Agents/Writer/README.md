@@ -1,16 +1,18 @@
 # Writer tests
 
-The Editor and Vim hosts install Delegation and Workspace with their existing editor and Web services. The bilingual projection test decodes the provider schema, checks aliases in each layer and verifies the four finish outcomes. Scripted calls pass through authenticated direct execution. The fixtures verify task admission, question correlation, publication and render evidence without Shell rounds.
+The Editor and Vim hosts install System.send, Task and Workspace alongside editor and Web services. The bilingual projection test checks canonical action names and the summary-only finish and reason-only cancel schemas. Scripted turns explicitly register tasks, publish files, send reports and finish.
 
 WriterAgentTests and WriterVimBackendTests capture the installed catalog and both ActionsContainer.executionPorts through AgentActionPorts. The scripted Vim workflow verifies that three visible files appear together in the next control request. The opt-in `writerLiveCSSAndJSSplitComparison` case uses the existing `MH_SMOKE_API_URL`, `MH_SMOKE_API_KEY` and `MH_SMOKE_MODEL` provider configuration with `MH_WRITER_SPLIT_SMOKE=1`. It records a synthetic CSS/JS delegation in a temporary directory and checks the system message following the split.
 
 Tests for the Agent lifecycle, role and evaluation capabilities of this directory. Tests verify observable behavior, failures, cancellation and cleanup through real interfaces and explicit stand-ins; real-model and device cases keep explicit gates.
 
-Control request captures verify a stable bilingual policy, separate Entry and editing guidance, ordered revisions in the dynamic task section, late updates before finish and expiration of older User inputs under both window limits. SQLite recovery tests check repeated revisions after clearing request logs.
+Writer history tests cover the received-message inbox, management-only completion, premature edit refusal, task-scoped workspace requests, ordered amendments, active and terminal rows, task searches, descending block pages and independent chronological message cursors. The synthetic UI seed includes failed, cancelled and successful edits.
+
+Control request captures check the stable role, layer guidance, editing-only Task.list, ordered user revisions, workspace changes and cancellation. The Vim host loads Vim.context before each editing decision. Registration tests cover concurrent calls, failed writes, repeated proposals without new input, replies before and after declaration, batching, and restoring an editing receipt after a rejected duplicate update.
 
 ## File ownership
 
-- [WriterAgentTests.swift](WriterAgentTests.swift) covers live workspace activity, terminal markers, inherited selection, repeated entry, request ownership, Writer lifecycle behavior and the app runtime's backend default and overrides.
+- [WriterAgentTests.swift](WriterAgentTests.swift) covers live workspace activity, terminal markers, inherited selection, repeated entry, request ownership, Writer lifecycle behavior and the app runtime's backend default and overrides. The large-file and revocation fixtures invoke `publishWorkspace` independently of `Task.finish`.
 
 [WriterEvaluationRunnerTests.swift](WriterEvaluationRunnerTests.swift) owns deterministic regressions of the communication helpers and a single-model, single-task smoke of at most eight requests (off by default). The optional `MH_WORKFLOW_GUIDE_SMOKE=1` case exercises literal replacement with angle brackets and an ampersand through the native editing tools. Multi-case and multi-model comparisons belong to experiments.
 

@@ -58,7 +58,6 @@ import StorageFiles
         let visionSession: VisionPerceptionExecutionSession
         let interaction: AssistantExecutionSession
         let interactionSessionID: String
-        private var taskObservation: Task<Void, Never>?
         private let containerFailures: ContainerFailureChannel
         private var containerFailuresConnected = false
         func connectFailures() {
@@ -79,8 +78,6 @@ import StorageFiles
             containerFailuresConnected = false
             await output.shutdown()
             await runtimeLogWorkflow.shutdown()
-            taskObservation?.cancel()
-            await taskObservation?.value
             assistantActions.bind(nil)
         }
         private let assistantActions: AssistantActionBindings
@@ -119,7 +116,7 @@ import StorageFiles
                 agent: .assistant, scope: contextScope, state: AssistantContextState())
             let historyStore = try AssistantConversationStorage.store(
                 repository: assistantContext, messages: repositories.assistantMessages,
-                tasks: repositories.assistantTasks, conversations: repositories.assistantConversations,
+                tasks: repositories.agentTasks, conversations: repositories.assistantConversations,
                 logs: repositories.logs)
             let applicationControlSessionID = UUID().uuidString
             let activity = AgentRuntimeLogWorkflow(log: log, language: { AppLanguage(preferredLanguage: language()) })
@@ -295,9 +292,12 @@ import StorageFiles
             let capabilities = try actions.installedTree()
             guard capabilities.directory === business.capabilityDirectory else { throw NodeError.staleReference }
             let promptRegistry = AgentPromptRegistry(capabilities)
+            let publication = AgentTaskPublication(present: business.presentTaskActivity)
+            let records = conversations.tasks
             try writerContainer.install(
                 manager: manager, output: outputRouter, model: writerModel, streaming: streaming,
-                capabilityTree: capabilities, language: language, editingBackend: editingBackend)
+                capabilityTree: capabilities, language: language, editingBackend: editingBackend,
+                tasks: records, taskPublication: publication)
             runtimeLogWorkflow = activity
             let feedbackDelivery = outputRouter.feedback
             business.bindDeferredFailure { result in
@@ -348,11 +348,15 @@ import StorageFiles
                 wakeNames: try wakeNames.client(),
                 modelName: modelName,
                 context: assistantContext, speakingPolicyChanges: assistantActions.speakingPolicyChanges,
-                foregroundTaskChanges: assistantActions.foregroundTaskChanges, language: language)
+                taskPublication: publication, language: language)
             assistantActions.bind(main)
-            activity.bindActionsStateLog(context: promptRegistry, role: .assistant) {
-                await main.actionsLogSession()
-            }
+            activity.bindActionsStateLog(
+                context: promptRegistry, role: .assistant,
+                readers: { session in
+                    let ports = AssistantInvocationPorts(main, session: session)
+                    return .init(tasks: ports, speaking: ports)
+                },
+                session: { await main.actionsLogSession() })
             let interaction = AssistantExecutionSession(
                 agent: main, manager: manager, output: outputRouter, speech: speechOutput,
                 releaseEditor: { [interactionSessionID] in
@@ -381,9 +385,6 @@ import StorageFiles
             observersStarted = true
             let activity = runtimeLogWorkflow
             let manager = manager
-            let interaction = interaction
-            let main = interaction.agent
-            let presentForegroundTask = business.presentForegroundTask
             let outputRouter = output
             activity.startAgents {
                 var values: [(String, AgentLifecycle)] = []
@@ -394,13 +395,6 @@ import StorageFiles
                 }
                 return values
             }
-            taskObservation = Task {
-                for await taskState in main.taskUpdates {
-                    guard !Task.isCancelled else { return }
-                    presentForegroundTask(taskState)
-                }
-            }
-
             activity.startFailures { try await outputRouter.observeFailures() }
         }
         private let contextScope: String

@@ -1,5 +1,6 @@
 import Foundation
 import StorageCore
+import StorageTasks
 
 /// Timeline owner for model messages a request produced before it was bound to a workspace.
 public enum WriterPreflightOwner {
@@ -7,7 +8,42 @@ public enum WriterPreflightOwner {
     public static func id(_ requestMessageID: UInt64) -> String { prefix + String(requestMessageID) }
 }
 
+/// Incoming communication and the optional execution that handled it.
+public struct WriterInboxRecord: Sendable {
+    public let id: String
+    public let sender: String
+    public let text: String
+    public let created: Double
+    public let execution: UInt64?
+    package init(id: String, sender: String, text: String, created: Double, execution: UInt64?) {
+        self.id = id
+        self.sender = sender
+        self.text = text
+        self.created = created
+        self.execution = execution
+    }
+}
+
+public struct WriterEditRecord: Sendable {
+    public let scope: Int64
+    public let input: String
+    public let task: AgentTaskRecord
+    public let messageCount: Int
+    public var sortTime: Double { task.finishedAt?.timeIntervalSince1970 ?? .greatestFiniteMagnitude }
+    package init(scope: Int64, input: String, task: AgentTaskRecord, messageCount: Int) {
+        self.scope = scope
+        self.input = input
+        self.task = task
+        self.messageCount = messageCount
+    }
+}
+
 public protocol WriterMessageRepository: Sendable {
+    func inbox(before: (Double, String)?, limit: Int) async throws -> [WriterInboxRecord]
+    func callingRequest(execution: String, callID: String) async throws -> String
+    func edits(workspace: String, query: String, before: (Double, Int64)?, limit: Int) async throws
+        -> [WriterEditRecord]
+    func editPreviews(workspace: String, scope: Int64, after: UInt64, limit: Int) async throws -> [WriterMessagePreview]
     var storageScope: UUID { get }
     func current() async throws -> WriterHistoryMetadata
     func ownerMetadata(_ id: String) async throws -> WriterHistoryMetadata
@@ -26,9 +62,9 @@ public protocol WriterMessageRepository: Sendable {
     func latestPreviews(ownerID id: String, limit: Int) async throws -> [WriterMessagePreview]
     func unfinishedUserMessages(ownerID id: String) async throws -> [WriterMessageRecord]
     func timelineCount(ownerID id: String) async throws -> Int
-    func taskForInput(_ input: String) async throws -> String?
+    func historyOwnerForInput(_ input: String) async throws -> String?
     func inputRows(_ input: String, ownerID id: String) async throws -> [WriterMessageRecord]
-    func taskForMessage(_ id: String) async throws -> String
+    func historyOwnerForMessage(_ id: String) async throws -> String
 }
 
 extension WriterMessageRepository {

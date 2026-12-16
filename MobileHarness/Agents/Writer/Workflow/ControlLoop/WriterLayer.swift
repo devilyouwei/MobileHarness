@@ -3,10 +3,13 @@ import Foundation
 import FunctionContracts
 import ModelKit
 
-/// Writer's two control layers. Editing requires a delegation entry matching the live selection.
+/// A selected workspace requires a committed declaration before editing.
 enum WriterLayer: Equatable, Sendable {
     /// Before entry: search, open, create, close or delete workspaces.
     case workspaceEntry
+    case ready(workspaceID: String)
+    /// An active task has accepted requester input beyond its last committed revision.
+    case amendment(workspaceID: String, recorded: Int)
     /// Editing the selected workspace. A nil ID means a host without workspace State, such as a test harness.
     case editing(workspaceID: String?)
 
@@ -14,23 +17,38 @@ enum WriterLayer: Equatable, Sendable {
         switch self {
         case .workspaceEntry:
             try WriterWorkspaceEntryPrompt.guidance(instructions: tools.entryInstructions)
+        case .ready(let id):
+            try AgentPrompts.text("Writer/Prompts", "control.ready", ["workspaceID": id])
+        case .amendment(let id, _):
+            try AgentPrompts.text("Writer/Prompts", "control.amendment", ["workspaceID": id])
         case .editing(let id):
             try WriterEditingPrompt.guidance(instructions: tools.editingInstructions, workspaceID: id)
         }
     }
 
-    var workspaceID: String? {
-        if case .editing(let id) = self { return id }
-        return nil
+    var canEndWithoutTask: Bool {
+        switch self {
+        case .workspaceEntry, .ready: true
+        case .amendment, .editing: false
+        }
+    }
+
+    var isAmending: Bool {
+        if case .amendment = self { return true }
+        return false
+    }
+
+    var isEditing: Bool {
+        if case .editing = self { return true }
+        return false
     }
 }
 
-/// The authoritative task outlives every layer's rolling history. Preserve corrections verbatim and in order.
+/// Raw inputs rebuild each layer’s history and seed content generation. Task.list supplies active requirements.
 struct WriterAssignment {
     let policy: ChatMessage
     let original: String
     private(set) var revisions: [String]
-    private(set) var currentGoal: String
 
     init(goal: String, revisions: [String]) throws {
         guard !goal.isEmpty, goal.utf8.count <= WriterBudget.goal else { throw WriterFailure.capacity }
@@ -40,27 +58,14 @@ struct WriterAssignment {
         policy = .init(role: .system, content: identity + "\n\n" + language)
         original = goal
         self.revisions = revisions
-        currentGoal = try Self.render(goal, revisions)
     }
 
     mutating func append(_ revision: String) throws {
         revisions.append(revision)
-        currentGoal = try Self.render(original, revisions)
     }
 
     var contentGoal: String { ([original] + revisions).joined(separator: "\n") }
 
-    private static func render(_ original: String, _ revisions: [String]) throws -> String {
-        struct TaskData: Encodable {
-            let originalRequest: String
-            let revisions: [String]
-        }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(TaskData(originalRequest: original, revisions: revisions))
-        guard data.count <= WriterBudget.context else { throw WriterFailure.capacity }
-        return try AgentPrompts.text("Writer/Prompts", "currentGoal") + "\n" + String(decoding: data, as: UTF8.self)
-    }
 }
 
 /// One State sample taken before a control request. Writer keeps no copy between requests.
@@ -82,6 +87,7 @@ public struct WriterTools: Sendable {
     public let definitions: [ChatToolDefinition]
     /// Workspace-entry tool definitions, present when the host reflects workspace State.
     let entryDefinitions: [ChatToolDefinition]?
+    var readyDefinitions: [ChatToolDefinition] = []
     let entryInstructions: String
     let editingInstructions: String
     public let execute: @Sendable (ChatToolCall) async throws -> WriterToolOutcome
@@ -134,6 +140,19 @@ public struct WriterTools: Sendable {
     }
 
     func definitions(for layer: WriterLayer) -> [ChatToolDefinition] {
-        layer == .workspaceEntry ? entryDefinitions ?? [] : definitions
+        switch layer {
+        case .workspaceEntry: entryDefinitions ?? []
+        case .ready: readyDefinitions
+        case .amendment: readyDefinitions.filter { $0.name == "update" }
+        case .editing: definitions
+        }
+    }
+}
+
+extension WriterToolFailure {
+    static func taskRequired(command: String) throws -> Self {
+        Self(
+            try AgentPrompts.text("Writer/WorkspaceFeedback", "taskRequired"),
+            context: ["command": command, "condition": "taskRequired", "executed": "false"])
     }
 }

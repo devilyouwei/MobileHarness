@@ -4,7 +4,7 @@
 
 ## Public interface and ownership
 
-[HistoryPages](HistoryPages.swift) registers the Assistant and Writer routes and Settings menu entries. [Presentation](Presentation/) owns the native Assistant and Writer record layouts. App constructs them with the authorized record and artifact query ports supplied by the corresponding Agent. HistoryPages routes to each supplied factory.
+[HistoryPages](HistoryPages.swift) registers My Assistant and My Writer in Settings. [Presentation](Presentation/) renders tasks inside the corresponding message history. Writer has a separate incoming message list for workspace management. App supplies the authorized record and artifact ports for each role.
 
 HistoryActionApp is the only public Node for this App. Its annotated instance methods expose direct `History.member` addresses. Loading `History` exposes its direct Actions and States, with no intermediate module. Private implementation services receive the same injected business/native owners and retain their original resource, cancellation and cleanup responsibilities. They publish no second Node or declaration catalog.
 
@@ -47,9 +47,11 @@ States: `History.presentation`.
 
 ### History reads and images
 
+[HistoryFullReadService](Reading/HistoryFullReadService.swift) reads task boundaries for the Assistant request IDs on each native detail page. An indexed batch returns task requirements and outcomes, including updates to a task seen on a previous page. Reading a single request, exporting model evidence and querying History from a model remain independent of these annotations.
+
 List queries read conversation headers. Detail queries page through indexed messages. Full reads return typed results through a request-private slot that validates the caller and session. Diagnostic images come from the selected invocation log. Clearing that log removes its images while keeping the business record.
 
-[HistoryQueryService](Reading/HistoryQueryService.swift) returns at most five conversation headers per call. A detail page holds up to two request or task entries. Header previews retain up to 40 UTF-8 bytes. Detail input and response previews retain up to 80 and 160 bytes respectively, stopping on character boundaries. The next offset advances by the number of returned items.
+[HistoryQueryService](Reading/HistoryQueryService.swift) returns at most five conversation headers per call. A detail page holds up to two request entries. Header previews retain up to 40 UTF-8 bytes. Detail input and response previews retain up to 80 and 160 bytes respectively, stopping on character boundaries. The next offset advances by the number of returned items.
 
 Starting a new conversation returns the ID actually archived, if any. Deletion and title updates report the committed outcome. Automatic titles and explicit retries share one worker slot. Shutdown joins that worker, and cancellation preserves any write that already committed.
 

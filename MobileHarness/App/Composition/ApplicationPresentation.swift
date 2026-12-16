@@ -90,7 +90,7 @@
             var destinations = [
                 AgentRecordDestination(
                     id: "assistant", name: language().text("My Assistant"),
-                    summary: language().text("Conversations, task summaries, and full model requests")
+                    summary: language().text("Conversations")
                 ) {
                     ConversationHistoryView(state: state, controls: controls)
                 }
@@ -99,7 +99,7 @@
                 destinations.append(
                     AgentRecordDestination(
                         id: "writer", name: language().text("My Writer"),
-                        summary: language().text("Delegated tasks, conversations, and project files")
+                        summary: language().text("Workspaces, messages, and project files")
                     ) {
                         WriterRecordsView(controls: records, artifacts: artifacts)
                     })

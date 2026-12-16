@@ -67,7 +67,7 @@ private actor DialogPublicationFixture {
     let db = try SQLiteRepositories.temporary()
     let store = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
+            repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
             logs: db.logs))
     let initial = try await store.readCurrent()
     _ = try await store.begin(id: "old-input", user: "old", request: [], expecting: initial.token, model: "fixture")
@@ -113,7 +113,7 @@ private actor DialogPublicationFixture {
     let db = try SQLiteRepositories(url: url)
     let store = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
+            repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
             logs: db.logs))
     let initial = try await store.readCurrent()
     // Simulate a missing current after memory has already loaded, without deleting user data.
@@ -157,10 +157,10 @@ private actor DialogPublicationFixture {
         clientID: "new", inputID: "new", role: "user", kind: "input", order: 2, date: Date(),
         body: "must not insert", state: "completed", detail: Data("{}".utf8))
     #expect(throws: RecordStorageError.conflict) {
-        try db.assistantMessages.save(dialog: old.id, revision: 2, messages: [existing, new], summaries: [])
+        try db.assistantMessages.save(dialog: old.id, revision: 2, messages: [existing, new])
     }
     #expect(try db.assistantMessages.messages(dialog: old.id).first?.body == "")
-    try db.assistantMessages.save(dialog: old.id, revision: 3, messages: [existing], summaries: [])
+    try db.assistantMessages.save(dialog: old.id, revision: 3, messages: [existing])
     #expect(try db.assistantMessages.messages(dialog: old.id).map(\.id) == [response])
     #expect(try db.assistantMessages.messages(dialog: old.id).first?.body == "late result")
     #expect(try await db.assistantConversations.current().id == current.id)
@@ -170,7 +170,7 @@ private actor DialogPublicationFixture {
     let db = try SQLiteRepositories.temporary()
     let store = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
+            repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
             logs: db.logs))
     let read = try await store.readCurrent()
     _ = try await store.begin(id: "active", user: "keep me", request: [], expecting: read.token, model: "fixture")

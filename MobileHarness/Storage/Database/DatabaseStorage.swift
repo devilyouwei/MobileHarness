@@ -10,7 +10,7 @@ public struct DatabaseRepositories: Sendable {
     public let workspaces: any WorkspaceRepository
     public let assistantConversations: any AssistantConversationRepository
     public let assistantMessages: any AssistantMessageRepository
-    public let assistantTasks: any AssistantTaskRepository & AssistantTaskSummaryRepository
+    public let agentTasks: any AgentTaskRepository
     public let writerMessages: any WriterMessageRepository
     public let writerExecutions: any WriterExecutionRepository
     public let agentMessages: any AgentMessageRepository
@@ -21,7 +21,7 @@ public struct DatabaseRepositories: Sendable {
 
     public init(
         assistantConversations: any AssistantConversationRepository, assistantMessages: any AssistantMessageRepository,
-        assistantTasks: any AssistantTaskRepository & AssistantTaskSummaryRepository,
+        agentTasks: any AgentTaskRepository,
         writerMessages: any WriterMessageRepository, writerExecutions: any WriterExecutionRepository,
         agentMessages: any AgentMessageRepository, logs: any ModelRequestLogRepository, media: any MediaRepository,
         devices: any DeviceRepository,
@@ -31,7 +31,7 @@ public struct DatabaseRepositories: Sendable {
         self.workspaces = workspaces
         self.assistantConversations = assistantConversations
         self.assistantMessages = assistantMessages
-        self.assistantTasks = assistantTasks
+        self.agentTasks = agentTasks
         self.writerMessages = writerMessages
         self.writerExecutions = writerExecutions
         self.agentMessages = agentMessages
@@ -45,7 +45,7 @@ public protocol DatabaseStorage: Sendable {
     var workspaces: any WorkspaceRepository { get throws }
     var assistantConversations: any AssistantConversationRepository { get throws }
     var assistantMessages: any AssistantMessageRepository { get throws }
-    var assistantTasks: any AssistantTaskRepository & AssistantTaskSummaryRepository { get throws }
+    var agentTasks: any AgentTaskRepository { get throws }
     var writerMessages: any WriterMessageRepository { get throws }
     var writerExecutions: any WriterExecutionRepository { get throws }
     var agentMessages: any AgentMessageRepository { get throws }

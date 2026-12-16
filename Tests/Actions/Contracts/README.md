@@ -1,6 +1,6 @@
 # Contract tests
 
-ActionAuthoringTests exercises two independent providers on a shared Node, missing ports, retained adapter rejection, malformed inputs and explicit provider execution while a Channel exists. ActionDeclarationTests verifies that only business arguments reach the catalog and uninstalled Tool paths fail coverage.
+ActionAuthoringTests exercises two independent providers on a shared Node, missing ports, retained adapter rejection, malformed inputs and explicit provider execution while a Channel exists. The bilingual Expression checks cover shared choice lists, isolated selections and full parameter validation. ActionDeclarationTests verifies that only business arguments reach the catalog and uninstalled Tool paths fail coverage.
 
 Tests exercise function contracts and business capabilities through public interfaces and explicit fixtures. They cover observable behavior, failures, cancellation and cleanup. Model and physical-device cases use separate acceptance runs.
 

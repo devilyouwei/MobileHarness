@@ -92,12 +92,11 @@ private func taskPreviewPage(
     sourceInput: String = "input_1", sourceRequest: String = "round_1", task: Bool = true,
     state: String = "completed", taskState: String = "completed"
 ) throws -> HistoryConversation {
-    var invocation: [String: Any] = [
+    let invocation: [String: Any] = [
         "id": request, "historyOrder": request == "round_2" ? 3 : (task ? 2 : 1), "date": 0,
         "input": "actual input", "requestJSON": "[]",
         "response": "actual response", "toolCalls": [], "state": state,
     ]
-    if task { invocation["historyTaskID"] = "task_1" }
     let value: [String: Any] = [
         "id": dialog, "createdAt": 0,
         "turns": [
@@ -106,66 +105,8 @@ private func taskPreviewPage(
                 "modelRequests": [invocation], "response": "", "state": state,
             ]
         ],
-        "taskCompressions": task
-            ? [
-                [
-                    "taskID": "task_1", "goal": "actual Task", "status": taskState, "reportedSummary": "done",
-                    "completedAt": 1,
-                    "sources": [
-                        ["inputID": sourceInput, "requestID": sourceRequest],
-                        ["inputID": "input_2", "requestID": "round_2"],
-                    ],
-                ]
-            ] : [],
     ]
     return try JSONDecoder().decode(HistoryConversation.self, from: JSONSerialization.data(withJSONObject: value))
-}
-
-@Test func historyFoldsTheLoadedSubsetOfAnEntireTask() throws {
-    let page = try taskPreviewPage()
-    let items = ConversationHistoryPresentation.timeline(page)
-    guard case .task(let task, let visible) = try #require(items.first) else {
-        Issue.record("A single loaded preview must represent the complete expandable Task")
-        return
-    }
-    #expect(items.count == 1 && task.sources.count == 2 && visible.count == 1)
-    #expect(task.reportedSummary == "done" && visible[0].response == "actual response")
-    let exported = try JSONDecoder().decode(
-        HistoryConversation.self, from: ConversationHistoryPresentation.jsonData(page))
-    #expect(exported.taskCompressions[0].sources == task.sources)
-}
-
-@Test(arguments: ["wrong-input", "wrong-request", "generating-request", "generating-task"])
-func historyDoesNotFoldMismatchedOrUnfinishedTaskPreviews(_ invalid: String) throws {
-    let page = try taskPreviewPage(
-        sourceInput: invalid == "wrong-input" ? "other-input" : "input_1",
-        sourceRequest: invalid == "wrong-request" ? "other-request" : "round_1",
-        state: invalid == "generating-request" ? "generating" : "completed",
-        taskState: invalid == "generating-task" ? "generating" : "completed")
-    guard case .request = try #require(ConversationHistoryPresentation.timeline(page).first) else {
-        Issue.record("Invalid membership or unfinished work must remain an ordinary request")
-        return
-    }
-}
-
-@Test func historyAppendsTaskMetadataFromLaterPagesAndRejectsForeignDialogs() throws {
-    var loaded = try taskPreviewPage(request: "ordinary", input: "ordinary-input", task: false)
-    loaded.nextPosition = 50
-    let taskPage = try taskPreviewPage()
-    try loaded.appendPage(taskPage)
-    #expect(loaded.turns.count == 2 && loaded.taskCompressions.count == 1 && loaded.nextPosition == nil)
-    let items = ConversationHistoryPresentation.timeline(loaded)
-    guard case .task(let task, _) = try #require(items.last) else {
-        Issue.record("Task summaries first encountered after page one must render")
-        return
-    }
-    #expect(items.count == 2 && task.sources.count == 2)
-    var expansion = taskPage
-    try expansion.appendPage(try taskPreviewPage(request: "round_2", input: "input_2"))
-    #expect(expansion.taskCompressions.count == 1)
-    #expect(ConversationHistoryPresentation.turns(expansion).map(\.id) == ["round_1", "round_2"])
-    #expect(throws: HistoryDetailError.unavailable) { try loaded.appendPage(taskPreviewPage(dialog: "dialog_2")) }
-    #expect(loaded.turns.count == 2 && loaded.taskCompressions.count == 1)
 }
 
 @Test func historyTitlesUsePresentationFallbacksAndRawInput() throws {
@@ -178,7 +119,7 @@ private func conversation(archived: Bool = false, title: String? = nil, user: St
     -> HistoryConversation
 {
     var value: [String: Any] = [
-        "historyOrder": 1, "id": UUID().uuidString, "createdAt": 0, "taskCompressions": [],
+        "historyOrder": 1, "id": UUID().uuidString, "createdAt": 0,
         "turns": [],
     ]
     if archived { value["archivedAt"] = 1 }
@@ -368,7 +309,7 @@ private func historyFixture(extra: [String: Any]) throws -> HistoryConversation 
     ]
     turn.merge(extra) { _, new in new }
     let value: [String: Any] = [
-        "historyOrder": 1, "id": UUID().uuidString, "createdAt": 0, "taskCompressions": [],
+        "historyOrder": 1, "id": UUID().uuidString, "createdAt": 0,
         "turns": [turn],
     ]
     return try JSONDecoder().decode(HistoryConversation.self, from: JSONSerialization.data(withJSONObject: value))
@@ -467,7 +408,7 @@ func detailShowsRecordedInputThumbnailsForNewAndLegacyImagePlacement(separate: B
     #expect(exported.turns.first?.user == original.turns.first?.user)
     #expect(exported.turns.first?.modelRequests?.first?.input == original.turns.first?.modelRequests?.first?.input)
     let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    #expect(object["turns"] != nil && object["taskCompressions"] != nil)
+    #expect(object["turns"] != nil && object["taskCompressions"] == nil)
     #expect(object["interpretation"] == nil && object["diagnosticReport"] == nil)
 }
 
@@ -481,45 +422,8 @@ func detailShowsRecordedInputThumbnailsForNewAndLegacyImagePlacement(separate: B
     }
 }
 
-@Test func historyTaskReferencesMergeMatchingIDsWithoutChangingExport() throws {
-    let id = UUID().uuidString
-    let turn = try taskReferenceFixture(owner: id, snapshot: id)
-    let references = ConversationHistoryPresentation.taskReferences(for: turn)
-    #expect(references.count == 1)
-    #expect(references.first?.id == id)
-    #expect(references.first?.isHistoryOwner == true && references.first?.wasActiveAtRequest == true)
-    let exported = try JSONDecoder().decode(HistoryTurn.self, from: ConversationHistoryPresentation.jsonData(turn))
-    #expect(exported.historyTaskID == id && exported.decisionMetadata?.taskID == id)
-}
-
-@Test func historyTaskReferencesRetainDifferentOwnerAndRequestSnapshot() throws {
-    let owner = UUID().uuidString
-    let snapshot = UUID().uuidString
-    let references = ConversationHistoryPresentation.taskReferences(
-        for: try taskReferenceFixture(owner: owner, snapshot: snapshot))
-    #expect(references.map(\.id) == [owner, snapshot])
-    #expect(references[0].isHistoryOwner && !references[0].wasActiveAtRequest)
-    #expect(!references[1].isHistoryOwner && references[1].wasActiveAtRequest)
-}
-
-@Test func historyTaskReferencesDoNotInventMissingOwnershipOrActivity() throws {
-    let id = UUID().uuidString
-    let ownerOnly = ConversationHistoryPresentation.taskReferences(
-        for: try taskReferenceFixture(owner: id, snapshot: nil))
-    #expect(ownerOnly.count == 1 && ownerOnly.first?.isHistoryOwner == true)
-    #expect(ownerOnly.first?.wasActiveAtRequest == false)
-    let snapshotOnly = ConversationHistoryPresentation.taskReferences(
-        for: try taskReferenceFixture(owner: nil, snapshot: id))
-    #expect(snapshotOnly.count == 1 && snapshotOnly.first?.wasActiveAtRequest == true)
-    #expect(snapshotOnly.first?.isHistoryOwner == false)
-    let absent = ConversationHistoryPresentation.taskReferences(
-        for: try taskReferenceFixture(owner: nil, snapshot: nil))
-    #expect(absent.isEmpty)
-}
-
 private func taskReferenceFixture(owner: String?, snapshot: String?) throws -> HistoryTurn {
     var turn = try #require(conversation(user: "fixture").turns.first)
-    turn.historyTaskID = owner
     if let snapshot {
         turn.decisionMetadata = try JSONDecoder().decode(
             HistoryDecisionMetadata.self,
@@ -717,7 +621,7 @@ func historyFunctionCatalogRejectsCorruptSnapshotsRatherThanInventingEmptyGroups
     #expect(cleared.generationRounds == nil && cleared.modelRequests == nil && cleared.model.isEmpty)
     #expect(cleared.id == turn.id && cleared.messageID == turn.messageID && cleared.response == turn.response)
     #expect(
-        cleared.historyTaskID == turn.historyTaskID && cleared.decisionMetadata?.taskID == turn.decisionMetadata?.taskID
+        cleared.decisionMetadata?.mode == turn.decisionMetadata?.mode
     )
     #expect(cleared.decisionMetadata?.states == ["ui.navigation", "platform.device"])
     #expect(cleared.decisionMetadata?.catalogJSON == turn.decisionMetadata?.catalogJSON)
@@ -816,17 +720,17 @@ func writerFormattedPromptsKeepToolPairsAndSelectOnlyCurrentInput(_ json: String
     request.decisionMetadata = nil
     #expect(try WriterRecordPresentation.tools(request) == nil)
     request.decisionMetadata = .init(
-        taskID: nil, mode: "content", catalogJSON: #"{"actions":[],"tools":[]}"#)
+        mode: "content", catalogJSON: #"{"actions":[],"tools":[]}"#)
     #expect(try WriterRecordPresentation.tools(request)?.isEmpty == true)
     request.decisionMetadata = .init(
-        taskID: nil, mode: "control",
+        mode: "control",
         catalogJSON:
             #"{"actions":[],"tools":[{"alias":"workspace","path":"Artifacts.Workspace.perform","required":["command"],"optional":[],"definitionJSON":"native declaration"}]}"#
     )
     request.logsCleared = true
     // The business catalog remains available even when prompt logs are removed.
     #expect(try WriterRecordPresentation.tools(request)?.first?.definitionJSON == "native declaration")
-    request.decisionMetadata = .init(taskID: nil, mode: "control", catalogJSON: "invalid")
+    request.decisionMetadata = .init(mode: "control", catalogJSON: "invalid")
     #expect(throws: (any Error).self) { try WriterRecordPresentation.tools(request) }
 }
 

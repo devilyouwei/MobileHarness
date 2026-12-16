@@ -105,7 +105,7 @@
                 summarizeTitle: request.summarizeTitle, titlePositions: request.titlePositions)
             ui.modelResources.state.didApplySnapshot = request.maintenance.resourcesPresented
             let island = IslandPresentationService(state: ui.island)
-            let taskPresentation = ForegroundTaskPresentation(island: ui.island, failures: request.failures)
+            let taskPresentation = TaskPresentation(island: ui.island, failures: request.failures)
             let workspaceDisk = try files.file(files.workspaces)
             let editor = EditorAssembly(
                 disk: workspaceDisk, catalog: try dependencies.workspaces(), windows: ui.windows,
@@ -141,7 +141,7 @@
                     applicationLanguage: { [presentationLanguage] in presentationLanguage().rawValue }),
                 DiagnosticsActionApp.bind(diagnostics: dependencies.diagnostics),
                 editor.binding(artifacts: artifacts),
-                ExpressionActionApp.bind(presentation: presentation, loading: presentation, ui: ui),
+                ExpressionActionApp.bind(presentation: presentation, ui: ui),
                 history.binding,
                 NexArmActionApp.bind(bluetooth: bluetooth, device: device, activity: request.failures),
                 SettingsActionApp.bind(
@@ -207,7 +207,7 @@
             return ActionsBusinessBindings(
                 catalog: catalog,
                 capabilityDirectory: directory,
-                presentForegroundTask: { taskPresentation.submit($0) },
+                presentTaskActivity: { taskPresentation.submit($0) },
                 editorRequests: editor.editorPresentation.requests, artifactStreaming: artifacts,
                 vimStreaming: vim.service,
                 writerArtifacts: editor.exports,

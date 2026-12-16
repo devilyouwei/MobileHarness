@@ -15,18 +15,32 @@ public enum AgentChatContextBuilder {
         public let messages: [ChatMessage]
         public let markdown: String
         public let manifest: ActionCallManifest
-        public let stateMedia: String
-        public let ephemeralImageIDs: Set<String>
     }
 
     public static func actionTreeProjection(
         from snapshot: ActionCapabilitySnapshot,
-        messages: [ChatMessage], user: String, mediaTemplates: PromptTemplates,
+        messages: [ChatMessage], hasCurrentInput: Bool, hasObservations: Bool, mediaTemplates: PromptTemplates,
         supportsImages: Bool, supportsAudioInput: Bool = false
     ) async throws -> ActionTreeProjection {
         let tree = snapshot.prompt
+        // Render the unsampled view so optional fields cannot change the declaration prefix.
+        let declarations = try ActionTreePrompt(view: snapshot.view)
+        var values = try tree.states.map { state in
+            let path = state.declaration.path
+            guard let sample = tree.samples[path], let facts = String(data: sample.facts, encoding: .utf8) else {
+                throw CapabilityError.invalidRequest("Missing State sample for \(path)")
+            }
+            return "- `\(path)` " + facts
+        }
         let statePaths = tree.states.map { $0.declaration.path.description }.sorted()
-        let images = tree.media.compactMap { media -> ContextImage? in
+        let media = tree.media
+        for item in media {
+            switch item.content {
+            case .image(let image): values.append("- `\(item.reference)` (\(image.id))")
+            case .audio(let audio): values.append("- `\(item.reference)` (\(audio.id))")
+            }
+        }
+        let images = media.compactMap { media -> ContextImage? in
             if case .image(let image) = media.content {
                 return ContextImage(
                     id: media.reference, mimeType: image.mimeType, width: image.width, height: image.height,
@@ -34,31 +48,27 @@ public enum AgentChatContextBuilder {
             }
             return nil
         }
-        let projection = try await applyingStateImages(
-            images, to: messages, user: user, supportsImages: supportsImages)
+        let projection = try await prepareStateImages(
+            images, messages: messages, currentImageCount: hasCurrentInput ? messages.last?.images?.count ?? 0 : 0,
+            supportsImages: supportsImages)
         var stateMedia = ""
-        if projection.ephemeralIDs.isEmpty, let manifest = projection.manifest {
+        if let manifest = projection.manifest {
             stateMedia += try mediaTemplates.render("images", variables: ["manifest": manifest])
         }
-        let clips = tree.media.compactMap { item -> ContextAudio? in
+        let clips = media.compactMap { item -> ContextAudio? in
             guard case .audio(let clip) = item.content else { return nil }
             return .init(id: item.reference, mimeType: clip.mimeType, data: clip.data, description: item.description)
         }
-        var projected = projection.messages
+        var audio: [ChatAudio] = []
         if !clips.isEmpty {
-            guard let index = projected.lastIndex(where: { $0.role == .user && $0.content == user }) else {
-                throw CapabilityError.invalidRequest("Missing current user input for State audio")
-            }
             var selected: Set<String> = []
             if supportsAudioInput {
                 var budget = MediaBudget(
-                    existing: projected.flatMap { ($0.audio ?? []).map { $0.data.count } },
+                    existing: messages.flatMap { ($0.audio ?? []).map { $0.data.count } },
                     maximumCount: ChatRequest.maximumAudioCount)
                 selected = Set(clips.reversed().compactMap { budget.admit(bytes: $0.data.count) ? $0.id : nil })
             }
             var entries: [[String: String]] = []
-            let input = projected[index]
-            var audio = input.audio ?? []
             for clip in clips {
                 let attach = selected.contains(clip.id)
                 entries.append([
@@ -70,22 +80,44 @@ public enum AgentChatContextBuilder {
                     audio.append(try ChatAudio(id: clip.id, mimeType: clip.mimeType, data: clip.data))
                 }
             }
-            projected[index] = .init(
-                role: input.role, content: input.content, toolCalls: input.toolCalls,
-                toolCallID: input.toolCallID, images: input.images ?? [], audio: audio)
             let manifest = try JSONSerialization.data(withJSONObject: entries, options: .sortedKeys)
             stateMedia += try mediaTemplates.render(
                 "audio", variables: ["manifest": String(decoding: manifest, as: UTF8.self)])
         }
+        let latest = try mediaTemplates.render("latest", variables: ["values": values.joined(separator: "\n")])
+        let projected = try assemblingState(
+            latest + stateMedia, in: messages, hasCurrentInput: hasCurrentInput, hasObservations: hasObservations,
+            images: projection.attachments, audio: audio)
         return .init(
-            statePaths: statePaths, messages: projected, markdown: tree.markdown, manifest: tree.manifest,
-            stateMedia: stateMedia, ephemeralImageIDs: projection.ephemeralIDs)
+            statePaths: statePaths, messages: projected, markdown: declarations.markdown,
+            manifest: declarations.manifest)
+    }
+
+    /// Only the current request receives the sample. Never search historical text for an attachment target.
+    static func assemblingState(
+        _ state: String, in messages: [ChatMessage], hasCurrentInput: Bool, hasObservations: Bool,
+        images: [ChatImage], audio: [ChatAudio]
+    ) throws -> [ChatMessage] {
+        var result = messages
+        let input = hasCurrentInput ? result.popLast() : nil
+        let observation = hasObservations ? result.popLast() : nil
+        guard !hasCurrentInput || input?.role == .user,
+            !hasObservations || observation?.role == .system, result.first?.role == .system
+        else { throw CapabilityError.invalidRequest("Invalid current request suffix") }
+        result.append(.init(role: .system, content: state))
+        if let observation { result.append(observation) }
+        if input != nil || !images.isEmpty || !audio.isEmpty {
+            result.append(
+                .init(
+                    role: .user, content: input?.content ?? "",
+                    images: (input?.images ?? []) + images, audio: (input?.audio ?? []) + audio))
+        }
+        return result
     }
 
     struct StateImageProjection {
-        let messages: [ChatMessage]
+        let attachments: [ChatImage]
         let manifest: String?
-        let ephemeralIDs: Set<String>
     }
 
     private struct MediaBudget {
@@ -105,15 +137,10 @@ public enum AgentChatContextBuilder {
         }
     }
 
-    /// Append fresh State images after the round that produced them, with one-based positions in their own message.
-    static func applyingStateImages(
-        _ images: [ContextImage], to messages: [ChatMessage], user: String, supportsImages: Bool
+    static func prepareStateImages(
+        _ images: [ContextImage], messages: [ChatMessage], currentImageCount: Int = 0, supportsImages: Bool
     ) async throws -> StateImageProjection {
-        guard !images.isEmpty else { return .init(messages: messages, manifest: nil, ephemeralIDs: []) }
-        guard messages.contains(where: { $0.role == .user && $0.content == user }) else {
-            throw CapabilityError.invalidRequest("Missing current user input for State images")
-        }
-        var result = messages
+        guard !images.isEmpty else { return .init(attachments: [], manifest: nil) }
         var attachments: [ChatImage] = []
         var prepared: [String: AgentModelImage] = [:]
         var failures: [String: String] = [:]
@@ -151,7 +178,7 @@ public enum AgentChatContextBuilder {
                 entry["width"] = value.width
                 entry["height"] = value.height
                 entry["byteCount"] = value.attachment.data.count
-                entry["position"] = attachments.count
+                entry["position"] = currentImageCount + attachments.count
             } else if let failure = failures[image.id] {
                 entry["delivery"] = "preparation_failed"
                 entry["error"] = failure
@@ -168,10 +195,7 @@ public enum AgentChatContextBuilder {
         ]
         let metadata = String(
             decoding: try JSONSerialization.data(withJSONObject: manifest, options: .sortedKeys), as: UTF8.self)
-        if !attachments.isEmpty {
-            result.append(.init(role: .user, content: metadata, images: attachments))
-        }
-        return .init(messages: result, manifest: metadata, ephemeralIDs: Set(prepared.keys))
+        return .init(attachments: attachments, manifest: metadata)
     }
 
     /// One Observations entry for a scheduled call. Causal IDs and full execution journals remain with the worker.
@@ -255,9 +279,9 @@ public enum AgentChatContextBuilder {
 
     /// Retire oldest complete blocks in the model projection; durable history is unchanged.
     public static func retainingRecent(
-        _ messages: [ChatMessage], preservingUser user: String, protectedSuffixCount: Int = 1,
-        reservingMessages: Int = 0, reservingBytes: Int = 0, protectedImageIDs: Set<String> = []
+        _ messages: [ChatMessage], preservingUser user: String, protectedSuffixCount: Int = 1
     ) throws -> [ChatMessage] {
+        let suffixStart = max(0, messages.count - protectedSuffixCount)
         var groups: [[Int]] = []
         var index = 0
         while index < messages.count {
@@ -275,8 +299,8 @@ public enum AgentChatContextBuilder {
                 }
                 guard pending.isEmpty else { throw CapabilityError.invalidRequest("Incomplete tool transcript") }
             }
-            // Keep a system event attached to the assistant reply it immediately follows.
-            if message.role == .assistant, message.toolCalls.isEmpty, index < messages.count,
+            // Keep old events with their replies without pinning history to the current State.
+            while message.role == .assistant, index < suffixStart,
                 messages[index].role == .system
             {
                 index += 1
@@ -284,18 +308,16 @@ public enum AgentChatContextBuilder {
             groups.append(Array(start..<index))
         }
         let intent = messages.lastIndex { $0.role == .user && $0.content == user }
-        let suffixStart = max(0, messages.count - protectedSuffixCount)
         func protected(_ group: [Int]) -> Bool {
             group.contains {
-                messages[$0].role == .system || $0 == intent || $0 >= suffixStart
-                    || (messages[$0].images ?? []).contains { protectedImageIDs.contains($0.id) }
+                $0 == 0 || $0 == intent || $0 >= suffixStart
             }
         }
         while true {
             let selected = groups.flatMap { $0.map { messages[$0] } }
             let bytes = selected.reduce(0) { $0 + textBytes($1) }
             let images = selected.reduce(0) { $0 + ($1.images?.count ?? 0) }
-            if selected.count + reservingMessages <= 64 && bytes + reservingBytes <= 65_536
+            if selected.count <= 64 && bytes <= 65_536
                 && images <= ChatRequest.maximumImageCount
             {
                 return selected

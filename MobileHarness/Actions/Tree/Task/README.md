@@ -1,23 +1,14 @@
-# Task
+# Agent tasks
 
-[Actions development guide](../../AGENTS.md)
+[Actions](../../README.md) mounts Task once. [TaskActionApp.swift](TaskActionApp.swift) declares the following interface.
 
-This directory owns [ForegroundTaskAccess](ForegroundTaskAccess.swift). These public contracts compile in FunctionContracts.
+| Member | Contract |
+| --- | --- |
+| Task.update(text) | Start the caller’s task or append a requirement. |
+| Task.finish(summary) | Finish the active task with a verified result. Missing active work fails the call. |
+| Task.cancel(reason) | Cancel the caller’s active task. Missing work fails the call. The host owns execution cleanup. |
+| Task.list | Read active entries in the bound session, each containing id, agent and ordered requirements. |
 
-Task owns the foreground goal and its visible lifecycle. `TaskActionApp` reflects the current task and routes begin/finish through the host task owner. [ForegroundTaskTransition.swift](ForegroundTaskTransition.swift) decides whether to begin, replace, complete or request deferred completion. The host applies the transition in its originating conversation transaction. The same journal supplies recovery, input association and task progress presentation. UI renders the supplied presentation; it does not own task state. Loading or unloading this Node changes prompt visibility only.
+Each argument must contain non-whitespace text within 4,096 UTF-8 bytes. [AgentTaskAccess](AgentTaskAccess.swift) supplies the authenticated agent and session. Model arguments cannot select an owner. A missing dependency fails the call. Scheduled invocations use the Channel binding. A direct Tool supplies explicit dependencies. Observe list through a registered Channel or sample it with the loaded prompt.
 
-## Public interface
-
-Actions: `Task.begin`, `Task.finish`.
-
-State: `Task.current` (`id`, `goal`, `status`).
-
-`begin` starts a goal. Provide `previousSummary` when replacing an unfinished goal. `finish` records the completed goal's summary. Read `current` before beginning or finishing and use the Action receipt to distinguish accepted mutations from completed task work. Task execution itself remains owned by the caller.
-
-## State and presentation
-
-The task access port supplies a change source for Task.current. The journal owner publishes it after committing task updates. The Channel reads the current goal on demand with `channel.read(TaskActionApp.Requests.States.current)`. Both Actions require `@Inject(.agent.tasks)`. The adapter forwards the original invocation to the journal owner. The shared Node retains no journal.
-
-The journal retains bounded task history and input-to-task associations, recovers unfinished entries as interrupted, and derives Live Activity content from the active task record. The Task presentation service keeps one pending update and retries the latest state. It uses a stable UI slot and joins dismissal on Actions shutdown. Beginning, finishing, interruption and recovery update this same record. The State reader is observational and does not create a task or alter presentation.
-
-[Resources](Resources/) owns the bilingual Node catalog and task workflow guide.
+The host persists a mutation before publishing the change. Both terminal Actions remove the task from list. A peer receives a stop request through send and settles its own work. A reply interruption alone never cancels it. [TaskPresentation.swift](TaskPresentation.swift) carries active records to the display. Runtime interruption recovery and terminal failures are outside the model schema. Workspace publication, closing and peer delivery are explicit separate operations.

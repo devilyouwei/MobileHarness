@@ -13,7 +13,7 @@ Module-wide [host bindings](../AgentHostBindings.swift) and [runtime ports](../A
 | File | Responsibility |
 | --- | --- |
 | [RuntimeLogProjection.swift](RuntimeLogProjection.swift) | Passive Action execution, Agent control and Agent/Task log projection with localized app-owned copy. |
-| [AgentOutputRouter.swift](AgentOutputRouter.swift) | Shared producer identity, frozen call contracts, settlement and cancellation. |
+| [AgentOutputRouter.swift](AgentOutputRouter.swift) | Shared producer identity, frozen call contracts, ordered model access reports, settlement and cancellation. |
 | [AgentRuntimeAssembly.swift](AgentRuntimeAssembly.swift) | Binds peer transport and local execution with one admission authority. Owns isolated observation sessions. |
 | [CapabilityCoverage.swift](CapabilityCoverage.swift) | Startup implementation coverage using explicitly supplied local-tool paths. |
 | [AgentConfigurations.swift](AgentConfigurations.swift) | Validated packaged role declarations, public descriptions and the immutable installed Actions catalog (AgentFunctionCatalog). |
@@ -114,7 +114,7 @@ Shared permissions/bind helpers own internal-tool declarations, trusted identity
 
 ## State, configuration and localization
 
-AgentPromptRegistry owns per-role prompt lifetimes. AgentRuntimeLogWorkflow captures only the selected role’s readers and discards stale samples. Private workflow data stays with the role. See [Actions context consumption](../README.md).
+AgentPromptRegistry owns per-role prompt lifetimes. AgentRuntimeLogWorkflow samples the [visible role tree](Context/README.md#request-flow) once per refresh. It passes bounded display text and ordered image bytes from each sample to UI. JSON fragments and empty collections remain explicit. A read or formatting failure yields a failed row with the bounded Action report description and leaves sibling rows readable. Private workflow data stays with the role. See [Actions context consumption](../README.md).
 
 AgentConfigurations validates role-owned v17 resources (category, identity, peer channels and Actions startup paths), then projects an AgentCore configuration. Public descriptions are loaded from role-owned localized Markdown and limited to 2,048 UTF-8 bytes each; the delegation overview is limited to 8,192 bytes and uses the actual communication adapter and caller permissions. It never loads peer private instructions. Runtime availability comes from State. Category is preserved by effective-capability projection; temporary registry-only configuration explicitly uses perception without registering a role or inventing category policy.
 
@@ -122,7 +122,7 @@ The loader validates the role descriptor, communication contracts and startup Ac
 
 RuntimeLogProjection accepts AppLanguage; production App composition supplies the existing selected-language reader. AgentRuntime supplies the same selection to AgentRuntimeLogWorkflow. UI.Shared owns English-keyed translated copy and format strings. Canonical paths, raw business values, protocol strings and producer diagnostics remain unchanged. Projection captures language when the record is created; retained records are evidence, not a live retranslation store.
 
-The default internal-action filter covers transcript/reply captions, reply waiting, voice/listening state and Island presentation. Successful runtime maintenance is hidden unless requested; real failures remain visible under existing diagnostic policy. Presentation filtering never changes authorization or execution.
+The default internal-action filter covers transcript/reply captions, voice/listening state and Island presentation. Successful runtime maintenance is hidden unless requested; real failures remain visible under existing diagnostic policy. Presentation filtering never changes authorization or execution.
 
 Signal requests are bound to the live role's registered typed handler. Gateway owns event FIFO tails, per-consumer capacity, retained bytes, optional observer branches and cancellation/join; AgentPeerTransport binds explicit static declarations and generic consumer-owned subscription handles, and projects passive diagnostics. It owns no task observation table; publishing never binds, starts or probes a consumer. AgentMessaging.send returns the direct Reply without an inbox receipt. Fixed-task roles bind this port rather than pumping an independent communication stream. Consumer assembly installs the generic stop observer before binding endpoints, so even idle static listeners retire with their role. Startup validates static source/publication pairs and real role handlers without probing online instances. Each role declares its named send and pubSub bindings in channels. The separate feedback list selects local execution callbacks. Public model directories are derived from enabled code adapters.
 

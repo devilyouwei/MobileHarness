@@ -6,8 +6,8 @@
     "workspaceID": "提供确切工作区 ID，例如 workspace_3。未知时用 workspace.search。",
     "activeDelete": "先用 workspace.close 关闭这个已打开的工作区，再删除它。",
     "emptyTitle": "请输入非空显示标题。",
-    "invalidEntry": "entry 必须是相对工作区的文件路径，例如 index.html 或 docs/flowchart.md。省略时使用 index.html。文件内容用 edit 写入。",
-    "editExisting": "用 edit 创建或修改当前工作区入口文件。",
+    "invalidEntry": "entry 必须是相对工作区的文件路径，例如 index.html 或 docs/flowchart.md。省略时使用 index.html。",
+    "editExisting": "选中已有工作区后按编辑指引操作。",
     "pendingRequirements": "处理新接收的用户要求后才能发布。",
     "editedExplanation": "已开始编辑，须完成渲染和发布流程。",
     "uncertainPublication": "发布结果不确定，禁止重放。",
@@ -16,10 +16,13 @@
     "missingEntry": "missingFile：当前工作区存在。调用 edit(path: {{entry}}, instruction: …)，无需读取引用即可创建入口文件。",
     "catalogBeforeDelete": "只能删除当前目录页上的作品。先用 workspace.search 显示它。",
     "openExisting": "用 workspace.open 和该工作区 ID 返回它。",
-    "alreadyOpen": "该工作区之前已经打开，这次只是重新选定它。打开过的工作区都会保持打开（见 openWorkspaces）。如果委托只要求打开作品，请调用 finish。",
+    "alreadyOpen": "该工作区之前已经打开，这次只是重新选定它。打开过的工作区都会保持打开（见 openWorkspaces）。如果委托只要求打开作品，用 send 汇报，然后以不调用工具的一轮结束。",
     "alreadySelected": "该工作区已处于选定状态，其窗口已置前。已有的读取引用和保存点仍然有效。",
     "notOpen": "工作区 {{workspaceID}} 没有打开。",
     "noSelection": "当前没有选定的工作区。先调用 workspace.open 或 workspace.create。",
-    "renderRequired": "renderRequired：先用 render 渲染最新草稿并解决报告的问题，再调用 finish。"
+    "renderRequired": "renderRequired：先用 render 渲染最新草稿并解决报告的问题，再调用 publishWorkspace。",
+    "taskRequired": "taskRequired：编辑前请先单独调用 update 登记当前作品的任务。",
+    "alreadyRegistered": "当前没有待登记的新输入。请继续执行已有任务。",
+    "revisionRequired": "请先单独调用 update 追加新要求。"
   }
 }

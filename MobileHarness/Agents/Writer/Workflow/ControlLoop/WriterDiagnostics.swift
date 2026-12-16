@@ -174,7 +174,7 @@ enum WriterDiagnostics {
         switch tool.context["command"] {
         case "start", "resume": toolStage = "Workspace preparation"
         case "render": toolStage = "Rendering"
-        case "finish": toolStage = "Publishing"
+        case "publishWorkspace": toolStage = "Publishing"
         case "edit": toolStage = "File editing"
         case let command? where WriterToolGroup.fileMutations.contains(command): toolStage = "File editing"
         case "read", "list", "search", "diff": toolStage = "File reading"

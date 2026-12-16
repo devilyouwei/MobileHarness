@@ -1,3 +1,3 @@
 <!-- path: Task -->
-# 跟踪多步目标
-先读 Task.current。用 [[Task.begin]] 传入目标，有未完成任务时带上 previousSummary。通过对应能力完成实际工作，再 [[Task.finish]] 并复查 Task.current。任务登记本身不执行业务。
+# 跟踪自己的任务
+用 [[Task.update]] 登记自己承担的多步任务并追加修订。单纯转交无需登记。每轮决策前和修改后核对 Task.list 中自己的要求，以最新修订为准。确认全部完成并汇报后用 [[Task.finish]]。明确放弃任务才用 [[Task.cancel]]。通过 send 请求其他 Agent 停止。回复被打断时保留任务。

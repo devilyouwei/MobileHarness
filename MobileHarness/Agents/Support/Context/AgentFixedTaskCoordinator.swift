@@ -12,8 +12,6 @@ public actor AgentFixedTaskCoordinator<State: AgentContextState> {
     }
     public func bindMessaging(_ messaging: AgentMessaging) { self.messaging = messaging }
     public func start() async throws { _ = try await repository.snapshot() }
-    public func pause() {}
-    public func resume() {}
     public func stop() async { messaging = nil }
     public func requestStatus(_ query: AgentTaskQuery, input: AgentInput) async throws -> AgentRequestReply {
         guard query.scope.executor == agent, query.scope.sessionID == input.sessionID,
@@ -49,26 +47,5 @@ public actor AgentFixedTaskCoordinator<State: AgentContextState> {
         try await repository.update { try $0.tasks.report(signal, agent: id) }
         guard let messaging else { throw CommunicationError.unavailableTarget }
         try await messaging.publish(try signal.message(), parent: input)
-    }
-}
-
-/// Task status retained by deterministic Agents without conversational execution.
-public protocol AgentTaskContextState: AgentContextState {
-    var taskViews: [String: AgentTaskView]? { get set }
-}
-
-extension AgentTaskContextState {
-    public func validateTaskState() throws {
-        guard (taskViews ?? [:]).allSatisfy({ $0.key == $0.value.scope.id }),
-            (taskViews?.count ?? 0) <= 256,
-            (taskViews ?? [:]).values.filter({ !$0.terminal }).count <= 32
-        else { throw CommunicationError.invalidPayload }
-    }
-    public mutating func recoverTaskState() {
-        for id in (taskViews ?? [:]).keys where taskViews?[id]?.terminal == false {
-            taskViews?[id]?.terminal = true
-            taskViews?[id]?.stage = .completed
-            taskViews?[id]?.text = "Interrupted; actions are never replayed"
-        }
     }
 }

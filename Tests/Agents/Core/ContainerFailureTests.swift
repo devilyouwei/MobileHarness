@@ -68,7 +68,7 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
     nonisolated var assistantMessages: any AssistantMessageRepository {
         get throws { throw RecordStorageError.notReady }
     }
-    nonisolated var assistantTasks: any AssistantTaskRepository & AssistantTaskSummaryRepository {
+    nonisolated var agentTasks: any AgentTaskRepository {
         get throws { throw RecordStorageError.notReady }
     }
     nonisolated var writerMessages: any WriterMessageRepository { get throws { throw RecordStorageError.notReady } }
@@ -117,11 +117,8 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
             manager: manager, requests: input,
             tools: try DirectFixture(modules: [
                 DiagnosticTools(
-                    definitions: try
-                        (ExpressionActionApp(presentation: presentation, loading: presentation).definitions
-                        .filter { $0.path.function == "setLoading" }
-                        + SettingsBluetooth(indicator: BluetoothIndicator(presentation: presentation)).definitions).map(
-                            BehaviorProtocolBindings.bind)),
+                    definitions: try SettingsBluetooth(indicator: BluetoothIndicator(presentation: presentation))
+                        .definitions.map(BehaviorProtocolBindings.bind)),
                 DiagnosticTools(
                     definitions: try UIIsland(
                         activities: IslandActivities(island: IslandPresentationService(state: ui.island))
@@ -982,7 +979,7 @@ private struct DetailedContainerError: Error, CustomStringConvertible {
 }
 
 @Test(.actionCatalog, arguments: [AppLanguage.english, .simplifiedChinese]) @MainActor
-func modelPreparationIslandCrossGatewayAgentAndExpressionAction(language: AppLanguage) async throws {
+func modelPreparationUsesOnlyTheIslandAcrossGatewayAndAgent(language: AppLanguage) async throws {
     let state = RuntimeLogState()
     let activity = AgentRuntimeLogWorkflow(log: state)
     let fixture = try await RuntimeFailurePresentationFixture(log: state, language: language)
@@ -992,7 +989,6 @@ func modelPreparationIslandCrossGatewayAgentAndExpressionAction(language: AppLan
     try await fixture.runtime.prepareForInteraction()
     try await fixture.runtime.agent.observeEnvironment(
         .init(category: .modelPreparation, sequence: 1, value: "loading", modelName: "Silero VAD"))
-    try await containerEventually { fixture.ui.home.conversation.loadingExpression }
     #expect(fixture.ui.home.notices.errorToast == nil)
     try await containerEventually {
         fixture.ui.island.expanded
@@ -1014,64 +1010,29 @@ func modelPreparationIslandCrossGatewayAgentAndExpressionAction(language: AppLan
     try await fixture.runtime.prepareForInteraction()
     try await fixture.runtime.agent.observeEnvironment(
         .init(category: .modelPreparation, sequence: 3, value: "loading", modelName: "Speech"))
-    try await containerEventually { fixture.ui.home.conversation.loadingExpression }
+    try await containerEventually {
+        fixture.ui.island.detail?.text == language.format("Loading %@…", language.text("Speech"))
+    }
+    try await fixture.runtime.agent.observeEnvironment(
+        .init(category: .modelPreparation, sequence: 2, value: "idle"))
+    try await fixture.runtime.agent.observeEnvironment(
+        .init(category: .modelPreparation, sequence: 4, value: "loading"))
+    try await containerEventually {
+        fixture.ui.island.statusActivity?.content.primary == .loading && fixture.ui.island.detailActivity == nil
+    }
+    #expect(fixture.ui.island.statusActivity?.content.secondary == .symbol(name: "cpu"))
+    #expect(!fixture.ui.island.expanded)
     fixture.ui.home.presentModelPreparation(.ready)
     try await fixture.runtime.prepareForInteraction()
-    try await fixture.runtime.agent.observeEnvironment(.init(category: .modelPreparation, sequence: 4, value: "idle"))
-    try await containerEventually { !fixture.ui.home.conversation.loadingExpression }
-    try await containerEventually { fixture.ui.island.detailActivity == nil }
+    try await fixture.runtime.agent.observeEnvironment(.init(category: .modelPreparation, sequence: 5, value: "idle"))
+    try await containerEventually { fixture.ui.island.compact == nil }
+    try await fixture.runtime.agent.observeEnvironment(
+        .init(category: .modelPreparation, sequence: 4, value: "loading", modelName: "Speech"))
+    #expect(fixture.ui.island.compact == nil)
+    #expect(await fixture.runtime.agent.presentationFailure == nil)
     #expect(fixture.ui.home.conversation.displayedExpression == .closed)
     #expect(!fixture.ui.home.conversation.isVoiceActive)
     await fixture.stop(activity: activity)
-}
-
-@Test(.actionCatalog) @MainActor func loadingExpressionStateCompletionPassesRealExecutorAndReturningTool() async throws
-{
-    let root = UIContainer()
-    try root.start()
-    root.home.presentModelPreparation(.preparing("language"))
-    let presentation = RuntimePresentation(
-        rootSessionID: "loading-root",
-        effects: root.home.effects, expressions: root.home.expressions,
-        homeBluetooth: root.home.conversation)
-    let module = ExpressionActionApp(presentation: presentation, loading: presentation)
-    let definition = try #require(module.definitions.first { $0.path.description == "Expression.setLoading" })
-    let binding = try BehaviorProtocolBindings.bind(definition)
-    let registry = try DirectFixture(modules: [DiagnosticTools(definitions: [binding])])
-    let cases: [(HomeModelPreparation, String, String, String, Bool, Bool)] = [
-        (.preparing("language"), "true", "1", "applicationControl", false, true),
-        (.preparing("language"), "false", "2", "applicationControl", false, false),
-        (.checking, "true", "3", "applicationControl", false, false),
-        (.preparing("language"), "true", "3", "applicationControl", false, false),
-        (.preparing("language"), "true", "4", "applicationControl", false, true),
-        (.ready, "true", "5", "applicationControl", false, false),
-        (.preparing("language"), "false", "6", "applicationControl", false, false),
-        (.preparing("language"), "true", "4", "applicationControl", false, false),
-        (.preparing("language"), "true", "7", "applicationControl", false, true),
-        (.preparing("language"), "false", "7", "applicationControl", true, true),
-        (.preparing("language"), "false", "0", "applicationControl", true, true),
-        (.preparing("language"), "false", "8", "assistant", false, false),
-    ]
-    for (preparation, enabled, revision, source, rejected, showing) in cases {
-        root.home.presentModelPreparation(preparation)
-        let call = NodeInvocation(
-            id: UUID().uuidString, fixturePath: "Expression.setLoading",
-            arguments: ["enabled": enabled, "revision": revision])
-        let response = try #require(
-            try await registry.execute(
-                call,
-                context: ActionExecutionContext(
-                    source: source, sessionID: "loading-root", inputID: UUID().uuidString),
-                returning: true))
-        #expect(response.isError == rejected)
-        if !rejected {
-            #expect(response.failureCode == nil)
-            #expect(response.value == "completed")
-            #expect(response.completion == .completed)
-        }
-        #expect(root.home.conversation.loadingExpression == showing)
-    }
-    await root.stop()
 }
 
 @Test func modelCleanupFailureIsNotSuppressedAsAdmissionControl() async throws {

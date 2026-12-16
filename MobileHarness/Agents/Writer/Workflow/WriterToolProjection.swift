@@ -41,24 +41,26 @@ struct WriterToolProjection {
         }
     }
 
-    private static let shared = [
-        Nodes.Delegation.Members.ask.path.description: "ask",
-        Nodes.Delegation.Members.finish.path.description: "finish",
-        WriterWorkspaceActions.open: "workspace.open", WriterWorkspaceActions.create: "workspace.create",
-        WriterWorkspaceActions.close: "workspace.close",
-    ]
-
     static func workspaceEntry(_ directory: ActionCapabilityDirectory) throws -> Self {
-        var aliases = shared
-        aliases[WriterWorkspaceActions.search] = "workspace.search"
-        aliases[WriterWorkspaceActions.page] = "workspace.page"
-        aliases[WriterWorkspaceActions.delete] = "workspace.delete"
-        return try .init(
-            directory: directory, selections: [["Editor"], ["Workspace"], ["Delegation"]], aliases: aliases)
+        try .init(
+            directory: directory, selections: [["Editor"], ["Workspace"]],
+            aliases: [
+                "send": "send", WriterWorkspaceActions.search: "workspace.search",
+                WriterWorkspaceActions.page: "workspace.page", WriterWorkspaceActions.delete: "workspace.delete",
+                WriterWorkspaceActions.open: "workspace.open", WriterWorkspaceActions.create: "workspace.create",
+                WriterWorkspaceActions.close: "workspace.close",
+            ])
     }
 
-    /// The editing layer: the backend's editing Actions and Files child, the render window's page Actions and
-    /// Writer's transitions, render, ask and finish.
+    static func ready(_ directory: ActionCapabilityDirectory) throws -> Self {
+        try .init(
+            directory: directory, selections: [["Workspace"], ["Task"]],
+            aliases: [
+                "send": "send", "Task.update": "update", WriterWorkspaceActions.close: "workspace.close",
+            ])
+    }
+
+    /// Editing stays bound to the workspace that owns the declared task.
     static func editing(_ directory: ActionCapabilityDirectory, backend: WriterEditingBackend) throws -> Self {
         let view = try directory.project(
             ActionCapabilitySelection([backend.root, backend.files]), language: AgentPrompts.language)
@@ -71,11 +73,13 @@ struct WriterToolProjection {
             aliases[path.description] =
                 WriterEditingBackend.editingAliases.first { $0.value == path.function }?.key ?? path.function
         }
-        aliases.merge(shared) { _, new in new }
+        aliases["send"] = "send"
+        aliases["Task.finish"] = "finish"
+        aliases["Task.cancel"] = "cancel"
         aliases[WriterWorkspaceActions.render] = "render"
         if backend == .vim { aliases[Nodes.Vim.Members.prepareInsert.path.description] = "generateInsert" }
         return try .init(
-            directory: directory, selections: [[backend.root, backend.files], ["Web"], ["Workspace"], ["Delegation"]],
+            directory: directory, selections: [[backend.root, backend.files], ["Web"], ["Workspace"], ["Task"]],
             aliases: aliases,
             instructions: try AgentPrompts.text("Writer/Prompts", "editingGuide." + backend.rawValue))
     }

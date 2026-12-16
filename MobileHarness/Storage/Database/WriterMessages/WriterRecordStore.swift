@@ -26,7 +26,7 @@ public actor WriterRecordStore {
         self.logs = logs
     }
     public func containsInput(_ id: String) async throws -> Bool {
-        guard let dialog = try await repository.taskForInput(id) else { return false }
+        guard let dialog = try await repository.historyOwnerForInput(id) else { return false }
         _ = try await repository.ownerMetadata(dialog)
         return true
     }
@@ -265,7 +265,7 @@ extension WriterRecordStore {
         return result
     }
     public func message(_ id: String) async throws -> WriterHistorySnapshot {
-        _ = try await historyOwner(try await repository.taskForMessage(id))
+        _ = try await historyOwner(try await repository.historyOwnerForMessage(id))
         let rows = try await repository.messageEvidence(id)
         guard let user = rows.first(where: { $0.kind == "input" }),
             let selected = rows.first(where: { $0.id == id })
@@ -374,7 +374,7 @@ extension WriterRecordStore {
 
 extension WriterRecordStore {
     public func input(_ id: String) async throws -> WriterHistorySnapshot? {
-        guard let dialog = try await repository.taskForInput(id) else { return nil }
+        guard let dialog = try await repository.historyOwnerForInput(id) else { return nil }
         var result = metadata(try await historyOwner(dialog))
         result.isWindow = true
         let rows = try await repository.inputRows(id, ownerID: dialog)
@@ -414,7 +414,7 @@ extension WriterRecordStore {
     }
     public func clearRequestLogs(requestID: String?) async throws {
         try await writeGate.withAccess { [self] in
-            if let requestID { _ = try await repository.taskForMessage(requestID) }
+            if let requestID { _ = try await repository.historyOwnerForMessage(requestID) }
             try await logs.clearRequestLogs(agent: "writer", requestID: requestID)
         }
     }

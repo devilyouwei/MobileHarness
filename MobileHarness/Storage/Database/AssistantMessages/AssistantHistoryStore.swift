@@ -5,7 +5,7 @@ import StorageTasks
 public actor AssistantHistoryStore {
     public static let maximumBytes = 32 * 1024 * 1024
     public private(set) var lastCheckpointError: String?
-    public nonisolated let tasks: any AssistantTaskRepository
+    public nonisolated let tasks: any AgentTaskRepository
     private var nextMemoryDialog: Int64 = 0
     private func newMemoryDialog() throws -> AssistantConversation {
         let greatest =
@@ -49,7 +49,7 @@ public actor AssistantHistoryStore {
     private var contextCommit: (@Sendable (AssistantArchive) async throws -> Void)?
     public init(records: AssistantRecordStore? = nil) {
         self.records = records
-        tasks = records?.tasks ?? MemoryAssistantTaskRepository()
+        tasks = records?.tasks ?? MemoryAgentTaskRepository()
         capture = nil
         canArchive = nil
         restore = nil
@@ -67,7 +67,7 @@ public actor AssistantHistoryStore {
         contextCommit: @escaping @Sendable (AssistantArchive) async throws -> Void
     ) {
         self.records = records
-        tasks = records?.tasks ?? MemoryAssistantTaskRepository()
+        tasks = records?.tasks ?? MemoryAgentTaskRepository()
         self.capture = capture
         self.canArchive = canArchive
         self.restore = restore
@@ -227,61 +227,6 @@ public actor AssistantHistoryStore {
         if let inputID { dirtyInputs.insert(inputID) }
         try await checkpointLocked()
     }
-    public func completeForegroundTask(
-        _ taskID: String, goal: String, summary: String, finishedAt: Date, inputID: String, requestID: String?,
-        publish: @Sendable (AssistantArchive, @escaping @Sendable () async throws -> Void) async throws -> Void
-    ) async throws {
-        try await acquireWrite()
-        defer { releaseWrite() }
-        try await load()
-        if let requestID {
-            guard
-                let request = value.current.turns.first(where: { $0.id == inputID })?.modelRequests?.first(where: {
-                    $0.id == requestID
-                }), request.historyTaskID == taskID, request.awaitingDispatch != true
-            else { throw RecordStorageError.conflict }
-        }
-        try await checkpointLocked()
-
-        let sources: [AssistantHistoryReference]
-        if let records {
-            sources = try await records.tasks.taskSources(taskID).map {
-                AssistantHistoryReference(inputID: $0.inputID, requestID: $0.requestID)
-            }
-        } else {
-            sources = value.current.turns.flatMap { turn in
-                (turn.modelRequests ?? []).filter { $0.historyTaskID == taskID && $0.awaitingDispatch != true }.map {
-                    ($0.historyOrder, AssistantHistoryReference(inputID: turn.id, requestID: $0.id))
-                }
-            }.sorted { $0.0 < $1.0 }.map(\.1)
-        }
-        if let requestID, !sources.contains(where: { $0.requestID == requestID }) {
-            throw RecordStorageError.conflict
-        }
-        let compression = AssistantTaskCompression(
-            taskID: taskID, goal: goal, status: .completed, reportedSummary: summary, failure: nil,
-            completedAt: finishedAt, sources: sources, closedAtAction: true)
-        var next = value
-        guard next.revision < UInt64.max else { throw AssistantHistoryError.capacityExceeded }
-        next.revision += 1
-        if !sources.isEmpty { next.current.taskCompressions.append(compression) }
-        try next.validate()
-        let completion = try TaskCompressionRecord(
-            id: taskID, goal: goal, status: "completed", summary: summary, failure: nil, finishedAt: finishedAt,
-            sources: sources.map(\.requestID), detail: JSONEncoder().encode(compression))
-        let dialog = next.current.id
-        let summaries = records?.tasks
-        let tasks = tasks
-        try await publish(next) {
-            if let summaries {
-                try await summaries.completeTask(completion, dialog: dialog, endingRequest: requestID)
-            } else {
-                try await tasks.endTask(taskID, status: "completed", failure: nil, finishedAt: finishedAt)
-            }
-        }
-        value = next
-        readToken = AssistantReadToken(value: UUID().uuidString)
-    }
     public func listConversations() async throws -> [AssistantConversation] {
         try await acquireWrite()
         defer { releaseWrite() }
@@ -302,12 +247,43 @@ public actor AssistantHistoryStore {
         guard let saved = value.past.first(where: { $0.id == id }) else { throw AssistantHistoryError.missingTurn }
         return saved
     }
-    public func page(_ id: String, after: UInt64 = 0, taskID: String? = nil) async throws -> AssistantConversation {
+    public struct TaskBoundary: Sendable {
+        public let id: String
+        public let session: String
+        public let startRequestID: String
+        public let endRequestID: String?
+        public let requirements: [String]
+        public let status: String
+        public let result: String?
+        public let finishedAt: Date?
+    }
+
+    public func taskBoundaries(for page: AssistantConversation) async throws -> [TaskBoundary] {
+        let ids = page.turns.flatMap { $0.modelRequests?.map(\.id) ?? [] }
+        var result: [TaskBoundary] = []
+        var seen: Set<String> = []
+        for offset in stride(from: 0, to: ids.count, by: 50) {
+            try Task.checkCancellation()
+            let records = try await tasks.boundaries(
+                agent: "assistant", requestIDs: Set(ids[offset...].prefix(50)))
+            for task in records {
+                guard let start = task.startRequestID, seen.insert(task.id).inserted else { continue }
+                result.append(
+                    .init(
+                        id: task.id, session: task.session, startRequestID: start, endRequestID: task.endRequestID,
+                        requirements: task.requirements, status: task.status.rawValue,
+                        result: task.summary ?? task.reason, finishedAt: task.finishedAt))
+            }
+        }
+        return result
+    }
+
+    public func page(_ id: String, after: UInt64 = 0) async throws -> AssistantConversation {
         if let records {
             try await acquireWrite()
             defer { releaseWrite() }
             try await load()
-            return try await records.page(id, after: after, taskID: taskID)
+            return try await records.page(id, after: after)
         }
         return try await conversation(id)
     }
@@ -343,7 +319,7 @@ public actor AssistantHistoryStore {
         if let records {
             do {
                 let page = try await records.page(id, limit: limit, offset: offset)
-                return (try page.indexedHistory(), try await records.repository.timelineCount(dialog: id))
+                return (page.indexedHistory(), try await records.repository.timelineCount(dialog: id))
             } catch RecordStorageError.missingRecord { throw AssistantHistoryError.missingTurn }
         }
         let all = try await conversation(id).indexedHistory()
@@ -549,11 +525,6 @@ public actor AssistantHistoryStore {
         guard value.current.turns[input].state == .generating,
             value.current.turns[input].modelRequests?[request].state == .generating
         else { throw AssistantHistoryError.invalidRecord }
-        if let task = value.current.turns[input].modelRequests?[request].historyTaskID,
-            value.current.taskCompressions.contains(where: { $0.taskID == task && $0.closedAtAction == true })
-        {
-            throw RecordStorageError.conflict
-        }
         var next = value
         if let modelID {
             next.current.turns[input].modelRequests?[request].modelID = modelID
@@ -1001,10 +972,7 @@ extension AssistantConversation {
                 + (turn.generationRounds ?? []).reduce(0) { $0 + $1.resultsJSON.utf8.count }
         }
     }
-    public func validateCompressions() throws {
-        guard Set(taskCompressions.map(\.taskID)).count == taskCompressions.count else {
-            throw AssistantHistoryError.invalidRecord
-        }
+    public func validateRequestOrder() throws {
         let requests = turns.flatMap { turn in
             (turn.modelRequests ?? []).map { (AssistantHistoryReference(inputID: turn.id, requestID: $0.id), $0) }
         }.sorted { $0.1.historyOrder < $1.1.historyOrder }
@@ -1014,37 +982,11 @@ extension AssistantConversation {
         else {
             throw AssistantHistoryError.invalidRecord
         }
-        for compression in taskCompressions {
-            let owned = requests.filter {
-                $0.1.historyTaskID == compression.taskID
-                    && (compression.closedAtAction != true || $0.1.awaitingDispatch != true)
-            }
-            guard compression.status != .generating, !compression.sources.isEmpty,
-                compression.sources.count <= 8192,
-                compression.goal.utf8.count <= 4096,
-                (compression.reportedSummary?.utf8.count ?? 0) <= 4096,
-                (compression.failure?.utf8.count ?? 0) <= 16384,
-                isWindow
-                    ? Set(owned.map({ $0.0 })).isSubset(of: Set(compression.sources))
-                    : owned.map({ $0.0 }) == compression.sources,
-                compression.closedAtAction == true || owned.allSatisfy({ $0.1.state != .generating })
-            else { throw AssistantHistoryError.invalidRecord }
-        }
     }
-
-    /// Replace only indexed sources, at the first source; intervening unrelated requests survive.
-    public func indexedHistory() throws -> [AssistantHistoryItem] {
-        try validateCompressions()
-        let compressions = Dictionary(uniqueKeysWithValues: taskCompressions.map { ($0.taskID, $0) })
-        var emitted: Set<String> = []
-        let requests = turns.flatMap { turn in (turn.modelRequests ?? []).map { (turn, $0) } }
-            .sorted { $0.1.historyOrder < $1.1.historyOrder }
-        return requests.compactMap { turn, request -> AssistantHistoryItem? in
-            if let task = request.historyTaskID, let compression = compressions[task] {
-                return emitted.insert(task).inserted ? .task(compression) : nil
-            }
-            return .request(input: turn, request: request)
-        }
+    public func indexedHistory() -> [AssistantHistoryItem] {
+        turns.flatMap { turn in
+            (turn.modelRequests ?? []).map { AssistantHistoryItem(input: turn, request: $0) }
+        }.sorted { $0.request.historyOrder < $1.request.historyOrder }
     }
 }
 
@@ -1053,17 +995,7 @@ extension AssistantArchive {
         guard version == 4, revision < UInt64.max,
             Set(([current] + past).map(\.id)).count == past.count + 1
         else { throw AssistantHistoryError.invalidRecord }
-        for conversation in [current] + past { try conversation.validateCompressions() }
+        for conversation in [current] + past { try conversation.validateRequestOrder() }
     }
 
-    public mutating func assignHistoryTask(_ taskID: String, inputID: String, requestID: String) throws {
-        guard let turn = current.turns.firstIndex(where: { $0.id == inputID }),
-            let request = current.turns[turn].modelRequests?.firstIndex(where: { $0.id == requestID })
-        else { throw AssistantHistoryError.invalidRecord }
-        // A round already owned by an earlier scope remains there; the next round uses the new task.
-        guard current.turns[turn].modelRequests?[request].historyTaskID == nil else { return }
-        current.turns[turn].modelRequests?[request].historyTaskID = taskID
-        guard revision < UInt64.max else { throw AssistantHistoryError.capacityExceeded }
-        revision += 1
-    }
 }

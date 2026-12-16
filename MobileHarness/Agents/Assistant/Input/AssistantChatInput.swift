@@ -284,10 +284,6 @@ extension AssistantChatWorker {
             if semantic?.senderRole == .agent {
                 try promptRegistry?.open(session: input.sessionID)
                 try await contextRepository.update { context in
-                    if var tasks = context.state.taskState {
-                        try tasks.bind(input.id, task: tasks.activeTaskID)
-                        context.state.taskState = tasks
-                    }
                     try context.beginWork(input.id, sessionID: input.sessionID)
                 }
             } else {
@@ -447,9 +443,9 @@ extension AssistantChatWorker {
         }
     }
 
-    func interactionViews(sessionID: String) async throws -> [AgentTaskView] {
+    func interactionViews(sessionID: String) async throws -> [AssistantPeerReceipt] {
         let foreground = foregroundInteraction
-        let views = try await contextRepository.snapshot().state.taskViews ?? [:]
+        let views = try await contextRepository.snapshot().state.peerReceipts
         return views.values.filter {
             !$0.terminal && $0.scope.sessionID == sessionID && $0.stage == .waitingUser
                 && ($0.scope.id == foreground || AgentTaskMessaging.isPeer($0.scope.executor))
@@ -487,7 +483,7 @@ extension AssistantChatWorker {
                     emit(.control("agent.error: context commit failed: \(error)"), for: input)
                 }
                 do {
-                    try await finishLocalDecision(input: input, finishRequested: false)
+                    try await failTask(session: input.sessionID, reason: String(describing: error))
                 } catch { emit(.control("agent.error: task cleanup failed: \(error)"), for: input) }
                 do { try await conversations.finish(input.id, state: .failed, error: String(describing: error)) } catch
                 { emit(.control("agent.historyError: \(error)"), for: input) }
@@ -593,42 +589,57 @@ extension AssistantChatWorker {
             let ordinarySpeech = queue.inputs.filter {
                 $0.sessionID == speechSessionID && !excluded.contains($0.id)
             }
-            let laterSpeech: Set<String>
             if ordinarySpeech.contains(where: { !isAfterSpeechWindow($0) }) {
-                laterSpeech = Set(ordinarySpeech.filter { isAfterSpeechWindow($0) }.map(\.id))
-                excluded.formUnion(laterSpeech)
-            } else {
-                laterSpeech = []
+                excluded.formUnion(ordinarySpeech.filter { isAfterSpeechWindow($0) }.map(\.id))
             }
             guard let entry = queue.take(excluding: excluded) else { return }
             let input = entry.input
             processed += 1
-            if fullDuplex, continuationRounds[input.id] == nil, Self.inputText(input) != nil {
-                let excluded = Set(
-                    queue.inputs.filter { Self.inputText($0) == nil || continuationRounds[$0.id] != nil }.map(\.id)
-                ).union(laterSpeech)
-                let entries = [input] + queue.takeAll(sessionID: input.sessionID, excluding: excluded).map(\.input)
+            let resuming = continuationRounds[input.id] != nil
+            if fullDuplex || resuming, !immediateInputs.contains(input.id), let original = Self.inputText(input) {
+                // Keep the originating round as owner. Only new arrivals belong in this request's user message.
+                let eligible = queue.inputs.filter {
+                    $0.sessionID == input.sessionID && !excluded.contains($0.id)
+                        && $0.taskScope?.id == input.taskScope?.id && continuationRounds[$0.id] == nil
+                        && !immediateInputs.contains($0.id) && Self.inputText($0) != nil
+                }
+                let entries = (resuming ? [] : [input]) + eligible
                 var seen: Set<String> = []
                 let members = entries.flatMap { batchMembers[$0.id] ?? [$0] }.filter { seen.insert($0.id).inserted }
-                for entry in entries where entry.id != input.id {
-                    batchMembers[entry.id] = nil
-                    batchTexts[entry.id] = nil
-                }
-                batchMembers[input.id] = members
                 do {
-                    let values: [AssistantInputMessage] = try members.map { member in
-                        guard let value = semanticMessages[member.id] else { throw CommunicationError.invalidPayload }
-                        return value
+                    if !members.isEmpty {
+                        let text: String
+                        if fullDuplex {
+                            let values = try members.map { member in
+                                guard let value = semanticMessages[member.id] else {
+                                    throw CommunicationError.invalidPayload
+                                }
+                                return value
+                            }
+                            text = try AssistantInputBatch(messages: values).text()
+                        } else {
+                            text = members.compactMap(Self.inputText).joined(separator: "\n")
+                        }
+                        for entry in eligible {
+                            queue.remove(id: entry.id)
+                            batchMembers[entry.id] = nil
+                            batchTexts[entry.id] = nil
+                        }
+                        if resuming {
+                            continuationRounds[input.id]?.joinedIDs = members.map(\.id)
+                            batchMembers[input.id, default: [input]] += members
+                        } else {
+                            batchMembers[input.id] = members
+                        }
+                        batchTexts[input.id] = text
                     }
-                    let text = try AssistantInputBatch(messages: values).text()
-                    batchTexts[input.id] = text
-                    if handleText(text, input: input) {
+                    if handleText(original, input: input) {
                         if input.sessionID == speechSessionID { interruptionBatchStartedAt = nil }
                         return
                     }
                 } catch {
                     blockedSessions.insert(input.sessionID)
-                    do { try queue.admit(input, disposition: .enqueue(priority: 0)) } catch {
+                    do { try queue.admit(input, disposition: .enqueue(priority: entry.priority)) } catch {
                         emitFailure(error, for: input)
                     }
                     emitFailure(error, for: input)

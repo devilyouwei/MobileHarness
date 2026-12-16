@@ -101,7 +101,7 @@ CameraPresenting exposes a bounded, cancellable fresh-frame geometry receipt for
 
 Window validates supplied icons and measures their minimized cards. Business files remain with their owners.
 
-Activity producers submit content and priority. UIContainer connects Home preparation and reply waits to a local Island indicator that shares the leading slot with producer loading feedback. IslandState selects the visible items and retains the expansion preference across navigation.
+Activity producers submit content and priority. IslandContent.loading supplies a compact indicator and optional expanded icon and text. Home readiness and expression rendering are independent of activity publication. IslandState selects the visible items and retains the expansion preference across navigation.
 
 ui.web indexes passive session summaries by window identity. ui.windows covers all creators. Reading these projections leaves web pages idle.
 
@@ -127,7 +127,7 @@ Root mounts the injected startup overlay. Settings restores the provider list, p
 
 Agent Models exposes shared cloud providers and downloads, with independent Assistant, Writer and Decision settings.
 
-History displays dispatched model requests. Discarded inputs can produce transient feedback without creating history rows.
+Conversation history displays dispatched model requests. The role histories display task requirements and outcomes alongside the associated messages. Discarded inputs can produce transient feedback without creating history rows.
 
 Root displays the current HomeNotice above navigation. Conversation owns its replacement and expiry.
 

@@ -214,142 +214,53 @@ import Testing
     await next.stop()
 }
 
-@Test @MainActor func loadingExpressionIsIndependentOfListeningAndFencedByRevisionAndRoot() async throws {
+@Test @MainActor func homePreparationGatesInteractionWithoutPublishingIslandContent() async throws {
     let root = UIContainer()
     try root.start()
-    let port = root.home.expressions
-    root.home.presentModelPreparation(.checking)
-    #expect(port.setLoading(true, revision: 1) == .superseded)
-    #expect(root.home.conversation.displayedExpression == .closed)
-    #expect(!HomeModelPreparation.checking.isLoading && !HomeModelPreparation.checking.showsRetry)
-    root.home.presentModelPreparation(.preparing("language"))
-    #expect(port.setLoading(true, revision: 1) == .superseded)
-    #expect(port.setLoading(true, revision: 0) == .rejected)
-    #expect(port.setLoading(true, revision: 2) == .applied)
-    #expect(root.home.conversation.displayedExpression == .closed && root.island.localHeader?.primary == .loading)
-    #expect(!root.home.conversation.isVoiceActive)
-    #expect(port.setLoading(false, revision: 2) == .rejected)
-    root.home.presentModelPreparation(.checking)
-    #expect(!root.home.conversation.loadingExpression)
-    #expect(port.setLoading(true, revision: 2) == .superseded)
-    #expect(root.home.conversation.displayedExpression == .closed)
-    root.home.presentModelPreparation(.ready)
-    #expect(port.setLoading(false, revision: 3) == .applied)
-    root.home.presentModelPreparation(.preparing("language"))
-    #expect(port.setLoading(true, revision: 4) == .applied)
-    #expect(port.setLoading(false, revision: 3) == .superseded)
-    #expect(root.home.conversation.displayedExpression == .closed && root.island.localHeader?.primary == .loading)
-    root.invalidate()
-    #expect(root.home.conversation.displayedExpression == .closed)
-    #expect(port.setLoading(true, revision: 5) == .superseded)
-    #expect(port.setLoading(false, revision: 6) == .applied)
-    try root.setForeground(true)
-    root.home.presentModelPreparation(.preparing("language"))
-    #expect(port.setLoading(true, revision: 5) == .superseded)
-    #expect(root.home.conversation.displayedExpression == .closed)
-    #expect(port.setLoading(true, revision: 7) == .applied)
-    root.home.presentModelPreparation(.checking)
-    #expect(root.home.conversation.present(.isVoiceActive(true)))
-    root.home.presentModelPreparation(.preparing("language"))
-    #expect(port.setLoading(true, revision: 8) == .applied)
-    #expect(root.home.conversation.isWaiting)
-    #expect(root.home.conversation.present(.isVoiceActive(false)))
-    #expect(port.setLoading(true, revision: 8) == .applied)
-    await root.stop()
-    #expect(port.setLoading(true, revision: 9) == .rejected)
-    #expect(root.home.conversation.displayedExpression == .closed)
-}
-
-@Test @MainActor func loadingExpressionCancelsFiniteReceiptWithoutFabricatingCompletion() async throws {
-    let root = UIContainer()
-    try root.start()
-    let port = root.home.expressions
-    root.home.conversation.expressionRendererAvailable = true
-    let closing = Task { try await port.perform(.closed, owner: "old") }
-    while root.home.conversation.expressionTransitionID == nil { await Task.yield() }
-    root.home.presentModelPreparation(.preparing("language"))
-    #expect(port.setLoading(true, revision: 1) == .applied)
-    await #expect(throws: CancellationError.self) { try await closing.value }
-    #expect(root.home.conversation.expressionTransitionID == nil)
-    await #expect(throws: ConversationExpressionError.busy) { try await port.perform(.closed, owner: "new") }
-    #expect(root.home.conversation.displayedExpression == .closed && root.island.localHeader?.primary == .loading)
-    await root.stop()
-}
-
-@Test @MainActor func replyWaitingUsesIslandWithoutModelPreparationOrInteractionGate() async throws {
-    let root = UIContainer()
-    try root.start()
-    try root.setForeground(true)
     let state = root.home.conversation
     state.isReady = true
-    state.isVoiceActive = true
-    state.expression = .smile
-    try root.home.expressions.setRequestWaiting(true, requestID: "first")
-    #expect(
-        state.displayedExpression == .smile && root.island.localHeader?.primary == .loading
-            && state.allowsHomeInteraction)
-    #expect(!state.showsModelPreparation && !state.showsModelRetry)
-    for preparation in [HomeModelPreparation.checking, .ready, .preparing("language")] {
-        root.home.presentModelPreparation(preparation)
-        #expect(state.displayedExpression == .smile && root.island.localHeader?.primary == .loading)
-    }
-    try root.home.expressions.setRequestWaiting(true, requestID: "second")
-    try root.home.expressions.setRequestWaiting(false, requestID: "first")
-    #expect(
-        state.replyWaitingRequest == "second" && state.displayedExpression == .smile
-            && root.island.localHeader?.primary == .loading)
-    try root.home.expressions.setRequestWaiting(false, requestID: "second")
-    #expect(state.displayedExpression == .smile && root.island.localHeader == nil)
-    try root.home.expressions.setRequestWaiting(true, requestID: "third")
-    state.appendReply("回答")
-    #expect(state.isWaiting && state.assistantReply == "回答")
-    await root.stop()
-}
-
-@Test @MainActor func replyWaitingAndModelPreparationHaveIndependentLifetimes() async throws {
-    let root = UIContainer()
-    try root.start()
-    try root.setForeground(true)
-    let state = root.home.conversation
-    state.isVoiceActive = true
-    state.isReplyActive = true
-    try root.home.expressions.setRequestWaiting(true, requestID: "first")
-    state.isReplyActive = false
-    state.clearReply()
-    state.resetCaptions()
-    state.isVoiceActive = false
-    #expect(
-        state.replyWaitingRequest == "first" && state.displayedExpression == .closed
-            && root.island.localHeader?.primary == .loading)
+    root.home.presentModelPreparation(.checking)
+    #expect(!state.showsModelPreparation)
     root.home.presentModelPreparation(.preparing("language"))
-    #expect(root.home.expressions.setLoading(true, revision: 1) == .applied)
-    try root.home.expressions.setRequestWaiting(false, requestID: "first")
-    #expect(state.displayedExpression == .closed && root.island.localHeader?.primary == .loading)
-    try root.home.expressions.setRequestWaiting(true, requestID: "second")
+    #expect(state.showsModelPreparation && !state.allowsHomeInteraction)
+    #expect(state.displayedExpression == .closed)
+    #expect(root.island.localHeader == nil)
+    root.home.presentModelPreparation(.failed(component: "language", message: "unavailable"))
+    #expect(state.showsModelRetry)
     root.home.presentModelPreparation(.ready)
-    #expect(state.displayedExpression == .closed && root.island.localHeader?.primary == .loading)
-    root.invalidate()
-    #expect(throws: UIContainerError.self) { try root.home.expressions.setRequestWaiting(true, requestID: "late") }
-    #expect(state.replyWaitingRequest == nil && state.displayedExpression == .closed)
+    #expect(state.allowsHomeInteraction && !state.showsModelRetry)
     await root.stop()
 }
 
-@Test @MainActor func replyWaitingDoesNotRejectFiniteExpressionOrForgeItsCompletion() async throws {
+@Test @MainActor func preparationPreservesExpressionReceiptsAndAllowsNewTransitions() async throws {
     let root = UIContainer()
     try root.start()
-    try root.setForeground(true)
+    let port = root.home.expressions
     let state = root.home.conversation
     state.isVoiceActive = true
     state.expressionRendererAvailable = true
-    try root.home.expressions.setRequestWaiting(true, requestID: "request")
-    let performance = Task { try await root.home.expressions.perform(.happy, owner: "performance") }
-    for _ in 0..<100 where state.expressionTransitionID == nil { await Task.yield() }
-    let transition = try #require(state.expressionTransitionID)
-    #expect(state.displayedExpression == .happy && state.isWaiting)
-    state.expressionAnimationCompletion?(transition, true)
-    try await performance.value
-    try root.home.expressions.setRequestWaiting(false, requestID: "request")
-    #expect(!state.isWaiting)
+    port.setBase(.thinking)
+    func transitionID() async throws -> String {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while state.expressionTransitionID == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        return try #require(state.expressionTransitionID)
+    }
+    let reaction = Task { try await port.perform(.smile, owner: "reaction") }
+    defer { reaction.cancel() }
+    let id = try await transitionID()
+    root.home.presentModelPreparation(.preparing("language"))
+    #expect(state.displayedExpression == .smile)
+    #expect(state.expressionTransitionID == id)
+    state.expressionAnimationCompletion?(id, true)
+    try await reaction.value
+    let restore = Task { try await port.restore(owner: "reaction", accepts: true) }
+    defer { restore.cancel() }
+    let restoreID = try await transitionID()
+    state.expressionAnimationCompletion?(restoreID, true)
+    try await restore.value
+    #expect(state.displayedExpression == .thinking)
     await root.stop()
 }
 
@@ -364,12 +275,10 @@ import Testing
         state.presentTranscript("previous user")
         state.finishUserTranscript()
         state.appendReply("previous reply")
-        try root.home.expressions.setRequestWaiting(true, requestID: "waiting")
         state.assistantReplyOpacity = 0.5
         #expect(state.present(.isVoiceActive(false)))
         #expect(state.liveTranscript.isEmpty && !state.transcriptFinalized)
         #expect(state.assistantReply.isEmpty && state.assistantReplyOpacity == 1)
-        #expect(state.replyWaitingRequest == "waiting")
     }
     #expect(state.present(.isVoiceActive(true)))
     #expect(state.liveTranscript.isEmpty && state.assistantReply.isEmpty)

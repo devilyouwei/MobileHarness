@@ -28,7 +28,6 @@ extension ApplicationControlAgent {
             processed += 1
             return
         }
-        if fact.category == .modelPreparation { try presentLoading(fact, input: input) }
         if let bluetooth {
             bluetoothState = bluetooth
             try presentBluetooth(bluetooth, input: input)
@@ -68,21 +67,6 @@ extension ApplicationControlAgent {
         try emit(.nodeRequest(call), for: input)
         processed += 1
     }
-    private func presentLoading(_ fact: AppEnvironmentFact, input: AgentInput) throws {
-        let enabled = fact.value == "loading"
-        guard statePresentationCalls.count < 128 else { throw CommunicationError.capacityExceeded }
-        guard let revision = Int(exactly: fact.sequence) else { throw CommunicationError.capacityExceeded }
-        let call = Nodes.Expression.setLoading(enabled: enabled, revision: revision).identified()
-        sequence &+= 1
-        guard
-            case .enqueued = continuation.yield(
-                OutputEnvelope(
-                    source: descriptor.id, context: input.context, output: .nodeRequest(call), sequence: sequence,
-                    taskScope: input.taskScope))
-        else { throw CommunicationError.capacityExceeded }
-        statePresentationCalls.insert(call.id)
-    }
-
     func presentBluetooth(_ state: ApplicationControlBluetoothState, input: AgentInput) throws {
         guard state != bluetoothPresented else { return }
         guard statePresentationCalls.count < 128, bluetoothRevision < UInt64.max else {

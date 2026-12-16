@@ -24,6 +24,7 @@ public struct AgentGenerator: Sendable {
     private var sentenceSources: [Range<Int>] = []
     private var calls = 0
     private var scopeDepth = 0
+    private var rejectedGroup: (depth: Int, rejection: LocatedEvent)?
     private var closed = false
 
     public init(
@@ -32,8 +33,7 @@ public struct AgentGenerator: Sendable {
         scopedActions: Set<String>? = nil
     ) {
         sentences = SentenceFunctionBuffer(policy: segmentation)
-        parser = FunctionTokenParser(
-            scopedActions: scopedActions ?? Set(capabilities.actions.filter { $0.tagForm.acceptsPair }.map(\.alias)))
+        parser = FunctionTokenParser(scopedActions: scopedActions ?? capabilities.pairedAliases)
         self.capabilities = capabilities
         self.manifest = manifest
         self.mapTextCalls = textMapping
@@ -75,6 +75,24 @@ public struct AgentGenerator: Sendable {
     private mutating func interpret(_ tokens: [FunctionTokenParser.LocatedToken]) throws -> [LocatedEvent] {
         var result: [LocatedEvent] = []
         for located in tokens {
+            if var group = rejectedGroup {
+                // The XML parser still validates balanced nesting. Nothing inside a rejected pair can execute.
+                switch located.token {
+                case .scope(_, .start, _):
+                    try reserve(1)
+                    group.depth += 1
+                case .scope(_, .end, _): group.depth -= 1
+                case .action: try reserve(1)
+                case .text: break
+                }
+                if group.depth == 0 {
+                    result.append(group.rejection)
+                    rejectedGroup = nil
+                } else {
+                    rejectedGroup = group
+                }
+                continue
+            }
             switch located.token {
             case .text(let text):
                 guard mapTextCalls != nil || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -85,10 +103,19 @@ public struct AgentGenerator: Sendable {
             case .scope(let alias, let boundary, let parameters):
                 result += try flush()
                 if boundary == .start { try reserve(1) }
-                scopeDepth += boundary == .start ? 1 : -1
-                var call = try capabilities.resolveAction(alias, parameters: parameters, scope: boundary)
-                if let manifest { call = try call.resolving(manifest, parameters: parameters) }
-                result.append(.init(.action(call), source: located.source))
+                do {
+                    var call = try capabilities.resolveAction(alias, parameters: parameters, scope: boundary)
+                    if let manifest { call = try call.resolving(manifest, parameters: parameters) }
+                    scopeDepth += boundary == .start ? 1 : -1
+                    result.append(.init(.action(call), source: located.source))
+                } catch GenerationError.invalidParameters where boundary == .start {
+                    // Recover only when the next publication can supply missing Node documentation.
+                    // Preserve immediate cancellation for invalid openings on already expanded Nodes.
+                    guard let manifest, let owner = capabilities.action(named: alias)?.path.nodePath,
+                        !owner.isEmpty, !manifest.nodes.contains(where: { $0.path == owner && $0.expanded })
+                    else { throw GenerationError.invalidParameters }
+                    rejectedGroup = (1, rejection(alias, parameters, .invalidParameters))
+                }
             case .action(let alias, let parameters):
                 result += try flush()
                 try reserve(1)
@@ -103,14 +130,16 @@ public struct AgentGenerator: Sendable {
                     where error == .unknownCapability || error == .invalidParameters
                     || error == .contextCommandInsideGroup
                 {
-                    let missing = capabilities.action(named: alias)?.requiredParameters
-                        .subtracting(parameters.keys).min()
-                    result.append(
-                        .init(.rejected(.init(kind: .action, alias: alias, reason: error, missingParameter: missing))))
+                    result.append(rejection(alias, parameters, error))
                 }
             }
         }
         return result
+    }
+
+    private func rejection(_ alias: String, _ parameters: [String: String], _ error: GenerationError) -> LocatedEvent {
+        let missing = capabilities.action(named: alias)?.requiredParameters.subtracting(parameters.keys).min()
+        return .init(.rejected(.init(kind: .action, alias: alias, reason: error, missingParameter: missing)))
     }
 
     private mutating func flush() throws -> [LocatedEvent] {

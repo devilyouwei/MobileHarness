@@ -2,8 +2,6 @@ import AgentCore
 import FunctionContracts
 import StorageChat
 
-import struct Actions.ForegroundTaskJournal
-
 public struct AssistantContextState: AssistantChatState {
     public static let agentID = AgentID.assistant
     public static let configurationName = "Assistant"
@@ -13,33 +11,29 @@ public struct AssistantContextState: AssistantChatState {
     }
     public static let acceptsDirectedUserInput = true
     public static let commitDependentTargets: Set<AgentID> = [.memory]
-    public var taskState: ForegroundTaskJournal?
     public var speakingPolicy = SpeakingPolicySnapshot(enabled: true, wakeCondition: nil)
-    public var taskViews: [String: AgentTaskView]?
+    public var peerReceipts: [String: AssistantPeerReceipt] = [:]
     public var history = AssistantArchive()
     public var admissionSequence: UInt64 = 0
     public init() {}
     public func validateContextState() throws {
         try validateChatState()
-        try taskState?.validate()
     }
     public mutating func recoverInterruptedWork() {
         recoverChatState()
-        taskState?.recover()
-        reconcileTaskCompressions()
     }
 
     private enum CodingKeys: String, CodingKey {
-        case taskState, speakingPolicy, taskViews, history, admissionSequence
+        case speakingPolicy, history, admissionSequence
+        case peerReceipts = "taskViews"
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        taskState = try values.decodeIfPresent(ForegroundTaskJournal.self, forKey: .taskState)
         speakingPolicy =
             try values.decodeIfPresent(SpeakingPolicySnapshot.self, forKey: .speakingPolicy)
             ?? .init(enabled: true, wakeCondition: nil)
-        taskViews = try values.decodeIfPresent([String: AgentTaskView].self, forKey: .taskViews)
+        peerReceipts = try values.decodeIfPresent([String: AssistantPeerReceipt].self, forKey: .peerReceipts) ?? [:]
         history = try values.decodeIfPresent(AssistantArchive.self, forKey: .history) ?? .init()
         admissionSequence = try values.decodeIfPresent(UInt64.self, forKey: .admissionSequence) ?? 0
     }

@@ -181,7 +181,7 @@ public protocol ConversationHistoryControlling: AnyObject {
     func waitUntilIdle() async
     func archiveChanges() -> AsyncStream<HistoryArchiveChange>
     func loadConversation(_ id: String) async throws -> HistoryConversation
-    func loadConversation(_ id: String, after: UInt64, taskID: String?) async throws -> HistoryConversation
+    func loadConversation(_ id: String, after: UInt64) async throws -> HistoryConversation
     func loadMessage(_ turn: HistoryTurn) async throws -> HistoryTurn
     func loadMoreArchives(retry: Bool) async
     func startNew()
@@ -245,15 +245,8 @@ public struct HistoryNativeToolCall: Codable, Sendable, Equatable {
 public struct HistoryDecisionMetadata: Codable, Sendable {
     public var states: [String]? = nil
     public var delegateID: String? = nil
-    public var taskGoal: String? = nil
-    public var execution: String? = nil
-    public let taskID: String?
     public let mode: String
     public let catalogJSON: String
-    public var summary: String {
-        guard let execution else { return "Default conversation" }
-        return (execution == "background" ? "Background task" : "Foreground task") + " · " + (taskGoal ?? "")
-    }
 }
 
 public struct HistoryFailureDiagnostic: Codable, Sendable, Equatable {
@@ -299,7 +292,6 @@ public struct HistoryModelRequest: Codable, Sendable, Identifiable {
     public let date: Date
     public let input: String
     public let requestJSON: String
-    public var historyTaskID: String? = nil
     public var decisionMetadata: HistoryDecisionMetadata? = nil
     public var modelRequestCompletedAt: Date? = nil
     public let modelRequestStartedAt: Date?
@@ -437,11 +429,38 @@ public struct HistoryTurn: Codable, Sendable, Identifiable {
     public let error: String?
     public var failureDiagnostic: HistoryFailureDiagnostic? = nil
     public let executionError: String?
-    public var historyTaskID: String? = nil
     public var decisionMetadata: HistoryDecisionMetadata? = nil
     public var modelRequestStartedAt: Date?
     public var firstTokenLatency: Double?
     public var raw: String { response }
+}
+
+public enum HistoryTaskStatus: String, Codable, Sendable { case running, completed, cancelled, failed }
+
+/// Presentation-only task boundaries. Request details and model messages remain unchanged.
+public struct HistoryTask: Codable, Identifiable, Sendable {
+    public let id: String
+    public let session: String
+    public let startRequestID: String
+    public let endRequestID: String?
+    public let requirements: [String]
+    public let status: HistoryTaskStatus
+    public let result: String?
+    public let finishedAt: Date?
+
+    public init(
+        id: String, session: String, startRequestID: String, endRequestID: String?,
+        requirements: [String], status: HistoryTaskStatus, result: String?, finishedAt: Date?
+    ) {
+        self.id = id
+        self.session = session
+        self.startRequestID = startRequestID
+        self.endRequestID = endRequestID
+        self.requirements = requirements
+        self.status = status
+        self.result = result
+        self.finishedAt = finishedAt
+    }
 }
 
 public struct HistoryConversation: Codable, Sendable, Identifiable {
@@ -453,8 +472,8 @@ public struct HistoryConversation: Codable, Sendable, Identifiable {
     public let titleError: String?
     public var turnCount: Int?
     public var latestUser: String?
+    public var tasks: [HistoryTask] = []
     public var turns: [HistoryTurn] = []
-    public var taskCompressions: [HistoryTaskCompression] = []
     public init() {
         id = UUID().uuidString
         createdAt = Date()
@@ -462,7 +481,7 @@ public struct HistoryConversation: Codable, Sendable, Identifiable {
         summaryTitle = nil
         titleError = nil
     }
-    /// Assistant pages may carry foreground summaries; Writer pages contain only their own rounds.
+    /// Only Assistant detail pages include task boundaries.
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(String.self, forKey: .id)
@@ -473,20 +492,18 @@ public struct HistoryConversation: Codable, Sendable, Identifiable {
         nextPosition = try values.decodeIfPresent(UInt64.self, forKey: .nextPosition)
         turnCount = try values.decodeIfPresent(Int.self, forKey: .turnCount)
         latestUser = try values.decodeIfPresent(String.self, forKey: .latestUser)
+        tasks = try values.decodeIfPresent([HistoryTask].self, forKey: .tasks) ?? []
         turns = try values.decode([HistoryTurn].self, forKey: .turns)
-        taskCompressions = try values.decodeIfPresent([HistoryTaskCompression].self, forKey: .taskCompressions) ?? []
     }
-    /// Append a SQL preview/source page without dropping the summaries needed to render Task cards.
+    /// A later page can carry the terminal version of an earlier task.
     public mutating func appendPage(_ page: HistoryConversation) throws {
         guard page.id == id else { throw HistoryDetailError.unavailable }
-        turns.append(contentsOf: page.turns)
-        for compression in page.taskCompressions {
-            if let index = taskCompressions.firstIndex(where: { $0.taskID == compression.taskID }) {
-                taskCompressions[index] = compression
-            } else {
-                taskCompressions.append(compression)
-            }
+        let refreshed = Set(page.tasks.map(\.id))
+        if !refreshed.isEmpty {
+            tasks.removeAll { refreshed.contains($0.id) }
+            tasks.append(contentsOf: page.tasks)
         }
+        turns.append(contentsOf: page.turns)
         nextPosition = page.nextPosition
         turnCount = page.turnCount ?? turnCount
         latestUser = page.latestUser ?? latestUser
@@ -501,36 +518,6 @@ public struct HistorySnapshot: Codable, Sendable {
         version = 4
         current = HistoryConversation()
         past = []
-    }
-}
-
-public struct HistorySourceReference: Codable, Sendable, Hashable {
-    public let inputID: String
-    public let requestID: String
-}
-
-public struct HistoryTaskCompression: Codable, Sendable, Identifiable {
-    public var id: String { taskID }
-    public let taskID: String
-    public let goal: String
-    public let status: HistoryTurn.State
-    public let reportedSummary: String?
-    public let failure: String?
-    public let completedAt: Date
-    public let sources: [HistorySourceReference]
-    public var text: String {
-        [reportedSummary, failure.map { "Failed: " + $0 }].compactMap { $0 }.joined(separator: "\n")
-    }
-}
-
-public enum HistoryTimelineItem: Identifiable, Sendable {
-    case request(HistoryTurn)
-    case task(HistoryTaskCompression, sources: [HistoryTurn])
-    public var id: String {
-        switch self {
-        case .request(let turn): turn.id
-        case .task(let compression, _): compression.taskID
-        }
     }
 }
 
@@ -614,7 +601,7 @@ public enum HistoryInput: Sendable {
     case clearLogs(String?)
     case conversation(String)
     case message(String)
-    case page(String, UInt64, String?)
+    case page(String, UInt64)
     case archives(Int64)
 }
 public struct HistoryArchiveChange: Sendable, Identifiable {

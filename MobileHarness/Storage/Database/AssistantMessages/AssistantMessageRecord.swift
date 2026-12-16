@@ -8,12 +8,11 @@ public struct AssistantMessageIdentity: Sendable {
     public let kind: String
     public let order: UInt64
     public let date: Date
-    public let taskID: String?
     public let replyTo: String?
     public let detail: Data?
     public init(
         clientID: String, inputID: String, role: String, kind: String, order: UInt64, date: Date,
-        taskID: String? = nil, replyTo: String? = nil, detail: Data? = nil
+        replyTo: String? = nil, detail: Data? = nil
     ) {
         self.clientID = clientID
         self.inputID = inputID
@@ -21,7 +20,6 @@ public struct AssistantMessageIdentity: Sendable {
         self.kind = kind
         self.order = order
         self.date = date
-        self.taskID = taskID
         self.replyTo = replyTo
         self.detail = detail
     }
@@ -48,12 +46,11 @@ public struct AssistantMessageRecord: Sendable {
     public let date: Date
     public let body: String
     public let state: String
-    public let taskID: String?
     public let detail: Data
     public var id: String?
     public init(
         clientID: String, inputID: String, role: String, kind: String, order: UInt64, date: Date,
-        body: String, state: String, taskID: String? = nil, detail: Data, id: String? = nil
+        body: String, state: String, detail: Data, id: String? = nil
     ) {
         self.clientID = clientID
         self.inputID = inputID
@@ -63,7 +60,6 @@ public struct AssistantMessageRecord: Sendable {
         self.date = date
         self.body = body
         self.state = state
-        self.taskID = taskID
         self.detail = detail
         self.id = id
     }
@@ -93,12 +89,11 @@ public struct AssistantMessagePreview: Sendable {
     public let date: Date
     public let position: UInt64
     public let state: String
-    public let taskID: String?
     public let isObservation: Bool
     public let isInput: Bool
     public init(
         id: String, clientID: String, inputID: String, input: String, response: String, date: Date, position: UInt64,
-        state: String, taskID: String?, isObservation: Bool, isInput: Bool
+        state: String, isObservation: Bool, isInput: Bool
     ) {
         self.id = id
         self.clientID = clientID
@@ -108,7 +103,6 @@ public struct AssistantMessagePreview: Sendable {
         self.date = date
         self.position = position
         self.state = state
-        self.taskID = taskID
         self.isObservation = isObservation
         self.isInput = isInput
     }

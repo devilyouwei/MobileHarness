@@ -31,7 +31,7 @@ ActionLifecycleTests exercises standalone lease acquisition at the eight-resourc
 - [ActionLifecycleTests.swift](ActionLifecycleTests.swift)
 - [ActionObservationTests.swift](ActionObservationTests.swift)
 - [ActionsContainerTests.swift](ActionsContainerTests.swift)
-- [BehaviorAssemblyTests.swift](BehaviorAssemblyTests.swift) assembles concrete ExpressionActionApp and GazeControl owners over the same typed endpoint; no production static UI module is retained.
+- [BehaviorAssemblyTests.swift](BehaviorAssemblyTests.swift) assembles ExpressionActionApp and GazeControl over a typed endpoint and verifies both expression routes and their direct Tool policies.
 
 The same-name nesting fixture uses an instance Node with separate start/end methods and a private bounded value map. It checks generated callback binding, matching closing identities, restoration of the outer value and empty storage after all scopes close.
 

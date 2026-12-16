@@ -1,6 +1,7 @@
 {
   "version": 1,
   "templates": {
+    "latest": "## 最新状态\n{{values}}",
     "images": "\n## 当前状态图片\n{{manifest}}",
     "audio": "\n## 当前状态音频\n{{manifest}}"
   }

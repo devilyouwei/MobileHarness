@@ -59,7 +59,7 @@ NodeExecution.wait replays the original typed result or failure. The native slot
 | [ActionAssemblyRequest and ActionUIFacades](ActionAssemblyPorts.swift) / ActionMaintenancePorts | Generic App-bound collaboration and UI-owned interfaces without foundation imports. |
 | Provider, camera, voice, detection ports | Narrow host collaboration; execution services cannot retain/search upstream containers. |
 | [ActionStateSnapshot](ActionStateSnapshot.swift) | State reader output: JSON facts with typed image and audio samples. |
-| [ForegroundTaskAccess](../../Tree/Task/ForegroundTaskAccess.swift), [speaking policy](../../Tree/Speech/SpeechTypes.swift), [PeerMessageSending](../../Tree/PeerMessageSending.swift) | Host ports used by Task, Speech and the System send command. |
+| [AgentTaskAccess](../../Tree/Task/AgentTaskAccess.swift), [speaking policy](../../Tree/Speech/SpeechTypes.swift), [PeerMessageSending](../../Tree/PeerMessageSending.swift) | Host ports used by Task, Speech and the System send command. |
 | ContainerContextValue / native fact values | Bounded encoded read-only observations supplied by their actual owners. |
 
 Action/Tool requests and response encoding are protocol-neutral values. The Camera, Speech and UI contract sources declare their public namespaces alongside their domain values. ToolResponse.swift owns response values and completion/report encoding. Direct resource contention returns the resourceBusy execution code. ActionReport.swift owns the shared exception-to-report normalization. ActionExecutionContext.swift owns opaque execution and conversation-turn correlation. Native business service implementations remain in Actions.
@@ -72,9 +72,9 @@ The consumer entry is `ActionCapabilityDirectory.snapshot(_:)` for an explicit s
 
 - `markdown` is the complete tree text, including Actions, parameters, States, values, Instructions and unexpanded child descriptions.
 - `media` is a flat ordered list of ActionTreeMedia. Each item contains an opaque reference, ready-to-use descriptive text and typed image/audio content holding the original bytes. It contains no State reader, Action declaration, schema or tree traversal requirement.
-- `manifest` lists the presented declarations with their byte costs and verifies calls against them.
+- `manifest` lists the presented declarations with their byte costs and verifies XML calls against the installed Action index.
 
-Most State readers sample shared App services. Task.current and Speech.speaking require the owning role’s private reader. Unscoped reads of these States fail with missingDependency. PromptTree supplies readers for the sampling pass only. The selected States remain independent of Action grants.
+Most State readers sample shared App services. Task.list and Speech.speaking require the owning role’s private reader. Unscoped reads of these States fail with missingDependency. PromptTree supplies readers for the sampling pass only. The selected States remain independent of Action grants.
 
 ```swift
 let tree = try await directory.snapshot(selection, language: "zh-Hans").prompt
@@ -95,7 +95,7 @@ Prompt sampling reads each visible State once. If a reader throws, its error des
 
 ## Capability directory
 
-[CapabilityTree](CapabilityTree/README.md) owns the installed tree, stateless directory queries and projection, prompt rendering, the call manifest and frozen snapshots. It keeps no caller state.
+[CapabilityTree](CapabilityTree/README.md) owns the installed tree, stateless directory queries and projection, prompt rendering, the call manifest and frozen snapshots. The installed directory keeps no caller state. Each PromptTree owns a [PromptSelection](CapabilityTree/PromptSelection/README.md) that handles explicit commands, model references and replacement.
 
 ## Validation and bounds
 
@@ -150,7 +150,7 @@ CameraVideoReceipt validates canonical recording_N references for the Camera Act
 
 ArtifactStreaming continues an admitted edit for a matching streamID and editorID. Append applies backpressure, complete finishes one write, and settle waits until the editor has no edit in progress. Revoke closes ordinary admission and requests cancellation without waiting for cleanup. An abort already in progress retains its own lifetime, saves the interrupted draft and closes the stream. Concurrent release calls share a cleanup barrier that joins outstanding operations before releasing editor resources and preserves failure. Resumption requires fresh Tool admission and a new stream identity. The port is independent of model and role implementations. [Artifact service capacity and shutdown](../../Tree/Editor/README.md#editing-lifecycle)
 
-[DelegationAccess](../../Tree/Delegation/DelegationAccess.swift) and [WorkspaceAccess](../../Tree/Workspace/WorkspaceAccess.swift) define invocation-scoped interaction and workspace ports. FunctionInvocation distinguishes explicit direct bindings from the scheduled lease. Only a live lease can provide prompt transactions.
+[AgentTaskAccess](../../Tree/Task/AgentTaskAccess.swift) and [WorkspaceAccess](../../Tree/Workspace/WorkspaceAccess.swift) define invocation-scoped interaction and workspace ports. FunctionInvocation distinguishes explicit direct bindings from the scheduled lease. Only a live lease can provide prompt transactions.
 
 ArtifactEditPreparation is the Codable edit admission receipt. It contains the stream identity, path, original instruction, selected and adjacent text or project file list, and correlated fragments with versions and ranges. Writer presents these facts in its own request format.
 

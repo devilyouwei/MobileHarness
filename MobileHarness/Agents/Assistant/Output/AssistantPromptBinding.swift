@@ -22,7 +22,7 @@ extension AssistantChatWorker: ChannelDependenciesProviding {
 
     func actionDependencies(session: String) throws -> AssistantDependencies {
         AssistantDependencies(
-            prompt: try promptTree(session: session), ports: descriptor.id == .assistant ? invocationPorts : nil)
+            prompt: try promptTree(session: session), ports: descriptor.id == .assistant ? ports(for: session) : nil)
     }
 
     func channelBindings(session: String) throws -> ChannelBindings {
@@ -47,9 +47,6 @@ extension AssistantChatWorker: ChannelDependenciesProviding {
     }
 
     nonisolated func actionRegistry(for view: ActionCapabilityView) throws -> CapabilityRegistry {
-        let fixed = descriptor.capabilities
-        return try CapabilityRegistry(
-            actions: view.declarations.map { .init(alias: $0.path.description, declaration: $0) },
-            internalActions: fixed.internalActions, internalTools: fixed.internalTools)
+        try CapabilityRegistry(view: view, grants: descriptor.capabilities)
     }
 }

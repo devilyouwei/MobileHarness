@@ -31,7 +31,7 @@ public final class SQLiteAssistantMessageRepository: AssistantMessageRepository 
 }
 
 extension SQLiteAssistantMessageRepository {
-    static func saveAssistantDetails(_ decision: [String: Any], message: Int64, changed: Bool, db: Database) throws {
+    static func saveAssistantDetails(_ decision: [String: Any], message: Int64, db: Database) throws {
         if !decision.isEmpty {
             var selection = decision
             let catalog = try SQLiteRecordCoding.object(selection.removeValue(forKey: "catalogJSON") as? String ?? "{}")
@@ -44,7 +44,6 @@ extension SQLiteAssistantMessageRepository {
                     try SQLiteRecordCoding.json(catalog["tools"] ?? []), message,
                 ])
         }
-        if changed { try SQLiteAssistantTaskRepository.invalidateAssistantMessageSummary(message, db: db) }
     }
     static func recoverAssistantMessages(_ db: Database) throws {
         try db.execute(
@@ -53,27 +52,6 @@ extension SQLiteAssistantMessageRepository {
             arguments: [Date().timeIntervalSince1970, Date().timeIntervalSince1970])
     }
 
-    static func validateAssistantMessageTask(_ id: String?, conversation: Int64, db: Database) throws -> Int64? {
-        let key = try id.map { try BusinessRecordID.number($0, kind: .task) }
-        if let key {
-            guard
-                try Int64.fetchOne(db, sql: "SELECT conversation_id FROM assistant_tasks WHERE id=?", arguments: [key])
-                    == conversation
-            else { throw RecordStorageError.conflict }
-        }
-        return key
-    }
-    static func bindAssistantMessageTask(_ task: Int64, message: Int64, previous: Int64?, db: Database) throws {
-        guard previous == nil || previous == task else { throw RecordStorageError.conflict }
-        if previous == nil {
-            guard
-                try String.fetchOne(db, sql: "SELECT end_reason FROM assistant_tasks WHERE id=?", arguments: [task])
-                    != "state.clear"
-            else { throw RecordStorageError.conflict }
-            try db.execute(sql: "UPDATE assistant_messages SET task_id=? WHERE id=?", arguments: [task, message])
-            try SQLiteAssistantTaskRepository.invalidateAssistantSummary(task, db: db)
-        }
-    }
     static func associateAssistantMessage(_ message: Int64, input: String, db: Database) throws {
         try db.execute(
             sql:
@@ -84,8 +62,6 @@ extension SQLiteAssistantMessageRepository {
         throws
     {
         let encoded = try SQLiteRecordCoding.json([result])
-        try SQLiteAssistantTaskRepository.invalidateAssistantResultSummary(
-            conversation: conversation, invocation: invocation, result: encoded, db: db)
         try db.execute(
             sql:
                 "UPDATE assistant_messages SET action_results_json=? WHERE conversation_id=? AND json_extract(assistant_response_json,'$.id')=?",
@@ -105,25 +81,16 @@ extension SQLiteAssistantMessageRepository {
         return nil
     }
 
-    static func assistantPreviewScope(task: Bool) -> (join: String, filter: String, taskColumn: String) {
-        let filter =
-            task
-            ? " AND m.task_id=?"
-            : " AND (t.id IS NULL OR NOT (\(SQLiteAssistantTaskRepository.validSummary)) OR m.id=(SELECT id FROM assistant_messages WHERE task_id=t.id ORDER BY position,id LIMIT 1))"
-        return (" LEFT JOIN assistant_tasks t ON t.id=m.task_id", filter, "m.task_id")
-    }
-
 }
 
 extension SQLiteAssistantMessageRepository {
     @discardableResult public func save(
-        dialog id: String, revision: UInt64, messages: [AssistantMessageRecord], summaries: [TaskCompressionRecord]
+        dialog id: String, revision: UInt64, messages: [AssistantMessageRecord]
     ) throws -> [AssistantMessageReference] {
         guard revision <= Int64.max else { throw RecordStorageError.invalidRecord }
         return try database.write { db in
             let owner = try Self.owner(id, db: db)
             let references = try messages.map { try Self.saveMessage($0, owner: owner, db: db) }
-            try SQLiteAssistantTaskRepository.saveSummaries(summaries, conversation: owner.key, db: db)
             try db.execute(
                 sql: "UPDATE assistant_conversations SET revision=MAX(revision+1,?) WHERE id=?",
                 arguments: [Int64(revision), owner.key])

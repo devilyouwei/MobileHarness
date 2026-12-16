@@ -78,17 +78,7 @@ public final class ConversationState {
     public internal(set) var listeningLightOrigin: ListeningLightOrigin?
     public internal(set) var graphicsMessage: String?
     public internal(set) var isReplyActive = false
-    public internal(set) var replyWaitingRequest: String? { didSet { updateIsland() } }
     public internal(set) var listeningControlMessage: String?
-    /// Sleep is a presentation gate, independent of processing/speaking pauses in an enabled session.
-    public internal(set) var loadingExpression = false { didSet { updateIsland() } }
-    @ObservationIgnored weak var island: IslandState?
-    private func updateIsland() {
-        island?.setHomeLoading(loadingExpression ? "Loading models" : replyWaitingRequest == nil ? nil : "Thinking")
-    }
-    public var isWaiting: Bool {
-        (loadingExpression && modelPreparation.isLoading) || replyWaitingRequest != nil
-    }
     public var displayedExpression: EyeExpression {
         return isVoiceActive ? (expression ?? .clear) : .closed
     }
@@ -216,39 +206,12 @@ public struct ConversationCaptionLayout: Sendable {
 
 public enum ConversationExpressionError: Error, Equatable { case rendererUnavailable, busy }
 
-/// Outcome of a versioned desired-state projection, not an animation receipt.
-public enum LoadingExpressionUpdate: Sendable, Equatable { case applied, superseded, rejected }
-
 /// UI-owned transaction and renderer acknowledgment; IDs fence replacement and late callbacks.
 @MainActor
 public final class ConversationExpressionPresentation: ExpressionPresenting {
 
     var presentationAdmission: UIPresentationAdmission?
     private let state: ConversationState
-    private var loadingRevision: UInt64 = 0
-    private var loadingRequest: Bool?
-    @discardableResult public func setLoading(_ enabled: Bool, revision: UInt64) -> LoadingExpressionUpdate {
-        guard presentationAdmission?.acceptsRetained() ?? true, revision > 0 else { return .rejected }
-        if revision < loadingRevision { return .superseded }
-        if revision == loadingRevision {
-            guard loadingRequest == enabled else { return .rejected }
-            return state.loadingExpression == enabled ? .applied : .superseded
-        }
-        loadingRevision = revision
-        loadingRequest = enabled
-        guard
-            !enabled
-                || ((presentationAdmission?.acceptsLive() ?? true) && state.modelPreparation.isLoading)
-        else { return .superseded }
-        if enabled, expressionOwner != nil {
-            finishExpressionTransition(id: expressionWaitID, completed: false)
-            overlays.removeAll()
-            state.expressionEmphasized = false
-            state.expression = baseExpression
-        }
-        state.loadingExpression = enabled
-        return .applied
-    }
     private var baseExpression: EyeExpression?
     private var overlays: [(owner: String, expression: EyeExpression)] = []
     private var expressionOwner: String? { overlays.last?.owner }
@@ -261,23 +224,14 @@ public final class ConversationExpressionPresentation: ExpressionPresenting {
         public let overridden: Bool
         public let transitioning: Bool
         public let rendererAvailable: Bool
-        public let loading: Bool
     }
     public func expressionSnapshot() -> ExpressionSnapshot {
         ExpressionSnapshot(
             base: baseExpression?.rawValue ?? "clear", effective: state.displayedExpression.rawValue,
             overridden: expressionOwner != nil, transitioning: expressionWaiter != nil,
-            rendererAvailable: state.expressionRendererAvailable, loading: state.isWaiting)
+            rendererAvailable: state.expressionRendererAvailable)
     }
     public init(state: ConversationState) { self.state = state }
-    public func setRequestWaiting(_ enabled: Bool, requestID: String) throws {
-        if enabled {
-            try presentationAdmission?.requireLive()
-            state.replyWaitingRequest = requestID
-        } else if state.replyWaitingRequest == requestID {
-            state.replyWaitingRequest = nil
-        }
-    }
     public func setBase(_ expression: EyeExpression?) {
         guard presentationAdmission?.acceptsLive() ?? true else { return }
         baseExpression = expression
@@ -285,9 +239,6 @@ public final class ConversationExpressionPresentation: ExpressionPresenting {
     }
     public func perform(_ expression: EyeExpression, owner: String, ancestors: [String] = []) async throws {
         try presentationAdmission?.requireLive()
-        guard !(state.loadingExpression && state.modelPreparation.isLoading) else {
-            throw ConversationExpressionError.busy
-        }
         guard state.isVoiceActive || expression == .closed else {
             throw ConversationExpressionError.rendererUnavailable
         }
@@ -422,8 +373,6 @@ extension ConversationPresenting {
 
 @MainActor
 public protocol ExpressionPresenting: AnyObject, Sendable {
-    @discardableResult func setLoading(_ enabled: Bool, revision: UInt64) -> LoadingExpressionUpdate
-    func setRequestWaiting(_ enabled: Bool, requestID: String) throws
     func setBase(_ expression: EyeExpression?)
     func perform(_ expression: EyeExpression, owner: String, ancestors: [String]) async throws
     func restore(owner: String, accepts: Bool) async throws

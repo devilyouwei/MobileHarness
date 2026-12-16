@@ -26,7 +26,6 @@ extension WriterControlLoop {
                     throw WriterRecoveryFailure(phase: "File content request", attempts: attempt, underlying: error)
                 }
                 previousFailure = try WriterRecovery.retryNotice(error, attempt: attempt, content: true)
-                await milestone(.recovering)
                 await progress(
                     AppLanguage(preferredLanguage: AgentPrompts.language).format(
                         "File generation stopped. Partial changes were cleared. Retrying (%@/%@).",

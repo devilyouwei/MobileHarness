@@ -14,7 +14,7 @@ Each row is a separate design review item. P0 defines the proposed first release
 | P0-04 | [Ask](#action-and-native-tool-contracts) | Preserve the choices offered and distinguish missing existing work from a creation goal. | “The second one” survives reordering. |
 | P0-05 | [Directory State](#directory-state-and-pagination) | Include creation time, content update time and draft status alongside each title and description. | Enter the newest creation from page one. |
 | P0-06 | [Context State](#workspace-context) | Supply local time and verified last-edited and last-opened references. | “Continue the last edit” can resolve across delegations in the same session. |
-| P0-07 | [Descriptions](#workspace-descriptions) | Let the inner finish call refresh searchable metadata. | Find a game using its appearance or controls. |
+| P0-07 | [Descriptions](#workspace-descriptions) | Update searchable metadata at save or publication. | Find a game using its appearance or controls. |
 | P1-01 | [Copy](#later-extensions) | Add optional `copyFrom` to create an independent copy. | Modify a copy while preserving the source. |
 | P1-02 | [Reference](#later-extensions) | Allow scoped read-only reference to a different workspace during editing. | Use one existing design as a reference for a new project. |
 
@@ -37,9 +37,9 @@ These decisions take precedence over conflicting text elsewhere in this proposal
 | D9 | Writer decides when to render or refresh the Web window, including during streamed content. |
 | D10 | `workspace.create.entry` is optional and defaults to `index.html`. |
 | D11 | The directory State exists from Actions startup. It shows the newest first page until a search changes the view, and Writer sees it in every request of every delegation in both layers, even when no workspace is open. |
-| D13 (2026-12-11) | Workspace *selection* replaces the word *focus* for the workspace layer, leaving focus to UI windows. Each open workspace keeps its own editing session, with its tabs, cursors, savepoints and Vim undo history, and its own source window; selecting another workspace never releases them. Editor publishes `Editor.openWorkspaces` and `Editor.selectedWorkspace`; `Editor.deselectWorkspace` and `Vim.deselectWorkspace` replace `leaveWorkspace`. Selecting a workspace restores and raises its window group; edits never raise windows. Only the selected workspace may hold the write lease. `finish` still clears the selection and leaves every session open. See [Selection, sessions and windows](#selection-sessions-and-windows). |
+| D13 (2026-12-11) | Workspace *selection* replaces the word *focus* for the workspace layer, leaving focus to UI windows. Each open workspace keeps its own editing session, with its tabs, cursors, savepoints and Vim undo history, and its own source window; selecting another workspace never releases them. Editor publishes `Editor.openWorkspaces` and `Editor.selectedWorkspace`; `Editor.deselectWorkspace` and `Vim.deselectWorkspace` replace `leaveWorkspace`. Selecting a workspace restores and raises its window group; edits never raise windows. Only the selected workspace may hold the write lease. `finish` preserves selection and all open sessions. See [Selection, sessions and windows](#selection-sessions-and-windows). |
 | D14 (2026-12-11) | `Editor.workspaceCatalog` is reorganized into `totalWorkspaces`, `page`, `filter` and `items`, read in one consistent Storage snapshot. Items add `type`, `openedAt` and, when not available, `availability`. Order gains `openedAtDesc` and `openedAtAsc`, and search gains a `type` filter. A new `workspace.page(number)` tool, backed by `Editor.pageWorkspaceCatalog`, changes only the page and keeps every filter. See [Directory State and pagination](#directory-state-and-pagination). |
-| D12 | The workspace tools are `workspace.search`, `workspace.open`, `workspace.create`, `workspace.close` and `workspace.delete`, plus `ask` and `finish`. `workspace.open` replaces the earlier `workspace.open`; no separate exit tool exists. |
+| D12 | The workspace tools are `workspace.search`, `workspace.page`, `workspace.open`, `workspace.create`, `workspace.close` and `workspace.delete`. Both layers expose `send`, `update`, `finish` and `cancel`. |
 
 ## Implementation status
 
@@ -67,7 +67,7 @@ Actions maintains every workspace State and reflects it to Writer as prompt Stat
 - **History.** Each request and all its native calls and receipts stay in the originating domain. Restore only the target domain on return, with current requirements and fresh State. Carry short transition summaries across domains. Preserve failure feedback without copying a foreign tool round.
 - **One editable workspace.** Several workspaces may be open, but Writer can edit only the selected one.
 - **Editor identity.** Writer uses one fixed editor identity per Writer instance instead of `AgentTaskScope.workspaceEditorID(for: delegateID)`. Writer admits one delegation at a time. Each request still carries its delegation ID for history and authority.
-- **Tools.** `workspace.open` selects the workspace, opening its session and windows if needed, without changing any content. `workspace.create` creates a workspace, then opens and selects it. `workspace.close` releases a workspace's session and closes its windows without changing content; closing the selected workspace returns Writer to the outer layer. Workspace coordinates the backend lifecycle and Web windows under one Action. Each App keeps its own window state. `finish` saves or publishes any changes, then clears the selection so the next delegation starts in the outer layer. The workspace stays open for the user. If clearing the selection fails, the failure is reported and the State shows the workspace as still selected.
+- **Tools.** `workspace.open` selects the workspace, opening its session and windows if needed, without changing any content. `workspace.create` creates a workspace, then opens and selects it. `workspace.close` releases a workspace's session and closes its windows without changing content; closing the selected workspace returns Writer to the outer layer. Workspace coordinates the backend lifecycle and Web windows under one Action. Each App keeps its own window state. Save or publish through a separate tool. Each new request scope starts in the outer layer, even with a selection from earlier work.
 - **Inherited selection.** Entry treats a previous selection as a candidate. When it matches, call workspace.open once to enter the existing session and raise its windows. Reopening the same target preserves editing history.
 - **Idle holding.** A workspace that is open but not selected holds no write lease. Deselecting releases it, and the first mutation after selection acquires it again and reloads the saved draft, so the user and other callers can still save.
 - **Restart.** Open-workspace State is in memory. After the app restarts, nothing is open or selected, drafts are retained and the directory shows the newest first page.
@@ -117,7 +117,7 @@ The user may bring A's window to the front while Writer edits B; the selection s
 | User closes B's source window | Keeps B and its session | The window stays closed until B is selected again |
 | User closes B's render window | Keeps B | Closed until Writer opens or renders it again |
 | `workspace.close(B)` | Clears the selection if B was selected | Closes both windows and releases B's session |
-| `finish` | Clears the selection | All sessions and windows stay open |
+| `finish` | Unchanged | All sessions and windows stay open |
 
 **Sessions.** Selecting another workspace parks the current session: its stream must be finished, its write lease is released, and it keeps its tabs, savepoints and, for Vim, buffers, layout, cursors and undo history. Selecting it again resumes the same session. One editor identity holds at most 6 open workspaces, which keeps their 12 windows within the Home window limit; further opens fail with `openLimit` until one is closed, and Writer's prompts tell the model to close a workspace it no longer needs. A Vim window of an unselected workspace shows its session but rejects native input with `notSelected`. Deleting a workspace that is open in any editing session fails until it is closed; an Assistant's read-only view does not count. After a failed switch only a still-matching prior binding permits editing.
 
@@ -134,7 +134,7 @@ The user may bring A's window to the front while Writer edits B; the selection s
 
 A new editing delegation starts in Workspace. A successful entry ends the outer loop and starts the inner one. Finishing the delegation releases the editing session and returns Writer to its outer idle state. Idle Writer does not issue a model request. A failed entry leaves the delegation in Workspace. Exiting an active editing session mid-delegation would require an inner-layer operation and a confirmed handoff. This proposal defines the entry flow.
 
-Opening without editing is an ordinary `workspace.open` followed by `finish`. Directory deletion stays with `workspace.delete`. The workspace tools exclude file reads, rendering, editor commands and backend instructions, which belong to the inner layer. Preserve callers of the existing management functions while introducing the new projection. [Existing direct access contract](../../completed/Writer-Direct-Workspace-Access.md) · [Writer workflow](../../../MobileHarness/Agents/Writer/Workflow/README.md)
+Opening without editing is an ordinary `workspace.open` followed by a verified report through `send` and a separate `finish`. Directory deletion stays with `workspace.delete`. The workspace tools exclude file reads, rendering, editor commands and backend instructions, which belong to the inner layer. Preserve callers of the existing management functions while introducing the new projection. [Existing direct access contract](../../completed/Writer-Direct-Workspace-Access.md) · [Writer workflow](../../../MobileHarness/Agents/Writer/Workflow/README.md)
 
 ```mermaid
 flowchart TD
@@ -146,7 +146,7 @@ flowchart TD
     Decision -->|"Explicit new work"| Create["workspace.create"]
     Decision -->|"More directory evidence needed"| Search["workspace.search"]
     Search -->|"Publish the selected page and settle the call"| Outer
-    Decision -->|"Ambiguous or specified work missing"| Ask["ask"]
+    Decision -->|"Ambiguous or specified work missing"| Ask["send and yield"]
     Decision -->|"No suitable workspace for a creation goal"| Create
     Ask -->|"Requester answers"| Outer
     Enter --> Bind{"Session opened and binding committed?"}
@@ -168,10 +168,10 @@ Freeze the outer tool declarations and their executable manifest for each Worksp
 | `workspace.open` | Actions `Workspace.open` | Required string `workspaceID`, a valid `workspace_N`. | Resolve the ID, check readiness, open the backend session with its source window and the Web render window if not already open, and select it. Content is unchanged. Return `status: opened` and the ID after Actions reports the workspace as selected. |
 | `workspace.close` | Actions `Workspace.close` | Required string `workspaceID`. | Close the workspace's windows and backend session without changing content. Closing the selected workspace clears the selection. Return `status: closed`. |
 | `workspace.create` | Actions `Workspace.create` | Required nonempty string `title`. Optional string `entry`. | Reserve an ID, initialize the entry file and enter in one call. Preserve the title in the requested language. The default entry is `index.html`. Pass an explicit workspace-relative path for another format and apply existing path validation. Return `status: created` and `workspaceID` after the binding commits. |
-| `ask` | Actions `Delegation.ask` | Required nonempty string `question`, up to 2048 UTF-8 bytes. | Settle the call, persist the question and suspend inference until a matching requester answer or cancellation. If the question offers numbered choices, include each workspace ID beside its numbered title and persist the exact question text. |
+| `send` | System.send | Required strings `agent_id` and `text`. | Address the authenticated requester. To wait after a question, return a turn without tool calls. A follow-up enters as a user message. |
 
 
-Both layers also expose `finish` through [Delegation.finish](../../../MobileHarness/Actions/Tree/Delegation/README.md). The editing layer uses [Workspace.render](../../../MobileHarness/Actions/Tree/Workspace/README.md) and, with Vim, `Vim.prepareInsert` under the alias `generateInsert`.
+Both layers expose `update`, `finish` and `cancel` through [Task](../../../MobileHarness/Actions/Tree/Task/README.md). The editing layer uses [Workspace.render](../../../MobileHarness/Actions/Tree/Workspace/README.md) and, with Vim, `Vim.prepareInsert` under the alias `generateInsert`.
 
 The native parameter schemas use closed objects. The table above defines the localized tool descriptions and execution constraints. The following are the proposed provider-neutral parameter objects, keyed by tool alias.
 
@@ -214,11 +214,12 @@ workspace.create:
     entry: {type: string}
   required: [title]
   additionalProperties: false
-ask:
+send:
   type: object
   properties:
-    question: {type: string}
-  required: [question]
+    agent_id: {type: string}
+    text: {type: string}
+  required: [agent_id, text]
   additionalProperties: false
 ```
 
@@ -289,12 +290,10 @@ Use the latest explicit requester instruction first, then a matching activity re
 
 ## Workspace descriptions
 
-Extend the **inner** Writer tool to `finish(summary, outcome?, description?)`. The summary reports the current assignment's result. The optional description describes the workspace's current purpose and distinguishing features in a short, searchable sentence. The inner model already has the editing evidence and supplies both in one call.
+Call `saveWorkspace` or `publishWorkspace` explicitly. The optional description describes the workspace purpose and distinguishing features. Send the verified result before recording the task summary in a separate turn.
 
 ```json
 {
-  "summary": "Added touch controls and a score display.",
-  "outcome": "artifact",
   "description": "A blue arcade game with swipe controls and a live score."
 }
 ```
@@ -392,11 +391,11 @@ messages:
   - role: assistant
     toolCalls:
       - id: call_02
-        name: ask
-        argumentsJSON: '{"question":"Which should I use: 1. Mobile release flowchart (workspace_42), 2. Server release flowchart (workspace_37), or a new workspace?"}'
+        name: send
+        argumentsJSON: '{"agent_id":"assistant","text":"Which should I use: 1. Mobile release flowchart (workspace_42), 2. Server release flowchart (workspace_37), or a new workspace?"}'
   - role: tool
     toolCallID: call_02
-    content: '{"status":"waitingForInput","questionID":"question_01"}'
+    content: "Message sent."
   - role: user
     content: "The second one. Change only the rollback label."
   - role: system
@@ -418,10 +417,10 @@ messages:
           "description":"Server rollout and rollback","hasDraft":true,
           "createdAt":"2026-12-02T09:00:00+08:00","updatedAt":"2026-12-09T16:00:00+08:00",
           "openedAt":"2026-12-09T16:05:00+08:00"}]}
-ChatRequest.tools: [workspace.search, workspace.page, workspace.open, workspace.create, workspace.close, workspace.delete, ask, finish]
+ChatRequest.tools: [workspace.search, workspace.page, workspace.open, workspace.create, workspace.close, workspace.delete, send, update, finish, cancel]
 ```
 
-The next output is `workspace.open(workspaceID: "workspace_37")`. The ordinal resolves from the question text in the settled `ask` call even if the directory changed while the question was pending.
+The next output is `workspace.open(workspaceID: "workspace_37")`. The ordinal resolves from the question text in the settled `send` call even if the directory changed while the question was pending.
 
 ### Creation and failure paths
 
@@ -463,7 +462,7 @@ Agents/Writer/
     Editing/                   Inner layer
       WriterEditingBackend.swift, WriterContentGeneration.swift
       WriterEditingTools.swift           Backend editing aliases plus Web render Actions
-      WriterEditingOperations.swift      generateInsert, render observation, finish with description
+      WriterEditingOperations.swift      generateInsert and render observation
   Output/
     WriterRoundSummary.swift   Round progress labels, from WriterWorkflow.step
 ```
@@ -501,8 +500,8 @@ Update the architecture, Writer, Output, UI, Settings, WriterMessages and Writer
 3. **A2** Add the catalog Action and both States with an explicit host-bound scope. The directory State is present from startup. Cover validation, persistence across delegations and late reads after stop.
 4. **WEB** Move rendering into Web and open dual windows, per [Workspace Rendering in Web](Workspace-Render-Web.md).
 5. **W3** Wire the outer layer: fixed prompt, one State System message per request, the frozen outer tool set, compaction that keeps user messages and the latest ask group. Verify serialized requests for both backends.
-6. **W4** ask returns `waitingForInput` with a `questionID`, persists the question text and resumes with the answer as a separate user message. A numbered answer resolves from the question text after the catalog changes.
+6. **W4** Verify that send reaches the requester, a subsequent empty turn yields and a follow-up resumes work without another task.
 7. **W5** Layer state per [Layer state](#layer-state): a fixed Writer editor identity, a backend State for open workspaces and the selected one, sampled every request with no Writer-side copy. Open, create and close from either layer, Entry prompts for inherited selections, and `finish` clearing the selection. Reuse reservations on retry, release windows on failure and record every workspace a delegation opens.
-8. **W6** `finish(description?)` persists the description with a confirmed save or publish and leaves content time unchanged.
+8. **W6** Persist the description with an explicit save or publication. Check that finish leaves the selection and content unchanged.
 9. **UI** Split workspace messages into one block per delegation.
 10. Update the READMEs. Run `./scripts/check.sh` and `./scripts/build-ios.sh`. Record engineering tests, builds and real-model evidence separately; real-model runs compare outer requests before confirmed entry and count incorrect selections and duplicate creations.

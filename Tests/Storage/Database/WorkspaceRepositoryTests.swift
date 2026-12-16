@@ -7,7 +7,7 @@ import StorageSQLite
 import StorageTasks
 import Testing
 
-/// Real task identities are required before a workspace can be written.
+/// Workspace writes require a valid Writer execution scope.
 func workspaceFixtureRepositories(url: URL? = nil, count: Int = 1) async throws -> SQLiteRepositories {
     let records = try url.map { try SQLiteRepositories(url: $0) } ?? SQLiteRepositories.temporary()
     for number in 1...count {
@@ -237,7 +237,7 @@ extension SQLiteRepositories {
         try await agentMessages.seedAgentRequest(
             id: delegate, requester: "assistant", executor: agent, goal: goal, input: input, sourceDialog: sourceDialog)
         _ = try await writerExecutions.beginRequest(
-            delegateID: delegate, workspaceID: nil, goal: goal, input: input, sourceDialog: sourceDialog, agent: agent)
+            delegateID: delegate, workspaceID: nil, input: input, agent: agent)
         let workspace: WriterWorkspaceRecord
         if let workspaceID {
             workspace = try await writerExecutions.selectWorkspace(requestID: delegate, workspaceID: workspaceID)
@@ -252,7 +252,7 @@ extension SQLiteRepositories {
         let row = try await writerExecutions.request(id, agent: "writer")
 
         try await writerExecutions.completeRequest(
-            id, eventID: UUID().uuidString, result: Data("{}".utf8), status: status, failure: failure,
+            id, eventID: UUID().uuidString, status: status, failure: failure,
             cancellationReason: nil)
 
         try await writerExecutions.retireRequest(id, failure: nil)
@@ -264,15 +264,16 @@ extension SQLiteRepositories {
 @Test func agentOwnedTaskNumbersAndDelegationUUIDsAreIndependentAndDurable() async throws {
     let records = try SQLiteRepositories.temporary()
     let source = try await records.assistantConversations.current()
-    let foreground = try await records.assistantTasks.createTask(dialog: source.id, agent: "assistant", goal: "Talk")
+    let foreground = try await records.agentTasks.update(
+        session: source.id, agent: "assistant", text: "Talk", requestID: nil)
     #expect(foreground == "task_1")
     let id = UUID().uuidString
     try await records.agentMessages.seedAgentRequest(
         id: id, requester: "assistant", executor: "writer", goal: "Diagram", input: "Draw", sourceDialog: source.id)
     let first = try await records.writerExecutions.beginRequest(
-        delegateID: id, workspaceID: nil, goal: "Diagram", input: "Draw", sourceDialog: nil, agent: "writer")
+        delegateID: id, workspaceID: nil, input: "Draw", agent: "writer")
     let repeated = try await records.writerExecutions.beginRequest(
-        delegateID: id, workspaceID: nil, goal: "Diagram", input: "Draw", sourceDialog: nil, agent: "writer")
+        delegateID: id, workspaceID: nil, input: "Draw", agent: "writer")
     #expect(first.id == id && first.messageID == repeated.messageID && first.workspaceID.isEmpty)
     #expect(try await records.writerExecutions.workspaces(agent: "writer", before: nil, limit: 20).isEmpty)
     let workspace = try await records.writerExecutions.createWorkspace(requestID: id, title: "Diagram")
@@ -284,7 +285,7 @@ extension SQLiteRepositories {
     try await records.agentMessages.seedAgentRequest(
         id: next, requester: "assistant", executor: "writer", goal: "Edit", input: "Blue", sourceDialog: nil)
     let second = try await records.writerExecutions.beginRequest(
-        delegateID: next, workspaceID: nil, goal: "Edit", input: "Blue", sourceDialog: nil, agent: "writer")
+        delegateID: next, workspaceID: nil, input: "Blue", agent: "writer")
     #expect(second.messageID > first.messageID && second.workspaceID.isEmpty)
     _ = try await records.writerExecutions.selectWorkspace(requestID: next, workspaceID: workspace.id)
     #expect(try await records.writerExecutions.request(next, agent: "writer").workspaceID == workspace.id)

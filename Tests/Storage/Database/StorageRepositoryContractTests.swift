@@ -74,7 +74,7 @@ private struct ContractDocument: Codable, Sendable, Equatable { let text: String
     let second = try SQLiteRepositories.temporary()
     #expect(throws: RecordStorageError.invalidRecord) {
         _ = try AssistantRecordStore(
-            repository: first.assistantMessages, tasks: second.assistantTasks,
+            repository: first.assistantMessages, tasks: second.agentTasks,
             conversations: first.assistantConversations, logs: first.logs)
     }
     #expect(throws: RecordStorageError.invalidRecord) {
@@ -87,7 +87,7 @@ private struct ContractDocument: Codable, Sendable, Equatable { let text: String
             communications: second.agentMessages, logs: first.logs)
     }
     _ = try AssistantRecordStore(
-        repository: first.assistantMessages, tasks: first.assistantTasks, conversations: first.assistantConversations,
+        repository: first.assistantMessages, tasks: first.agentTasks, conversations: first.assistantConversations,
         logs: first.logs)
     try await first.shutdown()
     try await second.shutdown()
@@ -159,7 +159,7 @@ private actor PausedBinaryStore: FileStore {
 @Test func cancelledCallerStillCommitsTheReceivedMessageAndTerminalState() async throws {
     let records = try SQLiteRepositories.temporary()
     let adapter = try AssistantRecordStore(
-        repository: records.assistantMessages, tasks: records.assistantTasks,
+        repository: records.assistantMessages, tasks: records.agentTasks,
         conversations: records.assistantConversations, logs: records.logs)
     let store = AssistantHistoryStore(records: adapter)
     let current = try await store.readCurrent()

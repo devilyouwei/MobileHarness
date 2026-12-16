@@ -24,9 +24,7 @@ SpeechPerception starts the user caption on the first accepted transcript event 
 
 ConversationCaptionLayout keeps the user caption above the eyes and the reply below with at least 24 points between their bounded regions. Components retain the most recent 320 complete Characters and animate text and opacity. Both caption renderers fence fades by root generation. The expanded Island owns the task goal. The listening wave and Island playback meter may be visible together. inputQueue projects queued and classifying counts. Assistant publishes Decision results to the generic Island.
 
-## Waiting, notices and lifecycle
-
-Assistant starts the request indicator before model inference and releases it on the provider completion event, failure or cancellation. Downstream speech and caption work can continue. The root expression port tracks the request ID independently of caption text, playback and microphone state. A separate revisioned input represents local model preparation. Both reasons feed a single local [Island](../Components/Island/README.md) indicator when no producer supplies loading content. Reply waits preserve the current face, including any finite expression. Root invalidation clears both reasons.
+## Notices and lifecycle
 
 HomeNoticeState owns one expiring notice for the whole app. Classified failures retain diagnostic identity and deduplication. Settings confirmations and other transient messages use the same slot. Replacement cancels the previous expiry. The root displays the notice above the bottom safe area across navigation and sheets. Captions continue independently. Full diagnostics remain in the log.
 
@@ -36,7 +34,7 @@ Root admission and generation tokens reject stale or unavailable updates. Capabi
 
 HomeModelPreparation is independent of voicePhase. UIHomeContainer admits preparation updates during its lifetime and clears them on invalidation or stop. An unavailable model disables new interaction while an active session can still stop. The launch placeholder displays closed eyes. Checking leaves existing content visible. Preparation feedback appears in the Island. The face follows its ordinary sleep and expression rules. Failed preparation exposes a retry button. The home surface offers no manual cancel control.
 
-ExpressionPresenting.setLoading accepts a revision and returns applied, superseded or rejected. A skipped revision still advances the watermark. Conflicting requests at the same revision and stopped roots reject. A late start after preparation ends is superseded. Preparation cancels active finite expression acknowledgments, retains the base expression and rejects new performances as busy until loading ends. Waiting for a reply permits finite expressions.
+The [Island](../Components/Island/README.md) renders loading from its activity producers. Home readiness changes neither publish activities nor alter expression admission, the base expression, overlays or pending renderer acknowledgments.
 
 ## Direct container contract and inputs
 
@@ -46,9 +44,9 @@ UIHomeContainer exposes HomeInput for text and listeningRequests for voice contr
 
 ## Expression state projection
 
-ConversationExpressionPresentation owns the base expression, a stack of at most nine overlays and one transition waiter. Each overlay records the effect's owner and expression. A lexical descendant may overlay its parent's expression after the previous transition finishes. An unrelated owner receives busy. A matching end removes the top overlay and restores its parent, or the latest base when the stack empties. A stale end cannot clear the current overlay. Invalidation and loading takeover release outstanding renderer waits.
+ConversationExpressionPresentation owns the base expression, a stack of at most nine overlays and one transition waiter. Each overlay records the effect's owner and expression. A lexical descendant may overlay its parent's expression after the previous transition finishes. An unrelated owner receives busy. A matching end removes the top overlay and restores its parent, or the latest base when the stack empties. A stale end cannot clear the current overlay. Invalidation releases outstanding renderer waits.
 
-The ui.home.expression reader reports the effective target, base, active owner, renderer availability, loading and transition state. Renderer completion requires the matching acknowledgment. UIHomeContainer indexes the expression reader and reports home interaction facts. Admission and renderer availability remain runtime facts. voicePhase describes user interaction. The root Island owns Bluetooth, task and voice summaries. ConversationVoiceFeedback mounts the noninteractive [VoiceFeedback](../Components/VoiceFeedback.swift) only for an active voice session on the visible Home route in an active scene. Its center sits 38 points above the lower layout edge. Only microphone measurements drive the wave amplitude and highlights. The system voice accessory uses a status icon.
+UIHomeContainer.expressionRendering reports the effective target, base, override presence, renderer availability and transition state. Renderer completion requires the matching acknowledgment. UIHomeContainer indexes the expression reader and reports home interaction facts. Admission and renderer availability remain runtime facts. voicePhase describes user interaction. The root Island owns Bluetooth, task and voice summaries. ConversationVoiceFeedback mounts the noninteractive [VoiceFeedback](../Components/VoiceFeedback.swift) only for an active voice session on the visible Home route in an active scene. Its center sits 38 points above the lower layout edge. Only microphone measurements drive the wave amplitude and highlights. The system voice accessory uses a status icon.
 
 <a id="眼睛与光源"></a>
 

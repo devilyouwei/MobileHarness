@@ -38,7 +38,6 @@ public struct WriterArtifactSnapshot: Sendable {
 }
 public struct WriterWorkspaceActivity: Sendable {
     public enum Phase: Sendable { case idle, selecting, working, waiting, paused }
-    public enum Outcome: Sendable { case failed, cancelled }
     public struct OpenWorkspace: Decodable, Identifiable, Sendable {
         public let workspaceID: String
         public let title: String
@@ -48,13 +47,11 @@ public struct WriterWorkspaceActivity: Sendable {
     public let phase: Phase
     public let current: OpenWorkspace?
     public let open: [OpenWorkspace]
-    public let outcomes: [String: Outcome]
 
-    public init(phase: Phase, current: OpenWorkspace?, open: [OpenWorkspace], outcomes: [String: Outcome]) {
+    public init(phase: Phase, current: OpenWorkspace?, open: [OpenWorkspace]) {
         self.phase = phase
         self.current = current
         self.open = open
-        self.outcomes = outcomes
     }
 }
 
@@ -84,8 +81,6 @@ public struct WriterRequestItem: Identifiable, Sendable {
     public let date: Date
     public let state: String
     public let title: String
-    /// The original text of the delegation that issued this request.
-    public var delegationText: String?
     public init(
         id: String, position: UInt64, number: Int, delegateID: String, phase: String, path: String?, attempt: Int,
         date: Date, state: String, title: String = "Writing step", workspaceID: String? = nil
@@ -116,28 +111,72 @@ public struct WriterRequestItem: Identifiable, Sendable {
         }
     }
 }
-/// Consecutive requests issued by one delegation, headed by the delegation's original text.
-public struct WriterRequestGroup: Identifiable, Sendable {
-    public let id: String
-    public let delegateID: String
-    public let title: String?
-    public let items: [WriterRequestItem]
+public struct WriterEditCursor: Hashable, Sendable {
+    public let time: Double
+    public let scope: Int64
+    public init(time: Double, scope: Int64) {
+        self.time = time
+        self.scope = scope
+    }
+}
 
-    /// Splits a position-ordered list wherever the issuing delegation changes.
-    public static func consecutive(_ items: [WriterRequestItem]) -> [Self] {
-        var groups: [Self] = []
-        for item in items {
-            if let last = groups.last, last.delegateID == item.delegateID {
-                groups[groups.count - 1] = .init(
-                    id: last.id, delegateID: last.delegateID, title: last.title, items: last.items + [item])
-            } else {
-                groups.append(
-                    .init(
-                        id: item.delegateID + "-" + String(item.position), delegateID: item.delegateID,
-                        title: item.delegationText, items: [item]))
-            }
-        }
-        return groups
+public struct WriterInboxCursor: Hashable, Sendable {
+    public let time: Double
+    public let id: String
+    public init(time: Double, id: String) {
+        self.time = time
+        self.id = id
+    }
+}
+
+public struct WriterInboxItem: Identifiable, Sendable {
+    public let id: String
+    public let sender: String
+    public let text: String
+    public let date: Date
+    public let execution: UInt64?
+    public init(id: String, sender: String, text: String, date: Date, execution: UInt64?) {
+        self.id = id
+        self.sender = sender
+        self.text = text
+        self.date = date
+        self.execution = execution
+    }
+}
+
+/// Only tasks anchored to an opening request appear in a workspace.
+public struct WriterEditBlock: Identifiable, Sendable {
+    public let id: Int64
+    public let taskID: String
+    public let input: String
+    public let requirements: [String]
+    public let status: HistoryTaskStatus
+    public let outcome: String?
+    public let started: Date
+    public let finished: Date?
+    public let count: Int
+    public var preview: String { outcome ?? requirements.first ?? input }
+    public init(
+        id: Int64, taskID: String, input: String, requirements: [String], status: HistoryTaskStatus,
+        outcome: String?, started: Date, finished: Date?, count: Int
+    ) {
+        self.id = id
+        self.taskID = taskID
+        self.input = input
+        self.requirements = requirements
+        self.status = status
+        self.outcome = outcome
+        self.started = started
+        self.finished = finished
+        self.count = count
+    }
+}
+public struct WriterEditPage: Sendable {
+    public let items: [WriterEditBlock]
+    public let next: WriterEditCursor?
+    public init(items: [WriterEditBlock], next: WriterEditCursor?) {
+        self.items = items
+        self.next = next
     }
 }
 public struct WriterRequestPage: Sendable {
@@ -223,65 +262,14 @@ public struct WriterRequestDetails: Sendable {
         }
     }
 }
-public struct WriterDelegationItem: Identifiable, Sendable {
-    public let id: String
-    public let position: UInt64
-    public let goal: String
-    public let input: String
-    public let sourceAgent: String
-    public let sourceContext: String?
-    public var waiting: String? = nil
-    public let date: Date
-    public let state: String
-    public let result: String?
-    public let failure: String?
-    /// Workspaces the delegation worked in, in first-use order.
-    public let workspaces: [WriterWorkspaceItem]
-    public var stateTitle: String {
-        switch state {
-        case "waiting_input": return "Waiting for input"
-        case "cancelling": return "Finishing"
-        case "cleanup_failed": return "Cleanup failed"
-        default: return WriterRequestItem.statusTitle(state)
-        }
-    }
-    public init(
-        id: String, position: UInt64, goal: String, input: String, sourceAgent: String, sourceContext: String?,
-        date: Date, state: String, result: String?, failure: String?, workspaces: [WriterWorkspaceItem]
-    ) {
-        self.id = id
-        self.position = position
-        self.goal = goal
-        self.input = input
-        self.sourceAgent = sourceAgent
-        self.sourceContext = sourceContext
-        self.date = date
-        self.state = state
-        self.result = result
-        self.failure = failure
-        self.workspaces = workspaces
-    }
-}
-public struct WriterDelegationPage: Sendable {
-    public let items: [WriterDelegationItem]
-    public let next: UInt64?
-    public let total: Int
-    public init(items: [WriterDelegationItem], next: UInt64?, total: Int) {
-        self.items = items
-        self.next = next
-        self.total = total
-    }
-}
 @MainActor public protocol WriterRecordsControlling: AnyObject {
+    func inbox(before: WriterInboxCursor?) async throws -> (items: [WriterInboxItem], next: WriterInboxCursor?)
+    func managementMessages(execution: UInt64, after: UInt64) async throws -> WriterRequestPage
     func workspaceActivity() async throws -> WriterWorkspaceActivity
-    func delegationCount() async throws -> Int
-    func delegations(before: UInt64?) async throws -> WriterDelegationPage
-    func delegation(_ id: String) async throws -> WriterDelegationItem
-    func preflight(_ id: String, after: UInt64) async throws -> WriterRequestPage
+    func edits(workspaceID: String, query: String, before: WriterEditCursor?) async throws -> WriterEditPage
+    func editMessages(workspaceID: String, scope: Int64, after: UInt64) async throws -> WriterRequestPage
     func workspaces(before: String?) async throws -> WriterWorkspacePage
     func workspace(_ id: String) async throws -> WriterWorkspaceItem
-    func requests(workspaceID: String, after: UInt64) async throws -> WriterRequestPage
-    func requests(workspaceID: String, before: UInt64?) async throws -> WriterRequestPage
     func requestDetail(_ id: String) async throws -> WriterRequestDetails
     func shareWorkspace(_ id: String) async throws -> String
     func clearRequestLogs(requestID: String?) async throws
@@ -360,7 +348,7 @@ public enum WriterRecordPresentation {
             producerMetadata: request.producerMetadata, inputMessages: request.inputMessages, logsCleared: true,
             messageID: request.messageID, isObservation: request.isObservation,
             historyOrder: request.historyOrder, id: request.id, date: request.date, input: request.input,
-            requestJSON: "[]", historyTaskID: request.historyTaskID, decisionMetadata: request.decisionMetadata,
+            requestJSON: "[]", decisionMetadata: request.decisionMetadata,
             modelRequestStartedAt: nil, firstTokenLatency: nil, firstTokenAt: nil, response: request.response,
             toolCalls: request.toolCalls, tokenUsage: nil, state: request.state, finishReason: nil, error: nil)
     }

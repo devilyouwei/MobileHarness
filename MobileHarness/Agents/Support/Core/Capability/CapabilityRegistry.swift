@@ -6,8 +6,22 @@ public struct CapabilityRegistry: Sendable {
     public let actions: [ActionRegistration]
     private let byAlias: [String: ActionRegistration]
     private let byPath: [ActionIdentifier: ActionRegistration]
-    public func action(named alias: String) -> ActionRegistration? { byAlias[alias] }
-    public func action(at path: ActionIdentifier) -> ActionRegistration? { byPath[path] }
+    private var installed: InstalledActionIndex?
+    var pairedAliases: Set<String> {
+        installed?.pairedPaths ?? Set(actions.filter { $0.tagForm.acceptsPair }.map(\.alias))
+    }
+
+    public func action(named alias: String) -> ActionRegistration? {
+        if let registration = byAlias[alias] { return registration }
+        guard installed != nil, let path = ActionIdentifier(path: alias) else { return nil }
+        return action(at: path)
+    }
+
+    public func action(at path: ActionIdentifier) -> ActionRegistration? {
+        if let registration = byPath[path] { return registration }
+        guard let entry = installed?.entries[path] else { return nil }
+        return ActionRegistration(alias: path.description, declaration: entry.declaration)
+    }
     public let tools: [ToolRegistration]
     public let internalActions: [InternalAction]
     public let internalTools: [InternalTool]
@@ -54,10 +68,18 @@ public struct CapabilityRegistry: Sendable {
         self.tools = tools
     }
 
+    /// The advertised inventory remains scoped to the view. Only tree-backed XML uses installed paths.
+    package init(view: ActionCapabilityView, grants: CapabilityRegistry) throws {
+        try self.init(
+            actions: view.declarations.map { .init(alias: $0.path.description, declaration: $0) },
+            internalActions: grants.internalActions, internalTools: grants.internalTools)
+        installed = view.installed
+    }
+
     public func resolveAction(_ alias: String, parameters: [String: String], scope: CallScope? = nil) throws
         -> ActionCall
     {
-        guard let action = byAlias[alias] else { throw GenerationError.unknownCapability }
+        guard let action = action(named: alias) else { throw GenerationError.unknownCapability }
         guard scope == nil || action.tagForm.acceptsPair else {
             throw GenerationError.invalidParameters
         }
@@ -92,12 +114,19 @@ public struct CapabilityRegistry: Sendable {
     public func adding(
         internalActions: [InternalAction] = [], internalTools: [InternalTool] = []
     ) throws -> Self {
-        try Self(
+        var result = try Self(
             actions: actions, tools: tools,
             internalActions: self.internalActions + internalActions, internalTools: self.internalTools + internalTools)
+        result.installed = installed
+        return result
     }
 
     public func permits(_ call: ActionCall, allowContext: Bool = false) -> Bool {
+        if let installed, let resolved = call.resolved {
+            // A resolved XML call must still belong to this round's installation.
+            guard installed.entries[call.actionPath]?.member == resolved.member else { return false }
+            return resolved.route != .context || (allowContext && call.scope == nil)
+        }
         return byPath[call.actionPath].map {
             guard $0.route != .context || (allowContext && call.scope == nil), $0.path == call.actionPath,
                 let resolved = try? resolveAction($0.alias, parameters: call.parameters, scope: call.scope)

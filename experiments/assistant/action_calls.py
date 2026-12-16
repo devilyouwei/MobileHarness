@@ -26,6 +26,13 @@ SIGNATURE = re.compile(r'^- `<([A-Za-z_][\w.\-]*)((?: [\w\-]+="…")*)/>`(?P<pai
 PARAMETER = re.compile(r'^  - `([\w\-]+)`(?P<rest>.*)$')
 
 
+def installed_catalog(snapshot):
+    """All XML signatures in one language's inventory, independent of the current prompt."""
+    sections = [snapshot['system']]
+    sections.extend(app['renders']['|'.join(app['nodes'])] for app in snapshot['apps'])
+    return catalog('\n'.join(sections))
+
+
 def catalog(tree_markdown):
     """Visible Actions from the tree Markdown: path -> {required, optional, paired, choices}."""
     actions, current = {}, None
@@ -50,6 +57,12 @@ def catalog(tree_markdown):
                 current['required'].add(name)
             if segments and re.fullmatch(r'[\w\-.]+( \| [\w\-.]+)+', segments[0]):
                 current['choices'][name] = set(segments[0].split(' | '))
+            elif segments and segments[0].startswith(('Same as `', '与 `')):
+                references = re.findall(r'`([\w.\-]+)`', segments[0])
+                if references and references[0] in actions:
+                    inherited = actions[references[0]]['choices'].get(name)
+                    if inherited:
+                        current['choices'][name] = inherited.union(references[1:])
         elif line and not line.startswith(' '):
             current = None if not line.startswith('- `<') else current
     return actions
@@ -247,13 +260,13 @@ def parse(text, actions):
             depth += 1
             events.append(('start', alias, dict(params)))
             continue
-        if missing:
-            events.append(('rejected', alias, 'invalidParameters', missing[0]))
+        if missing or unknown:
+            events.append(('rejected', alias, 'invalidParameters', missing[0] if missing else None))
             continue
         if alias in MOUNTED and depth > 0:
             events.append(('rejected', alias, 'mountedActionInsideGroup', None))
             continue
-        events.append(('action', alias, {k: v for k, v in params.items() if k in action['required'] | action['optional']}))
+        events.append(('action', alias, dict(params)))
     return events
 
 

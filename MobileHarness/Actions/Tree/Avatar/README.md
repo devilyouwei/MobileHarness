@@ -94,7 +94,7 @@ SpeechPerception replaces or finalizes the user transcript. ASR and typed home i
 
 Assistant establishes its reply identity with beginReplyTurn. The source sequence ledger admits up to 32 producers. Future updates must match the current turn, source, request and group. A continuation in the same user turn retains the text already displayed. Caption retirement leaves admitted playback under its execution owner. Recognition restart resets the recognition fence.
 
-The independent request-wait Tool goes directly to the root expression port. See [Expression](../Expression/README.md) and [Actions](../../README.md).
+Caption ownership is independent of model preparation and Assistant inference activity.
 
 ### Feedback implementation
 

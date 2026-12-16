@@ -15,10 +15,6 @@ public struct AgentPaths: Sendable {
         try scope.check(.workspace)
         return WorkspaceAdapter(scope: scope)
     }
-    public let delegation = DependencyPath<InvocationInjection, any DelegationAccess>(slot: .delegation) { scope in
-        try scope.check(.delegation)
-        return DelegationAdapter(scope: scope)
-    }
     public let tasks = DependencyPath<InvocationInjection, any TaskAccess>(slot: .tasks) { scope in
         try scope.check(.tasks)
         return TaskAdapter(scope: scope)
@@ -90,32 +86,22 @@ private struct WorkspaceAdapter: WorkspaceAssignment {
     }
 }
 
-private struct DelegationAdapter: DelegationAccess {
-    let scope: InvocationInjection
-    func ask(question: String) async throws -> DelegationQuestion {
-        let (ports, input) = try scope.current()
-        guard let port = ports.delegation else { throw DependencySlot.delegation.missing }
-        let id = try await port.requestQuestion(question, input: input)
-        return DelegationQuestion(questionID: id, question: question)
-    }
-    func finish(_ completion: DelegationCompletion) async throws {
-        let (ports, input) = try scope.current()
-        guard let port = ports.delegation else { throw DependencySlot.delegation.missing }
-        try await port.requestCompletion(completion, input: input)
-    }
-}
-
 private struct TaskAdapter: TaskAccess {
     let scope: InvocationInjection
-    func begin(goal: String, previousSummary: String?) async throws {
+    func update(text: String) async throws {
         let (ports, input) = try scope.current()
         guard let tasks = ports.tasks else { throw DependencySlot.tasks.missing }
-        try await tasks.beginTask(goal: goal, previousSummary: previousSummary, input: input)
+        try await tasks.updateTask(text: text, input: input)
     }
     func finish(summary: String) async throws {
         let (ports, input) = try scope.current()
         guard let tasks = ports.tasks else { throw DependencySlot.tasks.missing }
         try await tasks.finishTask(summary: summary, input: input)
+    }
+    func cancel(reason: String) async throws {
+        let (ports, input) = try scope.current()
+        guard let tasks = ports.tasks else { throw DependencySlot.tasks.missing }
+        try await tasks.cancelTask(reason: reason, input: input)
     }
 }
 

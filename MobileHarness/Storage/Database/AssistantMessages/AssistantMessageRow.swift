@@ -20,7 +20,6 @@ struct AssistantMessageRow: Codable, FetchableRecord, MutablePersistableRecord {
         tool_catalog_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(tool_catalog_json)),
         tool_calls_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(tool_calls_json)),
         conversation_id INTEGER NOT NULL REFERENCES assistant_conversations(id) ON DELETE CASCADE,
-        task_id INTEGER REFERENCES assistant_tasks(id) ON DELETE SET NULL,
         source_agent_message_id TEXT REFERENCES agent_messages(id) ON DELETE RESTRICT,
         caused_by_message_id INTEGER REFERENCES assistant_messages(id) ON DELETE SET NULL,
         skills_json TEXT NOT NULL DEFAULT '{}',
@@ -29,7 +28,6 @@ struct AssistantMessageRow: Codable, FetchableRecord, MutablePersistableRecord {
         decision_json TEXT NOT NULL DEFAULT '{}' ,
         UNIQUE(conversation_id,input_key));
         CREATE INDEX assistant_message_order ON assistant_messages(conversation_id,position,id);
-        CREATE INDEX assistant_message_task ON assistant_messages(task_id,position,id);
         CREATE INDEX assistant_message_root ON assistant_messages(root_input_key);
         CREATE INDEX assistant_message_cause ON assistant_messages(caused_by_message_id);
         CREATE INDEX assistant_message_source ON assistant_messages(source_agent_message_id);
@@ -50,7 +48,6 @@ struct AssistantMessageRow: Codable, FetchableRecord, MutablePersistableRecord {
     var toolCatalogJson: String = "[]"
     var toolCallsJson: String = "[]"
     var conversationID: Int64
-    var taskID: Int64? = nil
     var sourceAgentMessageID: String? = nil
     var causedByMessageID: Int64? = nil
     var actionCatalogJson: String = "[]"
@@ -72,7 +69,6 @@ struct AssistantMessageRow: Codable, FetchableRecord, MutablePersistableRecord {
         case toolCatalogJson = "tool_catalog_json"
         case toolCallsJson = "tool_calls_json"
         case conversationID = "conversation_id"
-        case taskID = "task_id"
         case sourceAgentMessageID = "source_agent_message_id"
         case causedByMessageID = "caused_by_message_id"
         case actionCatalogJson = "action_catalog_json"

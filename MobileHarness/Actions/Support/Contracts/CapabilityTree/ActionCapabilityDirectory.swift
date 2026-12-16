@@ -47,7 +47,7 @@ public struct ActionCapabilityFootprint: Equatable, Sendable {
 
 /// A localized, projected directory. Visible collapsed Nodes keep their headings; expanded Nodes expose members.
 public struct ActionCapabilityView: Sendable {
-    let members: [ActionIdentifier: ActionMemberRef]
+    package let installed: InstalledActionIndex
     public let path: String
     public let summary: String
     public let description: String?
@@ -142,6 +142,12 @@ public struct ActionMemberRef: Hashable, Sendable {
     let offset: Int
 }
 
+/// Shared by projections from one installation. Contains no State readers or caller selections.
+package struct InstalledActionIndex: Sendable {
+    package let entries: [ActionIdentifier: (member: ActionMemberRef, declaration: ActionDeclaration)]
+    package let pairedPaths: Set<String>
+}
+
 public final class ActionCapabilityDirectory: Sendable {
     public let root: ActionCapabilityNode
     package let generation = UUID()
@@ -150,8 +156,8 @@ public final class ActionCapabilityDirectory: Sendable {
     private let required: [String: [Int]]
     private let leaves: [String: [Int]]
     private let index: [String: Int]
-    private let actions: [ActionDeclaration]
-    private let members: [ActionIdentifier: ActionMemberRef]
+    private let actionPaths: [ActionIdentifier]
+    private let installed: InstalledActionIndex
     private let states: [ActionIdentifier: BoundAppState]
 
     public init(root: ActionCapabilityNode) throws {
@@ -172,12 +178,15 @@ public final class ActionCapabilityDirectory: Sendable {
             for child in node.children { visit(child, parent: position) }
         }
         visit(root, parent: 0)
-        var members: [ActionIdentifier: ActionMemberRef] = [:]
+        var members: [ActionIdentifier: (member: ActionMemberRef, declaration: ActionDeclaration)] = [:]
+        var pairedPaths: Set<String> = []
         for (offset, action) in actions.enumerated() {
             guard let owner = paths[action.path.nodePath] else {
                 throw ActionCapabilityError.invalidNode(action.path.description)
             }
-            members[action.path] = ActionMemberRef(node: NodeRef(generation: generation, offset: owner), offset: offset)
+            let ref = ActionMemberRef(node: NodeRef(generation: generation, offset: owner), offset: offset)
+            members[action.path] = (ref, action)
+            if action.tagForm?.acceptsPair == true { pairedPaths.insert(action.path.description) }
         }
         var required: [String: [Int]] = [:]
         var leaves: [String: [Int]] = [:]
@@ -193,8 +202,8 @@ public final class ActionCapabilityDirectory: Sendable {
         self.nodes = entries
         self.index = paths
         self.parents = parents
-        self.actions = actions
-        self.members = members
+        actionPaths = actions.map(\.path)
+        installed = InstalledActionIndex(entries: members, pairedPaths: pairedPaths)
         self.states = states
     }
 
@@ -209,15 +218,15 @@ public final class ActionCapabilityDirectory: Sendable {
     }
 
     public func action(_ ref: ActionMemberRef) throws -> ActionDeclaration {
-        guard ref.node.generation == generation, actions.indices.contains(ref.offset),
-            members[actions[ref.offset].path] == ref
+        guard ref.node.generation == generation, actionPaths.indices.contains(ref.offset),
+            let entry = installed.entries[actionPaths[ref.offset]], entry.member == ref
         else { throw NodeError.staleReference }
-        return actions[ref.offset]
+        return entry.declaration
     }
 
     package func action(at path: ActionIdentifier) throws -> ActionDeclaration {
-        guard let ref = members[path] else { throw NodeError.unavailable }
-        return try action(ref)
+        guard let entry = installed.entries[path] else { throw NodeError.unavailable }
+        return entry.declaration
     }
 
     func state(_ path: ActionIdentifier) throws -> BoundAppState {
@@ -361,7 +370,7 @@ public final class ActionCapabilityDirectory: Sendable {
                 children = footprint.selectedChildren(of: node.path).compactMap { index[$0] }.sorted().map { nodes[$0] }
             }
             return ActionCapabilityView(
-                members: members, path: node.path, summary: node.localizedSummaries[language] ?? node.summary,
+                installed: installed, path: node.path, summary: node.localizedSummaries[language] ?? node.summary,
                 description: expose ? (node.descriptions[language] ?? node.descriptions["en"]) : nil, expanded: expose,
                 visible: visible,
                 actions: actions,

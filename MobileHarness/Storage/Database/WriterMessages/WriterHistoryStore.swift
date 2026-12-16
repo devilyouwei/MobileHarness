@@ -177,12 +177,28 @@ public actor WriterHistoryStore {
     public func requestPreviews(_ id: String, before: UInt64?, limit: Int) async throws -> [WriterMessagePreview] {
         try await records.requestPreviews(id, before: before, limit: limit)
     }
-    /// Model messages a request produced before it was bound to a workspace.
+    public func inbox(before: (Double, String)?, limit: Int) async throws -> [WriterInboxRecord] {
+        try await records.repository.inbox(before: before, limit: limit)
+    }
+    /// Catalog operations and management-only replies, independent of edit history.
     public func preflightPreviews(requestMessageID: UInt64, after: UInt64, limit: Int) async throws
         -> [WriterMessagePreview]
     {
         try await records.requestPreviews(
             WriterPreflightOwner.id(requestMessageID), after: after, limit: limit)
+    }
+    public func callingRequest(execution: String, callID: String) async throws -> String {
+        try await records.repository.callingRequest(execution: execution, callID: callID)
+    }
+    public func edits(workspace: String, query: String, before: (Double, Int64)?, limit: Int) async throws
+        -> [WriterEditRecord]
+    {
+        try await records.repository.edits(workspace: workspace, query: query, before: before, limit: limit)
+    }
+    public func editPreviews(workspace: String, scope: Int64, after: UInt64, limit: Int) async throws
+        -> [WriterMessagePreview]
+    {
+        try await records.repository.editPreviews(workspace: workspace, scope: scope, after: after, limit: limit)
     }
     public func requestCount(_ id: String) async throws -> Int { try await records.requestCount(id) }
 

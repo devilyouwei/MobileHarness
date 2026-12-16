@@ -31,6 +31,8 @@ Camera/device execution and CameraInteractionWorkflow belong to ActionsContainer
 
 ## Private context
 
+CameraRequestContext derives phase from the scoped request ledger, work transitions and photo ownership. Only the requester tracks user interactions.
+
 [CameraRequestContext](Workflow/CameraRequestContext.swift) retains request identity, photo ownership and fixed-task evidence for [camera requests](Workflow/CameraRequestExecution.swift). VisionPublicationContext stores only bounded outgoing evidence. Frame ordering and inference lifetime stay in Actions. Camera and Album own the reflected business State. VisionPerception consumes user shutter and album requests. Camera manages the camera Island independently of this role’s lifecycle.
 
 The fixed camera input workflow includes takePhoto for the window shutter. Its authorized Tool is Camera.takePhoto, sharing the existing capture/receipt/ownership pipeline. Camera window management is handled by ApplicationControl; VisionPerception retains camera and album business requests.

@@ -71,7 +71,7 @@ private actor FailingContainerDatabase: DatabaseStorage {
     nonisolated var assistantMessages: any AssistantMessageRepository {
         get throws { throw RecordStorageError.notReady }
     }
-    nonisolated var assistantTasks: any AssistantTaskRepository & AssistantTaskSummaryRepository {
+    nonisolated var agentTasks: any AgentTaskRepository {
         get throws { throw RecordStorageError.notReady }
     }
     nonisolated var writerMessages: any WriterMessageRepository { get throws { throw RecordStorageError.notReady } }
@@ -129,7 +129,7 @@ private actor WaitingContainerDatabase: DatabaseStorage {
     nonisolated var assistantMessages: any AssistantMessageRepository {
         get throws { throw RecordStorageError.notReady }
     }
-    nonisolated var assistantTasks: any AssistantTaskRepository & AssistantTaskSummaryRepository {
+    nonisolated var agentTasks: any AgentTaskRepository {
         get throws { throw RecordStorageError.notReady }
     }
     nonisolated var writerMessages: any WriterMessageRepository { get throws { throw RecordStorageError.notReady } }
@@ -180,7 +180,7 @@ private actor StateReadSpyDatabase: DatabaseStorage {
     nonisolated var assistantMessages: any AssistantMessageRepository {
         get throws { throw ContainerFixtureError.invalid }
     }
-    nonisolated var assistantTasks: any AssistantTaskRepository & AssistantTaskSummaryRepository {
+    nonisolated var agentTasks: any AgentTaskRepository {
         get throws { throw ContainerFixtureError.invalid }
     }
     nonisolated var writerMessages: any WriterMessageRepository { get throws { throw ContainerFixtureError.invalid } }

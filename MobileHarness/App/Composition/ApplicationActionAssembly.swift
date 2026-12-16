@@ -145,7 +145,7 @@ final class ApplicationActionAssembly {
         selectHomeModels = ports.homeModelSelections
         let agent = AgentBusinessBindings(
             catalog: ports.catalog, capabilityDirectory: ports.capabilityDirectory,
-            presentForegroundTask: ports.presentForegroundTask,
+            presentTaskActivity: ports.presentTaskActivity,
             editorRequests: ports.editorRequests, artifactStreaming: ports.artifactStreaming,
             vimStreaming: ports.vimStreaming,
             writerModel: ports.writerModel, decisionConfiguration: ports.decisionConfiguration,

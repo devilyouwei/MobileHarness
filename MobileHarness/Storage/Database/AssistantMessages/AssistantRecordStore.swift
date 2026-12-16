@@ -16,16 +16,15 @@ public struct AssistantCheckpoint: Sendable {
 /// SQL adapter for complete messages; no document/index/rotation persistence remains.
 public actor AssistantRecordStore {
     internal nonisolated let repository: any AssistantMessageRepository
-    public nonisolated let tasks: any AssistantTaskRepository & AssistantTaskSummaryRepository
+    public nonisolated let tasks: any AgentTaskRepository
     internal nonisolated let conversations: any AssistantConversationRepository
     internal nonisolated let logs: any ModelRequestLogRepository
     public private(set) var checkpointCount = 0
     private let writeGate = StorageOperationGate()
+    package var cachedFingerprintCount: Int { saved.count }
     private var saved: [String: Data] = [:]
-    private var savedSummaries: [String: Data] = [:]
-    var cachedFingerprintCount: Int { saved.count + savedSummaries.count }
     public init(
-        repository: any AssistantMessageRepository, tasks: any AssistantTaskRepository & AssistantTaskSummaryRepository,
+        repository: any AssistantMessageRepository, tasks: any AgentTaskRepository,
         conversations: any AssistantConversationRepository, logs: any ModelRequestLogRepository
     ) throws {
         guard repository.storageScope == tasks.storageScope, repository.storageScope == conversations.storageScope,
@@ -64,7 +63,7 @@ public actor AssistantRecordStore {
         var request: AssistantModelRequest
         if row.detail.isEmpty {
             request = AssistantModelRequest(
-                id: row.clientID, input: "", requestJSON: "[]", historyTaskID: row.taskID, date: row.date)
+                id: row.clientID, input: "", requestJSON: "[]", date: row.date)
             request.historyOrder = row.order
         } else {
             request = try JSONDecoder().decode(AssistantModelRequest.self, from: row.detail)
@@ -136,7 +135,7 @@ public actor AssistantRecordStore {
                                 clientID: request.id, inputID: turn.id, role: "user", kind: "observation",
                                 order: request.historyOrder, date: request.date, body: request.input,
                                 state: "completed",
-                                taskID: request.historyTaskID, detail: data, id: request.inputMessageID))
+                                detail: data, id: request.inputMessageID))
                         changes[key] = fingerprint
                     }
                 }
@@ -159,47 +158,16 @@ public actor AssistantRecordStore {
                             clientID: request.id, inputID: turn.id, role: "assistant", kind: "response",
                             order: request.historyOrder, date: request.date, body: request.response,
                             state: request.state.rawValue,
-                            taskID: request.historyTaskID, detail: detailData, id: request.messageID))
+                            detail: detailData, id: request.messageID))
                     changes[key] = fingerprint
                 }
             }
         }
-        var summaries: [TaskCompressionRecord] = []
-        var summaryChanges: [String: Data] = [:]
-        for compression in snapshot.conversation.taskCompressions where compression.closedAtAction != true {
-            var sources = Dictionary(
-                uniqueKeysWithValues: try await tasks.taskSources(compression.taskID).map { ($0.requestID, $0) })
-            for turn in snapshot.conversation.turns {
-                for request in turn.modelRequests ?? []
-                where request.historyTaskID == compression.taskID && request.state != .generating {
-                    sources[request.id] = TaskSourceRecord(
-                        inputID: turn.id, requestID: request.id, position: request.historyOrder)
-                }
-            }
-            let complete = AssistantTaskCompression(
-                taskID: compression.taskID, goal: compression.goal, status: compression.status,
-                reportedSummary: compression.reportedSummary, failure: compression.failure,
-                completedAt: compression.completedAt,
-                sources: sources.values.sorted { $0.position < $1.position }.map {
-                    .init(inputID: $0.inputID, requestID: $0.requestID)
-                })
-            let data = try encoder.encode(complete)
-            let summaryFingerprint = ContentFingerprint.digest(data)
-            if savedSummaries[compression.taskID] != summaryFingerprint {
-                summaries.append(
-                    TaskCompressionRecord(
-                        id: complete.taskID, goal: complete.goal, status: complete.status.rawValue,
-                        summary: complete.reportedSummary, failure: complete.failure, finishedAt: complete.completedAt,
-                        sources: complete.sources.map(\.requestID), detail: data))
-                summaryChanges[compression.taskID] = summaryFingerprint
-            }
-        }
-        guard !messages.isEmpty || !summaries.isEmpty else { return [] }
+        guard !messages.isEmpty else { return [] }
         let references = try await repository.save(
             dialog: snapshot.conversation.id, revision: snapshot.revision,
-            messages: messages, summaries: summaries)
+            messages: messages)
         saved.merge(changes) { _, new in new }
-        savedSummaries.merge(summaryChanges) { _, new in new }
         var retained: Set<String> = []
         for turn in snapshot.conversation.turns {
             retained.insert(turn.id + ":user")
@@ -209,8 +177,6 @@ public actor AssistantRecordStore {
             }
         }
         saved = saved.filter { retained.contains($0.key) }
-        let summariesInWindow = Set(snapshot.conversation.taskCompressions.map(\.taskID))
-        savedSummaries = savedSummaries.filter { summariesInWindow.contains($0.key) }
         checkpointCount += 1
         return references
     }
@@ -268,9 +234,6 @@ public actor AssistantRecordStore {
             turn.state = turn.modelRequests?.last?.state ?? turn.state
             result.turns.append(turn)
         }
-        result.taskCompressions = try await tasks.compressionData(dialog: id).map {
-            try JSONDecoder().decode(AssistantTaskCompression.self, from: $0)
-        }
         return result
     }
     public func rotate(_ snapshot: AssistantCheckpoint) async throws -> AssistantConversation {
@@ -280,7 +243,6 @@ public actor AssistantRecordStore {
         _ = try await saveCurrentLocked(snapshot)
         let next = try await conversations.rotate(snapshot.conversation.id)
         saved.removeAll()
-        savedSummaries.removeAll()
         return metadata(next)
     }
     public func update(_ conversation: AssistantConversation) async throws {
@@ -310,10 +272,10 @@ extension AssistantRecordStore {
     public func requestPreviews(_ id: String, after: UInt64, limit: Int = 20) async throws -> [AssistantMessagePreview]
     {
         _ = try await ownedDialog(id)
-        return try await repository.previews(dialog: id, after: after, taskID: nil, limit: limit, offset: 0)
+        return try await repository.previews(dialog: id, after: after, limit: limit, offset: 0)
     }
     public func page(
-        _ id: String, after: UInt64 = 0, taskID: String? = nil, limit: Int = HistoryPaging.pageSize, offset: Int = 0
+        _ id: String, after: UInt64 = 0, limit: Int = HistoryPaging.pageSize, offset: Int = 0
     )
         async throws
         -> AssistantConversation
@@ -321,7 +283,7 @@ extension AssistantRecordStore {
         var result = metadata(try await ownedDialog(id))
         result.isWindow = true
         let previews = try await repository.previews(
-            dialog: id, after: after, taskID: taskID, limit: limit, offset: offset)
+            dialog: id, after: after, limit: limit, offset: offset)
         for preview in previews where !preview.isInput {
             var turn = AssistantRecord(
                 id: preview.inputID, date: preview.date, user: preview.input, request: [], model: "",
@@ -331,7 +293,7 @@ extension AssistantRecordStore {
             turn.state = try Self.state(preview.state)
             turn.coordination = preview.coordination
             var request = AssistantModelRequest(
-                id: preview.clientID, input: preview.input, requestJSON: "[]", historyTaskID: preview.taskID,
+                id: preview.clientID, input: preview.input, requestJSON: "[]",
                 date: preview.date)
             request.messageID = preview.id
             request.historyOrder = preview.position
@@ -344,15 +306,17 @@ extension AssistantRecordStore {
                     "actionObservations": prefix.endIndex == observations.endIndex ? String(prefix) : prefix + "…"
                 ]
             }
+            if let session = preview.metadata["sessionID"] {
+                var metadata = request.producerMetadata ?? [:]
+                metadata["sessionID"] = session
+                request.producerMetadata = metadata
+            }
             request.isObservation = preview.isObservation
             turn.modelRequests = [request]
             turn.state = request.state
             result.turns.append(turn)
         }
         if previews.count == limit { result.nextPosition = previews.last?.position }
-        result.taskCompressions = try await tasks.compressionData(
-            dialog: id, taskIDs: Array(Set(previews.compactMap(\.taskID)))
-        ).map { try JSONDecoder().decode(AssistantTaskCompression.self, from: $0) }
         return result
     }
     public func message(_ id: String) async throws -> AssistantConversation {
@@ -438,10 +402,6 @@ extension AssistantRecordStore {
             turn.state = turn.modelRequests?.last?.state ?? turn.state
             return turn
         }.sorted { $0.historyOrder < $1.historyOrder }
-        let taskIDs = Set(result.turns.flatMap { ($0.modelRequests ?? []).compactMap(\.historyTaskID) })
-        result.taskCompressions = try await tasks.compressionData(dialog: id, taskIDs: Array(taskIDs)).map {
-            try JSONDecoder().decode(AssistantTaskCompression.self, from: $0)
-        }
         return result
     }
 }

@@ -68,6 +68,7 @@ class Host:
 
     def __init__(self, case, language, mount):
         self.language, self.mount, self.scripts = language, mount, {}
+        self.installed = calls.installed_catalog(mount.snapshot)
         self.sent, self.counts = [], {}
         for path, spec in case.get('host', {}).items():
             self.scripts[path] = list(spec) if isinstance(spec, list) else [spec]
@@ -124,11 +125,12 @@ class Host:
                 return prompt.entry_failed(path, 'handlerFailed', 'Unknown agent', 'notStarted')
             self.sent.append(dict(agent=params['agent_id'], text=params['text']))
             return None
-        bad = calls.invalid_values(path, params, visible)
+        bad = calls.invalid_values(path, params, self.installed)
         if bad:
             return prompt.entry_failed(path, 'invalidArguments', "Invalid value for argument '%s'." % bad[0], 'notStarted')
         spec = self.script(path, turn_host)
-        self.mount.record_hit(path)
+        if path in visible:
+            self.mount.record_hit(path)
         if spec.get('void'):
             return None
         return prompt.build_entry(self.language, path, spec)
@@ -210,7 +212,7 @@ async def run_case(case, language, model, snapshot, max_rounds=5, offline=None, 
             record.update(response=raw, finishReason=response.get('finishReason'))
             try:
                 # Counterfactual only: the App's parser treats a wrapper tag as a terminal error.
-                events = calls.parse(WRAPPER.sub('', raw) if strip_wrappers else raw, visible)
+                events = calls.parse(WRAPPER.sub('', raw) if strip_wrappers else raw, host.installed)
             except calls.ParseError as error:
                 record.update(fatal=error.code, speech='', calls=[], rejected=[], entries=[])
                 rounds.append(record)
@@ -370,9 +372,6 @@ def universal(turn):
             failures.append('markdownOrEmoji')
         if prompt.sentence_count(record.get('speech', '')) > 4:
             warnings.append('speechLong')
-        # Runtime-owned indicators are listed in the tree but the model has no reason to drive them.
-        if any(c['path'] in ('Expression.setLoading', 'Expression.setReplyWaiting') for c in record.get('calls', [])):
-            warnings.append('usedRuntimeIndicator')
         if not record.get('response', '').strip():
             failures.append('emptyResponse')
     return failures, warnings

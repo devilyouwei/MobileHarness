@@ -28,7 +28,7 @@ Memory admits an authenticated history command, runs its bounded transaction and
 
 ## Private context
 
-Memory owns its request correlation and recovery data. The history Action owns reflected business State. Agent start initializes or restores the private repository.
+Memory keeps fixed-request correlation in the shared context ledger and stores pending request IDs in its private state. The history Action owns reflected business State. Agent start initializes or restores the private repository.
 
 History clear registration and invocation share one InternalTool declaration with optional requestID. Single-row requests carry request_N; the global form omits the parameter. Parameter validation remains strict and the result is handled internally without model generation.
 

@@ -27,18 +27,6 @@ public enum WriterEditingBackend: String, Sendable, Codable, CaseIterable {
         case .vim: Nodes.Vim.deselectWorkspace().identified()
         }
     }
-    func publish(summary: String, description: String?) -> NodeInvocation {
-        switch self {
-        case .editor: Nodes.Editor.publishWorkspace(summary: summary, description: description).identified()
-        case .vim: Nodes.Vim.publishWorkspace(summary: summary, description: description).identified()
-        }
-    }
-    func save(description: String?) -> NodeInvocation {
-        switch self {
-        case .editor: Nodes.Editor.saveWorkspace(description: description).identified()
-        case .vim: Nodes.Vim.saveWorkspace(description: description).identified()
-        }
-    }
     /// Model-visible aliases of editing Actions shared by both backends.
     static let editingAliases: [String: String] = [
         "list": "listFiles",
@@ -59,6 +47,7 @@ public enum WriterEditingBackend: String, Sendable, Codable, CaseIterable {
     var editingRootFunctions: Set<String> {
         let common: Set<String> = [
             "compareWithSavepoint", "createSavepoint", "restoreSavepoint", "renameWorkspace", "saveWorkspace",
+            "publishWorkspace",
         ]
         guard self == .vim else { return common }
         return common.union([
@@ -69,7 +58,7 @@ public enum WriterEditingBackend: String, Sendable, Codable, CaseIterable {
 
     /// Backend Actions Writer invokes itself and never offers to the model.
     var lifecyclePaths: [String] {
-        let lifecycle = ["describeWorkspace", "publishWorkspace", "deselectWorkspace"].map(path)
+        let lifecycle = ["describeWorkspace", "deselectWorkspace"].map(path)
         return self == .vim ? lifecycle + [path("inspect")] : lifecycle
     }
 }

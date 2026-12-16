@@ -19,9 +19,13 @@ public struct OpenAIChatConfiguration: Sendable, Equatable, CustomStringConverti
     public let baseURL: URL
     public let model: String
     public let timeout: TimeInterval
+    public let supportsAudioInput: Bool
     private let apiKey: String
 
-    public init(baseURL: URL, apiKey: String, model: String, timeout: TimeInterval = 60, thinking: Thinking = .minimum)
+    public init(
+        baseURL: URL, apiKey: String, model: String, timeout: TimeInterval = 60, thinking: Thinking = .minimum,
+        supportsAudioInput: Bool? = nil
+    )
         throws
     {
         guard ["http", "https"].contains(baseURL.scheme?.lowercased() ?? ""), baseURL.host?.isEmpty == false,
@@ -35,6 +39,8 @@ public struct OpenAIChatConfiguration: Sendable, Equatable, CustomStringConverti
         self.model = model
         self.timeout = timeout
         self.thinking = thinking
+        // Compatible endpoints can assign opaque deployment names. Discovery provides no modality flags.
+        self.supportsAudioInput = supportsAudioInput ?? (model == "gpt-6.3-astra" || model.hasPrefix("gpt-6.3-astra-"))
     }
 
     public var description: String { "OpenAIChatConfiguration(credentials: redacted)" }
@@ -149,17 +155,29 @@ public struct OpenAIChatConfiguration: Sendable, Equatable, CustomStringConverti
                 continue
             }
             if !message.content.isEmpty || message.toolCalls.isEmpty {
-                var parts: [[String: Any]] = [
-                    message.role == .assistant
-                        ? ["type": "output_text", "text": message.content, "annotations": []]
-                        : ["type": "input_text", "text": message.content]
-                ]
+                var parts: [[String: Any]] = []
+                if message.role == .assistant {
+                    parts.append(["type": "output_text", "text": message.content, "annotations": []])
+                } else if !message.content.isEmpty || (message.images == nil && message.audio == nil) {
+                    parts.append(["type": "input_text", "text": message.content])
+                }
                 parts += (message.images ?? []).map {
                     [
                         "type": "input_image",
                         "image_url": "data:\($0.mimeType);base64,\($0.data.base64EncodedString())",
                         "detail": "auto",
                     ]
+                }
+                for clip in message.audio ?? [] {
+                    guard supportsAudioInput else {
+                        throw CapabilityError.invalidRequest("This deployment does not accept audio input")
+                    }
+                    guard ["audio/wav", "audio/mpeg", "audio/mp4", "audio/webm", "audio/ogg"].contains(clip.mimeType)
+                    else { throw CapabilityError.invalidRequest("Unsupported Responses audio format") }
+                    parts.append([
+                        "type": "input_audio",
+                        "audio_url": "data:\(clip.mimeType);base64,\(clip.data.base64EncodedString())",
+                    ])
                 }
                 input.append(["role": message.role.rawValue, "content": parts])
             }

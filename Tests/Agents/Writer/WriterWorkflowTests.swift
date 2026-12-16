@@ -35,8 +35,10 @@ private actor WriterStreamProbe {
     }
     func abort() { aborted = true }
 }
-private func writerDefinitions() throws -> [ChatToolDefinition] {
-    try ["edit", "finish", "list", "read", "render", "replace"].map { name in
+private func writerDefinitions(_ names: [String] = ["edit", "finish", "list", "read", "render", "replace"]) throws
+    -> [ChatToolDefinition]
+{
+    try names.map { name in
         try .init(
             declaration: JSONSerialization.data(withJSONObject: [
                 "type": "function",
@@ -741,6 +743,64 @@ func writerRejectsSplitOuterCodeFencesBeforeCommit(format: String) throws {
     #expect(await editor.snapshot().files["index.html"] == "different same\nunique\n")
 }
 
+private actor WriterAmendmentProbe {
+    private(set) var calls: [String] = []
+    private var pending = false
+
+    func observe() -> WriterStateObservation {
+        if pending {
+            return .init(
+                layer: .amendment(workspaceID: "workspace_9", recorded: 1),
+                domain: "amendment:workspace_9#1", message: "")
+        }
+        return .init(
+            layer: .editing(workspaceID: "workspace_9"), domain: "editing:workspace_9",
+            message: "Task.list", fingerprint: "same-files")
+    }
+
+    func take() -> [String] {
+        guard calls == ["read"], !pending else { return [] }
+        pending = true
+        return ["Use red", "Increase font"]
+    }
+
+    func execute(_ call: ChatToolCall) -> WriterToolOutcome {
+        calls.append(call.name)
+        if call.name == "update" { pending = false }
+        return call.name == "finish" ? .finished("Done") : .observation("receipt " + call.id)
+    }
+}
+
+@Test(.actionCatalog) func writerIsolatesNewInputsAndRejectsRepeatedRegistrationWhenEditing() async throws {
+    let model = WriterScriptModel([
+        writerControl("before", "read"), writerControl("batch", "update"),
+        writerControl("duplicate", "update"), writerControl("done", "finish"),
+    ])
+    let probe = WriterAmendmentProbe()
+    var tools = WriterTools(
+        definitions: try writerDefinitions(), entryDefinitions: nil, editingInstructions: "",
+        execute: { await probe.execute($0) }, append: { _, _ in }, complete: { _ in "" },
+        abort: { _ in }, refresh: {}, editingObservation: nil, observe: { await probe.observe() })
+    tools.readyDefinitions = try writerDefinitions(["update", "send", "workspace.close"])
+    let result = try await WriterControlLoop(model: model).run(
+        goal: "Original brief", followUps: ["Recorded answer"], scope: "amend",
+        tools: tools, revisions: { await probe.take() })
+    #expect(result == "Done")
+    #expect(await probe.calls == ["read", "update", "finish"])
+    let requests = await model.requests
+    try #require(requests.count == 4)
+    #expect(requests[1].tools.map(\.name) == ["update"])
+    let batch = requests[1].messages.filter { $0.role == .user }.map(\.content)
+    try #require(batch.count == 2)
+    #expect(batch[0].contains("Use red") && batch[1].contains("Increase font"))
+    for request in requests.suffix(2) {
+        #expect(!request.tools.contains { $0.name == "update" })
+        #expect(request.messages.compactMap(\.toolCallID) == ["before"])
+        #expect(request.messages.contains { $0.content.contains("Recorded answer") })
+        #expect(request.messages.filter { $0.role == .user && $0.content.contains("Increase font") }.count == 1)
+    }
+}
+
 private actor WriterOneShotRevision {
     private var pending = true
     func take() -> [String] {
@@ -893,9 +953,12 @@ func writerRollingHistoryRetainsTheAssignmentAndWholeToolGroups(language: String
         let model = WriterScriptModel(
             (0..<83).map { writerControl("read-\($0)", "read") } + [writerControl("end", "finish")])
         let tools = WriterTools(
-            definitions: try writerDefinitions(),
+            definitions: try writerDefinitions(), entryDefinitions: nil, editingInstructions: "",
             execute: { $0.name == "finish" ? .finished("Done") : .observation("Read \($0.id)") },
-            append: { _, _ in }, complete: { _ in "" }, abort: { _ in })
+            append: { _, _ in }, complete: { _ in "" }, abort: { _ in }, refresh: {}, editingObservation: nil,
+            observe: {
+                .init(layer: .editing(workspaceID: nil), domain: "editing", message: "Task.list\n" + correction)
+            })
         _ = try await WriterControlLoop(model: model).run(
             goal: original, followUps: [edit, edit, correction], scope: "rolling", tools: tools)
         let requests = await model.requests
@@ -905,15 +968,13 @@ func writerRollingHistoryRetainsTheAssignmentAndWholeToolGroups(language: String
         #expect(initial.messages.filter { $0.role == .user }.map(\.content) == [original, edit, edit, correction])
         let policy = try #require(initial.messages.first?.content)
         #expect(!policy.contains("Original") && !policy.contains(edit))
-        #expect(policy.contains(language == "en" ? "At each control turn" : "每轮决策时"))
+        #expect(policy.contains(language == "en" ? "Use send" : "调用 send"))
         #expect(requests.allSatisfy { $0.messages.count <= 160 && $0.messages.first?.content == policy })
         #expect(!last.messages.contains { $0.role == .user })
         #expect(last.messages.last?.role == .system)
         let tail = try #require(last.messages.last?.content)
-        let json = try #require(tail.split(separator: "\n").last)
-        let goal = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
-        #expect(goal["originalRequest"] as? String == original)
-        #expect(goal["revisions"] as? [String] == [edit, edit, correction])
+        #expect(tail.contains("Task.list") && tail.contains(correction))
+        #expect(!tail.contains("originalRequest") && !tail.contains(edit))
         let ids = last.messages.flatMap(\.toolCalls).map(\.id)
         #expect(ids == last.messages.compactMap(\.toolCallID))
         #expect(!ids.contains("read-0") && ids.last == "read-82")
@@ -948,8 +1009,8 @@ func writerRollingHistoryRetainsTheAssignmentAndWholeToolGroups(language: String
     let last = requests[3].messages
     #expect(last.compactMap(\.toolCallID) == ["read-b"])
     #expect(!last.contains { $0.role == .user })
-    #expect(last.last?.content.contains("Use red") == true)
-    #expect(last.last?.content.contains("Design a site") == true)
+    #expect(last.last?.content.contains("Use red") == false)
+    #expect(last.last?.content.contains("Design a site") == false)
     #expect(requests.allSatisfy { WriterContextWindow.bytes($0.messages) <= 120000 })
 }
 
@@ -1055,16 +1116,19 @@ private actor WriterLayerProbe {
     #expect(requests.count == 4)
     // Only the tail and offered tools change on a layer switch.
     let prefix = try #require(requests.first?.messages.first?.content)
-    #expect(prefix.contains("At each control turn") && !prefix.contains("workspace_7"))
+    #expect(prefix.contains("Use send") && !prefix.contains("workspace_7"))
     #expect(requests.allSatisfy { $0.messages.first?.content == prefix && $0.messages.last?.role == .system })
     #expect(requests.allSatisfy { $0.messages.filter { $0.role == .system }.count == 2 })
-    #expect(requests.allSatisfy { $0.messages.last?.content.contains("Open workspace_7 and close it") == true })
+    #expect(
+        requests.allSatisfy {
+            $0.messages.contains { $0.role == .user && $0.content == "Open workspace_7 and close it" }
+        })
     #expect(
         requests.map { $0.messages.last?.content.components(separatedBy: "\n\n").first { $0.hasPrefix("STATE ") } } == [
             "STATE selected=none", "STATE selected=workspace_7", "STATE selected=workspace_7", "STATE selected=none",
         ])
     #expect(requests.map { Set($0.tools.map(\.name)).contains("read") } == [false, true, true, false])
-    #expect(requests[0].messages.last?.content.contains("Quickly select one workspace") == true)
+    #expect(requests[0].messages.last?.content.contains("Manage the workspace catalog") == true)
     #expect(requests[1].messages.last?.content.contains("Active workspace: workspace_7") == true)
     // The entry layer keeps the delegation and each follow-up as their own user messages.
     #expect(

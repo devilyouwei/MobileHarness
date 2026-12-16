@@ -25,18 +25,14 @@ public final class AgentModelRequestRecording: Sendable {
     private let events = Mutex<[Event]>([])
     public init(_ request: ChatRequest) throws {
         let messages = try request.messages.map { message -> [String: Any] in
-            let textOnly = ChatMessage(
+            let recorded = ChatMessage(
                 role: message.role, content: message.content, toolCalls: message.toolCalls,
-                toolCallID: message.toolCallID)
-            guard var value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(textOnly)) as? [String: Any]
+                toolCallID: message.toolCallID, images: message.images ?? [])
+            guard var value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(recorded)) as? [String: Any]
             else { throw CocoaError(.coderInvalidValue) }
-            if let images = message.images {
-                value["images"] = try images.map { image -> [String: Any] in
-                    guard
-                        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(image))
-                            as? [String: Any]
-                    else { throw CocoaError(.coderInvalidValue) }
-                    return encoded
+            if let audio = message.audio {
+                value["audioReferences"] = audio.map { clip -> [String: Any] in
+                    ["id": clip.id, "mimeType": clip.mimeType, "byteCount": clip.data.count]
                 }
             }
             return value

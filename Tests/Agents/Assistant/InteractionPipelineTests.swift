@@ -175,7 +175,7 @@ private actor InteractionDevice: DeviceControlCapability {
     await runtime.shutdown()
 }
 
-@Test(.actionCatalog) func environmentSnapshotsSupersedeLateDeliveryWithoutReplayingLoading() async throws {
+@Test(.actionCatalog) func environmentSnapshotsSupersedeLateDeliveryWithoutEmittingNodeRequests() async throws {
     let session = UUID().uuidString
     let agent = try ApplicationControlAgent(
         sessionID: session,
@@ -207,11 +207,11 @@ private actor InteractionDevice: DeviceControlCapability {
     #expect(snapshot.value?.modelPreparation == "idle" && snapshot.value?.scene == "active")
     #expect(snapshot.value?.modelPreparationSequence == 4)
     await agent.stop()
-    var emitted = 0
     for await envelope in agent.outputs {
-        if case .nodeRequest = envelope.output { emitted += 1 }
+        if case .nodeRequest(let call) = envelope.output {
+            Issue.record("Preparation must use the dedicated Island publication, received \(call.path)")
+        }
     }
-    #expect(emitted == 2)
 }
 
 @Test(.actionCatalog) func applicationControlRejectsUnsolicitedActionFeedback() async throws {

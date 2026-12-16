@@ -1,6 +1,6 @@
 <!-- path:  -->
 # 发现能力
-根据摘要选 App。[[load]](path="Editor") 后在下一轮查看成员，需要时再加载 Editor.Files。节点闲置收起后重新检查可见性。优先使用业务操作。
+需要查看说明和状态时，用 [[load]](path="Editor") 在下一轮查看成员，需要时再加载 Editor.Files。优先使用业务操作。
 
 # 释放上下文
 [[unload]] 默认释放一次显式加载。recursive=true 释放动态分支；窗口与设备连接由各自的操作管理。

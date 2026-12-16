@@ -57,7 +57,7 @@ extension AssistantChatWorker {
     func isInternalRuntimeCall(_ call: RoundCall) -> Bool {
         !call.modelGenerated
     }
-    struct HistoryImageReference: Encodable {
+    struct HistoryMediaReference: Encodable {
         let id: String
         let mimeType: String
         let byteCount: Int
@@ -67,7 +67,8 @@ extension AssistantChatWorker {
         let content: String
         let toolCalls: [ChatToolCall]
         let toolCallID: String?
-        let imageReferences: [HistoryImageReference]
+        let imageReferences: [HistoryMediaReference]
+        let audioReferences: [HistoryMediaReference]
     }
     static func historyRequest(_ messages: [ChatMessage]) throws -> String {
         let records = messages.map { message in
@@ -75,8 +76,10 @@ extension AssistantChatWorker {
                 role: message.role, content: message.content, toolCalls: message.toolCalls,
                 toolCallID: message.toolCallID,
                 imageReferences: (message.images ?? []).map {
-                    HistoryImageReference(
-                        id: $0.id, mimeType: $0.mimeType, byteCount: $0.data.count)
+                    HistoryMediaReference(id: $0.id, mimeType: $0.mimeType, byteCount: $0.data.count)
+                },
+                audioReferences: (message.audio ?? []).map {
+                    HistoryMediaReference(id: $0.id, mimeType: $0.mimeType, byteCount: $0.data.count)
                 })
         }
         return String(decoding: try JSONEncoder().encode(records), as: UTF8.self)

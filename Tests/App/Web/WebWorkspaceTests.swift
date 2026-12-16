@@ -429,12 +429,18 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
         let id = try #require(images.first?.id)
         #expect(id != priorID && images.count == 1)
         #expect(context.markdown.contains("Web.screenshot"))
-        let base = [ChatMessage(role: .user, content: "current page \(turn)")]
+        let base = [
+            ChatMessage(role: .system, content: "policy"), ChatMessage(role: .user, content: "current page \(turn)"),
+        ]
         for supported in [true, false] {
-            let projection = try await AgentChatContextBuilder.applyingStateImages(
-                images, to: base, user: base[0].content, supportsImages: supported)
-            let request = try ChatRequest(messages: projection.messages)
-            #expect(request.messages.count == (supported ? 2 : 1) && request.messages[0] == base[0])
+            let projection = try await AgentChatContextBuilder.prepareStateImages(
+                images, messages: base, supportsImages: supported)
+            let request = try ChatRequest(
+                messages: AgentChatContextBuilder.assemblingState(
+                    try #require(projection.manifest), in: base, hasCurrentInput: true, hasObservations: false,
+                    images: projection.attachments, audio: []))
+            #expect(request.messages.map(\.role) == [.system, .system, .user])
+            #expect(request.messages.last?.content == base.last?.content)
             #expect(request.messages.flatMap { $0.images ?? [] }.map(\.id) == (supported ? [id] : []))
             #expect(projection.manifest?.contains(id) == true)
             #expect(projection.manifest?.contains(supported ? "attached" : "unsupported") == true)

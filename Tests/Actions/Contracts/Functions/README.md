@@ -10,7 +10,7 @@ Overlapping selections must match the union of their independent footprints, inc
 
 The failure fixture checks the error string under its State path, the healthy sibling's value and media, and cancellation of a request during sampling.
 
-Manifest fixtures check that a rendering lists exactly its presented Nodes, Actions and States, that Node section sizes sum to the rendering size, and that verification accepts typed, scoped and closing calls while rejecting unpresented Actions, unsupported scopes, closing arguments, missing, undeclared and mistyped arguments and unaccepted literals.
+Manifest fixtures check that a rendering lists exactly its presented Nodes, Actions and States, that Node section sizes sum to the rendering size, and that verification accepts typed, scoped and closing calls including installed Actions omitted from the prompt. It rejects unknown Actions, unsupported scopes, closing arguments, missing, undeclared and mistyped arguments and unaccepted literals.
 
 A duplicate root GlobalState declaration must fail installation. Run the directory suite independently with `swift test --filter ActionCapabilityDirectoryTests`. Selection, retention and usage counting are Agent behavior covered by [PromptTreeTests](../../../Agents/Core/PromptTreeTests.swift).
 

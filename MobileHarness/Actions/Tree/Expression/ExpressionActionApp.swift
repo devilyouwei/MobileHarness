@@ -5,29 +5,24 @@ import UI
 
 @Node(path: "Expression", doc: "Expression")
 public final class ExpressionActionApp: CapabilityModule, CompiledActionApp {
-    static let returningTools: ReturningTools = .only(["setLoading"])
-
     static func bind(
         presentation: any ExpressionPresentationCapability,
-        loading: (any LoadingExpressionPresentationCapability)?,
         ui: UIContainer?
     ) -> ActionAppBinding {
-        .init(ExpressionActionApp.self, [ExpressionActionApp(presentation: presentation, loading: loading, ui: ui)])
+        .init(ExpressionActionApp.self, [ExpressionActionApp(presentation: presentation, ui: ui)])
     }
 
     private let ui: UIContainer?
     private let presentation: any ExpressionPresentationCapability
-    private let loading: (any LoadingExpressionPresentationCapability)?
     private let overrides = Mutex<[String: UIActions.Emotion]>([:])
     private static let maximumOverrides = 128
 
     public init(
         presentation: any ExpressionPresentationCapability,
-        loading: (any LoadingExpressionPresentationCapability)? = nil, ui: UIContainer? = nil
+        ui: UIContainer? = nil
     ) {
         self.ui = ui
         self.presentation = presentation
-        self.loading = loading
     }
     public var definitions: [ActionFunction] { nodeFunctions }
     public var appStates: [BoundAppState] { nodeStates }
@@ -41,7 +36,7 @@ public final class ExpressionActionApp: CapabilityModule, CompiledActionApp {
             return try ActionStateProjection.snapshot(
                 ExpressionFacts(
                     base: value.base, effective: value.effective, overridden: value.overridden,
-                    transitioning: value.transitioning, loading: value.loading,
+                    transitioning: value.transitioning,
                     rendererAvailable: value.rendererAvailable))
         }
     }
@@ -114,31 +109,6 @@ public final class ExpressionActionApp: CapabilityModule, CompiledActionApp {
         try Task.checkCancellation()
     }
 
-    @Action(
-        name: "setReplyWaiting", parameters: [.init("enabled", type: .boolean), .init("requestID")],
-        kind: .state, timeout: .seconds(5))
-    public func setReplyWaiting(invocation: any FunctionInput) async throws {
-        let args = ActionArguments(invocation.call.parameters)
-        let enabled = try args.argument("enabled", as: Bool.self)
-        let requestID = try args.requiredString("requestID", maximumUTF8Bytes: 128)
-        try Task.checkCancellation()
-        try await presentation.setReplyWaiting(enabled, requestID: requestID, invocation: invocation)
-        try Task.checkCancellation()
-    }
-
-    @Action(
-        name: "setLoading", parameters: [.init("enabled", type: .boolean), .init("revision", type: .integer)],
-        kind: .state, timeout: .seconds(5))
-    public func setLoading(invocation: any FunctionInput) async throws {
-        guard let loading else { throw UIActions.PresentationError.invalidCall }
-        let args = ActionArguments(invocation.call.parameters)
-        let enabled = try args.argument("enabled", as: Bool.self)
-        let raw = try args.requiredString("revision", maximumUTF8Bytes: 20)
-        guard let revision = UInt64(raw), revision > 0 else { throw UIActions.PresentationError.invalidCall }
-        try Task.checkCancellation()
-        try await loading.setLoadingExpression(enabled, revision: revision, invocation: invocation)
-    }
-
     private func decode(_ invocation: any FunctionInput) throws -> UIActions.Emotion {
         do {
             return try ActionArguments(invocation.call.parameters).requiredEnum("emotion", as: UIActions.Emotion.self)
@@ -157,6 +127,5 @@ struct ExpressionFacts: ActionStateReflecting {
     let effective: String
     let overridden: Bool
     let transitioning: Bool
-    let loading: Bool
     let rendererAvailable: Bool
 }

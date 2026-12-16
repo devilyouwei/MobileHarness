@@ -53,4 +53,4 @@ SignalInbox capacity is 1–8,192, ordered by descending priority then FIFO. Sam
 AgentAdmissionGate protects short permits and a bounded FIFO with a lock. Cancellation removes waiters; close wakes them with failure. Every owner exit releases its permit, including cancellation after grant. Model/device work cannot hold the permit.
 
 
-AgentTaskBudget saturates usage counters and applies optional positive limits across continuation rounds. Production request/native limits are nil. Every new user decision has its own budget even within the same foreground Task. Provider and Action deadlines have independent owners.
+AgentTaskBudget saturates usage counters and applies optional positive limits across continuation rounds. Production request/native limits are nil. Every new user decision has its own budget even while the same business task remains active. Provider and Action deadlines have independent owners.

@@ -26,26 +26,27 @@ import Testing
     let ids = await withTaskGroup(of: String?.self) { group in
         for _ in 0..<64 {
             group.addTask {
-                try? await db.assistantTasks.createTask(dialog: dialog.id, agent: "assistant", goal: "goal")
+                try? await db.agentTasks.update(session: dialog.id, agent: "assistant", text: "goal")
             }
         }
         var result: [String] = []
         for await id in group { if let id { result.append(id) } }
         return result
     }
-    #expect(ids.count == 1)
-    try await db.assistantTasks.endTask(try #require(ids.first), status: "cancelled")
+    #expect(ids.count == 64 && Set(ids).count == 1)
+    try await db.agentTasks.end(
+        session: dialog.id, agent: "assistant", id: try #require(ids.first), outcome: .failed("cancelled"))
     let nextDialog = try db.assistantConversations.rotate(dialog.id)
     try db.assistantConversations.deleteDialog(dialog.id)
     #expect(nextDialog.id == "dialog_2")
-    let next = try await db.assistantTasks.createTask(dialog: nextDialog.id, agent: "assistant", goal: "new")
+    let next = try await db.agentTasks.update(session: nextDialog.id, agent: "assistant", text: "new")
     #expect(BusinessRecordID(rawValue: next)?.number == 2)
 }
 
 @Test func sqliteArchivedDialogsUseTwentyItemPages() async throws {
     let db = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
         logs: db.logs)
     var current = try await db.assistantConversations.current()
     for _ in 0..<21 { current = try db.assistantConversations.rotate(current.id) }
@@ -61,10 +62,10 @@ import Testing
     let dialog = try await db.assistantConversations.current()
     let message = AssistantMessageRecord(
         clientID: UUID().uuidString, inputID: UUID().uuidString, role: "assistant", kind: "response",
-        order: 1, date: Date(), body: "must roll back", state: "completed", taskID: "task_999999",
-        detail: Data("{}".utf8))
+        order: 1, date: Date(), body: "must roll back", state: "completed",
+        detail: Data("invalid JSON".utf8))
     #expect(throws: (any Error).self) {
-        try db.assistantMessages.save(dialog: dialog.id, revision: 7, messages: [message], summaries: [])
+        try db.assistantMessages.save(dialog: dialog.id, revision: 7, messages: [message])
     }
     #expect(try db.assistantMessages.previews(dialog: dialog.id).isEmpty)
     #expect(try await db.assistantConversations.dialog(dialog.id).revision == 0)
@@ -73,7 +74,7 @@ import Testing
 @Test func sqliteReACTCommitsEachMessageAndDeltaDoesNotWrite() async throws {
     let db = try SQLiteRepositories.temporary()
     let adapter = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
         logs: db.logs)
     let store = AssistantHistoryStore(records: adapter)
     let input = UUID().uuidString
@@ -100,7 +101,7 @@ import Testing
     // A fresh reader sees finished ReACT output despite the overall decision still running.
     let reopened = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
+            repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
             logs: db.logs))
     let history = try await reopened.snapshot()
     let saved = try #require(history.current.turns.first?.modelRequests?.first)
@@ -167,7 +168,6 @@ import Testing
 func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
     let db = try SQLiteRepositories.temporary()
     let dialog = try await db.assistantConversations.current()
-    let task = try await db.assistantTasks.createTask(dialog: dialog.id, agent: "assistant", goal: "benchmark")
     let start = ContinuousClock.now
     for batch in 0..<100 {
         let messages = (0..<1000).map { offset in
@@ -178,10 +178,10 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
                 role: position.isMultiple(of: 2) ? "assistant" : "user",
                 kind: position.isMultiple(of: 2) ? "response" : "input",
                 order: UInt64(position), date: Date(), body: "response \(position)", state: "completed",
-                taskID: position.isMultiple(of: 2) ? task : nil, detail: Data("{}".utf8))
+                detail: Data("{}".utf8))
         }
         try db.assistantMessages.save(
-            dialog: dialog.id, revision: UInt64(batch + 1), messages: messages, summaries: [])
+            dialog: dialog.id, revision: UInt64(batch + 1), messages: messages)
     }
     let seeded = ContinuousClock.now
     #if os(macOS)
@@ -195,11 +195,8 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
     #expect(Set(page.map(\.id)).isDisjoint(with: Set(next.map(\.id))))
     let pageTime = ContinuousClock.now - seeded
     let plan = try db.assistantMessages.previewQueryPlan(dialog: dialog.id, after: 99_900)
-    let taskPlan = try db.assistantMessages.previewQueryPlan(dialog: dialog.id, after: 99_900, taskID: task)
     #expect(plan.contains { $0.contains("request_order") && $0.contains("position>?") })
-    #expect(taskPlan.contains { $0.contains("request_order") && $0.contains("position>?") })
     #expect(!plan.contains { $0.contains("TEMP B-TREE") || $0.contains("SCAN m") })
-    #expect(!taskPlan.contains { $0.contains("TEMP B-TREE") || $0.contains("SCAN m") })
     var maxPayloadBytes = 0
     for position in stride(from: 0, to: 100_000, by: 1000) {
         let values = try db.assistantMessages.previews(dialog: dialog.id, after: UInt64(position))
@@ -213,11 +210,11 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
     let added = AssistantMessageRecord(
         clientID: UUID().uuidString, inputID: UUID().uuidString, role: "assistant", kind: "response",
         order: 100_001, date: Date(), body: "one new message", state: "completed", detail: Data("{}".utf8))
-    try db.assistantMessages.save(dialog: dialog.id, revision: 101, messages: [added], summaries: [])
+    try db.assistantMessages.save(dialog: dialog.id, revision: 101, messages: [added])
     let changedRows = db.lastWriteChanges
     #expect(changedRows <= 8)
     #expect(try db.storageStatistics().messages == 50_001)
-    try db.assistantMessages.save(dialog: dialog.id, revision: 101, messages: [added], summaries: [])
+    try db.assistantMessages.save(dialog: dialog.id, revision: 101, messages: [added])
     #expect(try db.storageStatistics().messages == 50_001)
     #expect(db.lastWriteChanges <= 8)
     #if os(macOS)
@@ -230,23 +227,23 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
     print(
         "SQLITE_100K seed=\(seeded-start), two_pages=\(pageTime), max_preview_bytes=\(maxPayloadBytes), new_message_changed_rows=\(changedRows)"
     )
-    print("SQLITE_100K dialog_plan=\(plan), task_plan=\(taskPlan)")
+    print("SQLITE_100K dialog_plan=\(plan)")
 }
 
-@Test func sqliteContextWindowDoesNotTruncatePersistedDialogOrTaskSources() async throws {
+@Test func sqliteContextWindowAndTaskCompletionPreserveRawDialog() async throws {
     let db = try SQLiteRepositories.temporary()
     let adapter = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
         logs: db.logs)
     let store = AssistantHistoryStore(records: adapter)
     let dialog = try await store.readCurrent().current.id
-    let task = try await db.assistantTasks.createTask(dialog: dialog, agent: "assistant", goal: "long task")
+    let task = try await db.agentTasks.update(session: dialog, agent: "assistant", text: "long task")
     for number in 0..<32 {
         let input = UUID().uuidString
         let token = try await store.readCurrent().token
         _ = try await store.begin(id: input, user: "input \(number)", request: [], expecting: token, model: "fixture")
         try await store.beginModelRequest(
-            .init(id: UUID().uuidString, input: "input \(number)", requestJSON: "[]", historyTaskID: task), for: input)
+            .init(id: UUID().uuidString, input: "input \(number)", requestJSON: "[]"), for: input)
         try await store.append("response \(number)", to: input)
         try await store.finishModelRequest(input, reason: "stop")
         try await store.finish(input, state: .completed)
@@ -256,57 +253,24 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
     #expect(await adapter.cachedFingerprintCount <= 24)
     #expect(try await db.assistantConversations.dialog(dialog).count == 32)
     #expect(try db.assistantMessages.timelineCount(dialog: dialog) == 32)
-    let sources = window.turns.flatMap { turn in
-        (turn.modelRequests ?? []).map { AssistantHistoryReference(inputID: turn.id, requestID: $0.id) }
-    }
-    var compressed = window
-    compressed.taskCompressions = [
-        .init(
-            taskID: task, goal: "long task", status: .completed, reportedSummary: "done", failure: nil,
-            completedAt: Date(), sources: sources)
-    ]
-    try await adapter.saveCurrent(.init(conversation: compressed))
-    let summaries = try await db.assistantTasks.compressionData(dialog: dialog)
-    #expect(
-        try JSONDecoder().decode(AssistantTaskCompression.self, from: try #require(summaries.first)).sources.count
-            == 32)
-    #expect(try db.assistantMessages.timelineCount(dialog: dialog) == 1)
-    let taskPage = try await adapter.page(dialog, taskID: task)
+    try await db.agentTasks.end(session: dialog, agent: "assistant", id: task, outcome: .completed("done"))
+    #expect(try db.assistantMessages.timelineCount(dialog: dialog) == 32)
+    let taskPage = try await adapter.page(dialog)
     #expect(taskPage.turns.count == 20)
-    let taskRemainder = try await adapter.page(dialog, after: try #require(taskPage.nextPosition), taskID: task)
+    let taskRemainder = try await adapter.page(dialog, after: try #require(taskPage.nextPosition))
     #expect(taskRemainder.turns.count == 12 && taskRemainder.nextPosition == nil)
     #expect(try await adapter.read(dialog).turns.count == 32)
-    let collapsed = try await adapter.page(dialog)
-    let displayed = try await HistoryPresentationAdapter.conversation(collapsed)
-    let items = ConversationHistoryPresentation.timeline(displayed)
-    #expect(items.count == 1)
-    guard case .task(let compression, let visible) = try #require(items.first) else {
-        Issue.record("Committed multi-message Task must render as an expandable Task card")
-        return
-    }
-    #expect(compression.taskID == task && compression.sources.count == 32 && visible.count == 1)
     var expanded = try await HistoryPresentationAdapter.conversation(taskPage)
     let remainingDisplay = try await HistoryPresentationAdapter.conversation(taskRemainder)
     try expanded.appendPage(remainingDisplay)
     #expect(ConversationHistoryPresentation.turns(expanded).count == 32)
-    let reopened = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
-        logs: db.logs)
-    let reopenedPage = try await reopened.page(dialog)
-    let reopenedDisplay = try await HistoryPresentationAdapter.conversation(reopenedPage)
-    guard case .task(let saved, _) = try #require(ConversationHistoryPresentation.timeline(reopenedDisplay).first)
-    else {
-        Issue.record("Task card must survive reopening without live Task state")
-        return
-    }
-    #expect(saved.sources.count == 32)
 }
 
 @Test func sqliteQueuedInputWithoutRequestDoesNotAppearAfterRecovery() async throws {
     let db = try SQLiteRepositories.temporary()
     let store = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
+            repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
             logs: db.logs))
     let snapshot = try await store.readCurrent()
     _ = try await store.begin(
@@ -314,73 +278,6 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
     try db.recoverInFlight()
     #expect(try await store.page(snapshot.current.id).turns.isEmpty)
     #expect(try db.assistantMessages.messages(dialog: snapshot.current.id).isEmpty)
-}
-
-@Test func sqliteTaskOnLaterHistoryPageFoldsExpandsAndSurvivesArchival() async throws {
-    let db = try SQLiteRepositories.temporary()
-    let records = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
-        logs: db.logs)
-    let store = AssistantHistoryStore(records: records)
-    let dialog = try await store.readCurrent().current.id
-    let task = try await db.assistantTasks.createTask(dialog: dialog, agent: "assistant", goal: "later Task")
-    for number in 0..<24 {
-        let input = UUID().uuidString
-        let read = try await store.readCurrent()
-        _ = try await store.begin(
-            id: input, user: "input \(number)", request: [], expecting: read.token, model: "fixture")
-        try await store.beginModelRequest(
-            .init(
-                id: UUID().uuidString, input: "input \(number)", requestJSON: "[]",
-                historyTaskID: number >= 21 ? task : nil), for: input)
-        try await store.append("response \(number)", to: input)
-        try await store.finishModelRequest(input, reason: "stop")
-        try await store.finish(input, state: .completed)
-    }
-    var window = try await store.readCurrent().current
-    let sources = window.turns.flatMap { turn in
-        (turn.modelRequests ?? []).filter { $0.historyTaskID == task }.map {
-            AssistantHistoryReference(inputID: turn.id, requestID: $0.id)
-        }
-    }
-    window.taskCompressions = [
-        .init(
-            taskID: task, goal: "later Task", status: .completed, reportedSummary: "done", failure: nil,
-            completedAt: Date(), sources: sources)
-    ]
-    try await records.saveCurrent(.init(conversation: window))
-    #expect(try db.storageStatistics().messages == 24)
-    #expect(try db.assistantTasks.taskSources(task).count == 3)
-    let first = try await records.page(dialog)
-    var display = try await HistoryPresentationAdapter.conversation(first)
-    #expect(display.turns.count == 20 && display.taskCompressions.isEmpty)
-    let next = try await records.page(dialog, after: try #require(first.nextPosition))
-    let nextDisplay = try await HistoryPresentationAdapter.conversation(next)
-    try display.appendPage(nextDisplay)
-    let items = ConversationHistoryPresentation.timeline(display)
-    guard case .task(let compression, _) = try #require(items.last) else {
-        Issue.record("A committed Task after twenty ordinary records must remain visible")
-        return
-    }
-    #expect(items.count == 22 && compression.sources.count == 3 && display.nextPosition == nil)
-    let expanded = try await records.page(dialog, taskID: task)
-    let expandedDisplay = try await HistoryPresentationAdapter.conversation(expanded)
-    let turns = ConversationHistoryPresentation.turns(expandedDisplay)
-    #expect(turns.map(\.response) == ["response 21", "response 22", "response 23"])
-    let detail = try await records.message(try #require(turns[1].messageID))
-    #expect(detail.turns.first?.modelRequests?.first?.response == "response 22")
-    _ = try await store.startNew()
-    let reopened = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
-        logs: db.logs)
-    let archived = try await reopened.page(dialog, after: try #require(first.nextPosition))
-    let archivedDisplay = try await HistoryPresentationAdapter.conversation(archived)
-    guard case .task(let saved, _) = try #require(ConversationHistoryPresentation.timeline(archivedDisplay).last) else {
-        Issue.record("Archived Task cards must load from SQL without live Task state")
-        return
-    }
-    #expect(saved.taskID == task && saved.reportedSummary == "done")
-    #expect(try db.storageStatistics().messages == 24)
 }
 
 @Test func sqliteLargeSnapshotsKeepFullIndependentJSONAndExactUnicodeStrings() async throws {
@@ -400,7 +297,7 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
                 .init(
                     clientID: client, inputID: client, role: "assistant", kind: "response", order: UInt64(index + 1),
                     date: Date(), body: "answer", state: "completed", detail: detail)
-            ], summaries: [])
+            ])
         let payload = String(
             decoding: try JSONSerialization.data(withJSONObject: [
                 "prompt": prompt + " user=\(index)", "catalog": catalog,
@@ -438,7 +335,7 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
                 .init(
                     clientID: client, inputID: client, role: "assistant", kind: "response", order: 1,
                     date: Date(), body: "response", state: "completed", detail: detail)
-            ], summaries: [])
+            ])
         let payload = String(decoding: try JSONSerialization.data(withJSONObject: ["prompt": text]), as: UTF8.self)
         try await db.logs.writeRequestPayload(client, agent: "assistant", json: payload, response: "[]", initial: true)
     }
@@ -456,7 +353,7 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
     }
     let id = try #require(try db.writerMessages.previews(ownerID: second.id).first?.id)
     let adapter = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
         logs: db.logs)
     await #expect(throws: RecordStorageError.missingRecord) { _ = try await adapter.message(id) }
     _ = try db.assistantConversations.rotate(first.id)
@@ -478,7 +375,7 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
             order: UInt64((number + 1) / 2), date: Date(), body: "body \(number)", state: "completed",
             detail: Data("{}".utf8))
     }
-    try db.assistantMessages.save(dialog: dialog.id, revision: 1, messages: values, summaries: [])
+    try db.assistantMessages.save(dialog: dialog.id, revision: 1, messages: values)
     var cursor: Int64?
     var orders: [UInt64] = []
     var identifiers: Set<String> = []
@@ -506,7 +403,7 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
             .init(
                 clientID: input, inputID: input, role: "assistant", kind: "response", order: 1, date: Date(),
                 body: body, state: "completed", detail: Data("{}".utf8))
-        ], summaries: [])
+        ])
     let preview = try #require(try db.assistantMessages.previews(dialog: dialog.id).first)
     #expect(preview.response == String(body.prefix(240)))
     #expect(try db.assistantMessages.messageEvidence(preview.id).first?.body == body)
@@ -515,7 +412,7 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
 @Test func sqliteMessageIdentityStartsAtDispatchAndDeltasNeverWrite() async throws {
     let db = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
         logs: db.logs)
     let store = AssistantHistoryStore(records: records)
     let read = try await store.readCurrent()
@@ -572,7 +469,7 @@ private actor UserIdentityPublicationFixture {
 @Test func sqliteDispatchedRequestRetriesFailedIdentityPublicationWithoutDuplicates() async throws {
     let db = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
         logs: db.logs)
     let store = AssistantHistoryStore(records: records)
     let memory = UserIdentityPublicationFixture(try await store.snapshot())
@@ -612,26 +509,24 @@ private actor UserIdentityPublicationFixture {
     #expect(interrupted.body.isEmpty && !interrupted.detail.isEmpty)
 }
 
-@Test func sqliteCrashClosesTaskAndRetainsSourcesWithoutInventingSummary() async throws {
+@Test func sqliteCrashFailsTaskWithoutInventingSummary() async throws {
     let db = try SQLiteRepositories.temporary()
     let dialog = try await db.assistantConversations.current()
-    let task = try await db.assistantTasks.createTask(dialog: dialog.id, agent: "assistant", goal: "unfinished goal")
+    _ = try await db.agentTasks.update(session: dialog.id, agent: "assistant", text: "unfinished goal")
     let identity = AssistantMessageIdentity(
-        clientID: "response", inputID: "input", role: "assistant", kind: "response", order: 1, date: Date(),
-        taskID: task)
+        clientID: "response", inputID: "input", role: "assistant", kind: "response", order: 1, date: Date())
     let id = try await db.assistantMessages.beginMessage(dialog: dialog.id, identity: identity)
     try db.recoverInFlight()
-    #expect(try await db.assistantTasks.compressionData(dialog: dialog.id).isEmpty)
-    #expect(try await db.assistantTasks.taskSources(task).map(\.requestID) == ["response"])
+    #expect(try await db.agentTasks.history(agent: "assistant", before: nil, limit: 1).first?.status == .failed)
     #expect(try await db.assistantMessages.messages(dialog: dialog.id).first?.id == id)
     try db.recoverInFlight()
-    #expect(try await db.assistantTasks.compressionData(dialog: dialog.id).isEmpty)
+    #expect(try await db.agentTasks.history(agent: "assistant", before: nil, limit: 1).first?.status == .failed)
 }
 
 @Test func assistantTimelinePreviewsTheRecordedActionResults() async throws {
     let db = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
         logs: db.logs)
     let store = AssistantHistoryStore(records: records)
     let read = try await store.readCurrent()
@@ -667,26 +562,70 @@ private actor UserIdentityPublicationFixture {
         clientID: "response", inputID: "input", role: "assistant", kind: "response",
         order: 999, date: date.addingTimeInterval(99), body: "finished", state: "completed", detail: Data("{}".utf8),
         id: id)
-    try db.assistantMessages.save(dialog: dialog.id, revision: 1, messages: [final], summaries: [])
+    try db.assistantMessages.save(dialog: dialog.id, revision: 1, messages: [final])
     let row = try #require(try await db.assistantMessages.messages(dialog: dialog.id).first)
     #expect(row.id == id && row.order == 7 && row.date == date)
     #expect(row.body == "finished" && row.state == "completed")
 }
 
-@Test func sqliteEmptyUserIdentityDoesNotPoisonContextAndSourcelessTaskHasNoCompression() async throws {
+@Test func sqliteEmptyUserIdentityDoesNotPoisonContext() async throws {
     let db = try SQLiteRepositories.temporary()
     let dialog = try await db.assistantConversations.current()
-    _ = try await db.assistantTasks.createTask(dialog: dialog.id, agent: "assistant", goal: "never activated")
+    _ = try await db.agentTasks.update(session: dialog.id, agent: "assistant", text: "never activated")
     _ = try db.assistantMessages.beginMessage(
         dialog: dialog.id,
         identity: .init(
             clientID: "lost-input", inputID: "lost-input", role: "user", kind: "input", order: 1, date: Date()))
     try db.recoverInFlight()
     let records = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
         logs: db.logs)
     #expect(try await records.window(dialog.id).turns.isEmpty)
     let page = try await records.page(dialog.id)
     #expect(page.turns.isEmpty)
-    #expect(try await db.assistantTasks.compressionData(dialog: dialog.id).isEmpty)
+    #expect(try await db.agentTasks.history(agent: "assistant", before: nil, limit: 1).first?.status == .failed)
+}
+
+@Test func sharedTaskListIsSessionScopedAndTerminalWritesAreFenced() async throws {
+    let db = try SQLiteRepositories.temporary()
+    let store = db.agentTasks
+    let a = try store.update(session: "s", agent: "assistant", text: "first")
+    let b = try store.update(session: "s", agent: "writer", text: "draft")
+    let other = try store.update(session: "other", agent: "writer", text: "separate")
+    #expect(try store.update(session: "s", agent: "writer", text: "revision") == b)
+    #expect(try store.active(session: "s").map(\.requirements) == [["first"], ["draft", "revision"]])
+    #expect(throws: RecordStorageError.conflict) {
+        try store.end(session: "s", agent: "writer", id: a, outcome: .completed("forged"))
+    }
+    try store.end(session: "s", agent: "writer", id: b, outcome: .completed("sent"))
+    try store.end(session: "s", agent: "assistant", id: a, outcome: .failed("retry limit"))
+    #expect(try store.active(session: "s").isEmpty)
+    #expect(try store.active(session: "other").first?.id == other)
+    try store.end(session: "other", agent: "writer", id: other, outcome: .cancelled("request withdrawn"))
+    let cancelled = try #require(try store.history(agent: "writer", before: nil, limit: 1).first)
+    #expect(cancelled.status == .cancelled && cancelled.reason == "request withdrawn")
+    #expect(cancelled.summary == nil && cancelled.finishedAt != nil)
+    #expect(throws: RecordStorageError.conflict) {
+        try store.end(session: "other", agent: "writer", id: other, outcome: .failed("late"))
+    }
+    #expect(try store.history(agent: "writer", before: other, limit: 1).first?.summary == "sent")
+    #expect(try store.history(agent: "assistant", before: nil, limit: 1).first?.reason == "retry limit")
+    #expect(throws: RecordStorageError.conflict) {
+        try store.end(session: "s", agent: "assistant", id: a, outcome: .completed("late"))
+    }
+    try await db.shutdown()
+}
+
+@Test func memoryTasksKeepCancellationSeparateFromFailure() async throws {
+    let store = MemoryAgentTaskRepository()
+    let id = try await store.update(session: "session", agent: "writer", text: "draft")
+    await #expect(throws: RecordStorageError.invalidRecord) {
+        try await store.end(session: "session", agent: "writer", id: id, outcome: .cancelled("  "))
+    }
+    try await store.end(session: "session", agent: "writer", id: id, outcome: .cancelled("withdrawn"))
+    #expect(await store.active(session: "session").isEmpty)
+    let result = try #require(try await store.history(agent: nil, before: nil, limit: 1).first)
+    #expect(result.status == .cancelled && result.reason == "withdrawn" && result.summary == nil)
+    let next = try await store.update(session: "session", agent: "writer", text: "next")
+    #expect(next != id)
 }

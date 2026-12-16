@@ -65,7 +65,7 @@ class Assembly(unittest.TestCase):
         self.assertEqual(prompt.interrupted_marker()['content'], '{"replyInterrupted":true}')
         text = prompt.rejection_message('en', 'unknownCapability', 'Camera.takePhoto')
         self.assertTrue(text.startswith("unknownCapability: rejected action alias 'Camera.takePhoto' before execution. "))
-        self.assertIn('Load the node using its exact path', text)
+        self.assertIn('Check the exact Action path', text)
 
 
 class MountRules(unittest.TestCase):
@@ -135,7 +135,7 @@ class MountRules(unittest.TestCase):
 
 
 class Parser(unittest.TestCase):
-    ACTIONS = calls.catalog(prompt.Mount(SNAPSHOT['languages']['en']).render_tree())
+    ACTIONS = calls.installed_catalog(SNAPSHOT['languages']['en'])
 
     def parse(self, text):
         return calls.parse(text, self.ACTIONS)
@@ -155,7 +155,7 @@ class Parser(unittest.TestCase):
             self.assertEqual(caught.exception.code, code, bad)
 
     def test_bad_self_closing_calls_are_rejected_individually(self):
-        events = self.parse('<Camera.takePhoto/><Nope.go/><Expression.setExpression/><wait><load path="Camera"/></wait>')
+        events = self.parse('<Camera.unknown/><Nope.go/><Expression.setExpression/><wait><load path="Camera"/></wait>')
         self.assertEqual([e[0] for e in events], ['rejected', 'rejected', 'rejected', 'start', 'rejected', 'end'])
         self.assertEqual([e[2] for e in events if e[0] == 'rejected'],
                          ['unknownCapability', 'unknownCapability', 'invalidParameters', 'mountedActionInsideGroup'])
@@ -171,7 +171,18 @@ class Parser(unittest.TestCase):
         with self.assertRaises(calls.ParseError):
             self.parse('<wait time="1"/>' * 121)
 
+    def test_persistent_expression_inherits_choices_in_both_languages(self):
+        for language in SNAPSHOT['languages'].values():
+            text = prompt.Mount(language).render_tree()
+            actions = calls.catalog(text)
+            transient = actions['Expression.express']['choices']['emotion']
+            self.assertIn('confused', transient)
+            self.assertEqual(actions['Expression.setExpression']['choices']['emotion'], transient | {'clear'})
+            self.assertEqual(calls.invalid_values('Expression.setExpression', {'emotion': 'unknown'}, actions), ['emotion'])
+
     def test_catalog_marks_pairs_choices_and_required_attributes(self):
+        self.assertEqual({name for name in self.ACTIONS if name.startswith('Expression.')},
+                         {'Expression.express', 'Expression.setExpression'})
         express = self.ACTIONS['Expression.express']
         self.assertTrue(express['paired'])
         self.assertIn('smile', express['choices']['emotion'])
@@ -248,13 +259,15 @@ class Runner(unittest.TestCase):
         self.assertIn('<Camera.takePhoto delaySeconds', model.requests[1][0]['content'])
         self.assertNotIn('<Camera.takePhoto delaySeconds', model.requests[0][0]['content'])
 
-    def test_same_response_call_to_an_unloaded_node_is_rejected(self):
-        _, model, result, (failures, _) = run('camera-load-then-capture', 'en', [
-            '<load path="Camera"/><Camera.open/>', '<Camera.open/>', '<Camera.takePhoto/>', 'Photo taken.'])
-        self.assertTrue(any('rejectedCall:Camera.open:unknownCapability' in f for f in failures))
-        rejected = model.requests[1][-1]['content']
-        self.assertIn('"status":"rejected"', rejected)
-        self.assertIn('Load the node using its exact path', rejected)
+    def test_unloaded_camera_is_callable_without_an_implicit_load(self):
+        for prefix in ('', '<load path="Camera"/>'):
+            _, model, result, _ = run('camera-load-then-capture', 'en', [
+                prefix + '<Camera.open/>', '<Camera.takePhoto/>', 'Photo taken.'])
+            turn = result['turns'][0]
+            self.assertEqual(turn['loadedAfter'], ['Camera'] if prefix else [])
+            self.assertFalse(any(r['rejected'] for r in turn['rounds']))
+            self.assertEqual(turn['rounds'][0]['calls'][-1]['path'], 'Camera.open')
+            self.assertEqual('<Camera.takePhoto delaySeconds' in model.requests[1][0]['content'], bool(prefix))
 
     def test_labels_and_checks_never_reach_the_model(self):
         _, model, _, _ = run('camera-load-then-capture', 'en', ['<load path="Camera"/>', '<Camera.open/>', '<Camera.takePhoto/>', 'Photo.'])
@@ -273,14 +286,16 @@ class Runner(unittest.TestCase):
         _, _, _, (ok, _) = run('asr-noise', 'zh-Hans', ['<Expression.express emotion="thinking"/>'])
         self.assertEqual(ok, [])
 
-    def test_eviction_across_turns_forces_a_reload(self):
-        case, model, result, (failures, _) = run('eviction-pressure-reload', 'en', [
+    def test_eviction_across_turns_hides_docs_without_revoking_execution(self):
+        _, _, result, _ = run('eviction-pressure-reload', 'en', [
             '<load path="Web"/>', '<Web.browse url="https://news.example"/>', 'Here is the news.',
             '<load path="Album"/>', '<Album.list/>', 'Here are your photos.',
-            '<Web.snapshot/>', '<load path="Web"/>', '<Web.snapshot/>', 'Scrolled.'], max_rounds=6)
+            '<Web.snapshot/>', 'Scrolled.'], max_rounds=6)
         self.assertEqual(result['turns'][1]['loadedAfter'], ['Album'])
-        self.assertTrue(any('Web.snapshot:unknownCapability' in f for f in failures))  # called without reloading
-        self.assertNotIn('t2:loads', ' '.join(failures))
+        last = result['turns'][2]
+        self.assertEqual(last['rounds'][0]['rejected'], [])
+        self.assertEqual(last['rounds'][0]['calls'][0]['path'], 'Web.snapshot')
+        self.assertEqual(last['loadedAfter'], ['Album'])
 
     def test_idle_seed_hides_the_expansion_from_the_first_request(self):
         _, model, _, _ = run('idle-evicted-must-reload', 'en', ['<load path="Camera"/>'], cap=1)

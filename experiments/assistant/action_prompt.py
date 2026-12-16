@@ -177,20 +177,19 @@ REJECTION_TEXT = {
     'en': dict(
         rejection="{reason}: rejected {kind} alias '{alias}' before execution. ",
         notExecuted='No function was executed for this rejected call. ',
-        unknownAlias="This alias is absent from this request's catalog. Use only current aliases; "
-                     'historical calls do not grant capabilities.',
-        invalidArguments="Use the parameter names and required values declared in this request's catalog.",
+        unknownAlias="Unknown function. Check the exact Action path or declared Tool alias.",
+        invalidArguments="Check the declared parameter names, types and required values.",
         mountedActionInsideGroup='Move this call outside all paired groups and use its self-closing form.',
         missing="Missing required argument '{key}'. ",
-        loadNode='Load the node using its exact path and wait for the next request to see its actions.'),
+        loadNode=' Use load if you need to inspect the Node documentation.'),
     'zh-Hans': dict(
         rejection="{reason}：已在执行前拒绝 {kind} 别名“{alias}”。",
         notExecuted='该被拒绝的调用没有执行任何函数。',
-        unknownAlias='该别名不在本次请求的目录中。只使用当前别名；历史调用不授予能力。',
-        invalidArguments='使用本次请求目录中声明的参数名和必需值。',
+        unknownAlias='未知函数。请核对完整的 Action 路径或已声明的 Tool 别名。',
+        invalidArguments='请核对声明中的参数名、类型和必填值。',
         mountedActionInsideGroup='把该调用移到所有成对调用之外，并使用自闭形式。',
         missing='缺少必需参数“{key}”。',
-        loadNode='使用准确路径加载该节点，并等待下一次请求再查看其 Action。'),
+        loadNode='需要查阅节点说明时可使用 load。'),
 }
 
 
@@ -200,7 +199,7 @@ def rejection_message(language, reason, alias, missing=None):
         'mountedActionInsideGroup' if reason == 'mountedActionInsideGroup' else 'invalidArguments']
     detail = t['missing'].format(key=missing) if missing else ''
     return (t['rejection'].format(reason=reason, kind='action', alias=alias) + t['notExecuted'] + detail
-            + correction + t['loadNode'])
+            + correction + ('' if reason == 'mountedActionInsideGroup' else t['loadNode']))
 
 
 def entry_value(name, value):

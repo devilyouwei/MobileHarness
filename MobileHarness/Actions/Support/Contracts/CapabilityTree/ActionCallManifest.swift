@@ -1,7 +1,6 @@
 import Foundation
 
-/// The declarations one rendering presented, with their UTF-8 cost. A caller resolves and verifies calls against the
-/// manifest of the request that produced them.
+/// The inventory and byte costs describe one rendering. Calls resolve against its installation.
 public struct ActionCallManifest: Sendable {
     public struct Node: Sendable, Equatable {
         public let path: String
@@ -37,8 +36,10 @@ public struct ActionCallManifest: Sendable {
     public let actions: [Action]
     public let states: [State]
     private let index: [ActionIdentifier: Int]
+    private let installed: InstalledActionIndex?
 
-    init(nodes: [Node], actions: [Action], states: [State]) {
+    init(nodes: [Node], actions: [Action], states: [State], installed: InstalledActionIndex?) {
+        self.installed = installed
         self.nodes = nodes
         self.actions = actions
         self.states = states
@@ -47,11 +48,11 @@ public struct ActionCallManifest: Sendable {
 
     public func action(at path: ActionIdentifier) -> Action? { index[path].map { actions[$0] } }
 
-    /// Confirm that a resolved call names a presented Action with a supported form and well-typed arguments.
+    /// Confirm that a resolved call names an installed Action with a supported form and well-typed arguments.
     /// A closing phase carries no arguments. Reads no caller state.
     public func resolve(_ request: FunctionRequest, scope: CallScope? = nil) throws -> ResolvedAction {
         try verify(request, scope: scope)
-        guard let entry = action(at: request.actionPath) else {
+        guard let entry = installed?.entries[request.actionPath] else {
             throw VerificationError.unknownAction(request.actionPath.description)
         }
         var bound = request
@@ -61,7 +62,7 @@ public struct ActionCallManifest: Sendable {
 
     public func verify(_ request: FunctionRequest, scope: CallScope? = nil) throws {
         let name = request.actionPath.description
-        guard let declaration = action(at: request.actionPath)?.declaration else {
+        guard let declaration = installed?.entries[request.actionPath]?.declaration else {
             throw VerificationError.unknownAction(name)
         }
         if scope != nil, declaration.tagForm?.acceptsPair != true { throw VerificationError.unsupportedScope(name) }
@@ -108,7 +109,7 @@ extension ActionParameter {
     }
 }
 
-/// Immutable proof of resolution against one rendered publication. Live dispatch still checks authority.
+/// Immutable proof of resolution against one installation. Live dispatch still checks authority.
 public struct ResolvedAction: Sendable, Equatable {
     public let member: ActionMemberRef
     public let request: FunctionRequest

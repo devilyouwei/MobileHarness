@@ -31,8 +31,8 @@ public actor SQLiteDatabaseStorage: DatabaseStorage {
     public nonisolated var assistantMessages: any AssistantMessageRepository {
         get throws { try repositories().assistantMessages }
     }
-    public nonisolated var assistantTasks: any AssistantTaskRepository & AssistantTaskSummaryRepository {
-        get throws { try repositories().assistantTasks }
+    public nonisolated var agentTasks: any AgentTaskRepository {
+        get throws { try repositories().agentTasks }
     }
     public nonisolated var writerMessages: any WriterMessageRepository {
         get throws { try repositories().writerMessages }
@@ -171,7 +171,7 @@ private final class DatabaseAccess: Sendable {
             guard value.ready, let backend = value.backend else { throw RecordStorageError.notReady }
             return DatabaseRepositories(
                 assistantConversations: backend.assistantConversations, assistantMessages: backend.assistantMessages,
-                assistantTasks: backend.assistantTasks, writerMessages: backend.writerMessages,
+                agentTasks: backend.agentTasks, writerMessages: backend.writerMessages,
                 writerExecutions: backend.writerExecutions, agentMessages: backend.agentMessages, logs: backend.logs,
                 media: backend.media, devices: backend.devices,
                 workspaces: backend.workspaces, listeningDialogs: backend.listeningDialogs)

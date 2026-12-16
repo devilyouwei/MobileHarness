@@ -5,8 +5,7 @@ import UI
 /// Cross-app attachment lifetime and forwarding only; feature owners implement the effects.
 @MainActor
 public final class RuntimePresentation: ExpressionPresentationCapability, AvatarPresentationCapability,
-    PosePresentationCapability, UIFeedbackCapability, BluetoothStatusPresentationCapability,
-    LoadingExpressionPresentationCapability
+    PosePresentationCapability, UIFeedbackCapability, BluetoothStatusPresentationCapability
 {
     private let connections: PresentationConnections
     private let expression: ExpressionPresentation
@@ -27,9 +26,7 @@ public final class RuntimePresentation: ExpressionPresentationCapability, Avatar
         self.connections = connections
         homeEffects = effects
         self.expressions = expressions
-        expression = ExpressionPresentation(
-            rootSessionID: rootSessionID, expressions: expressions,
-            voice: { try connections.requireVoice() })
+        expression = ExpressionPresentation { try connections.requireVoice() }
         avatar = AvatarPresentation(
             voice: { try connections.requireVoice() },
             gaze: { target, invocation in try connections.requireCamera().present(target, invocation: invocation) },
@@ -59,12 +56,6 @@ public final class RuntimePresentation: ExpressionPresentationCapability, Avatar
         _ value: BluetoothPresentationPhase, revision: UInt64, invocation: any FunctionInput
     ) async throws {
         try await bluetooth.presentBluetoothHome(value, revision: revision, invocation: invocation)
-    }
-    public func setLoadingExpression(_ enabled: Bool, revision: UInt64, invocation: any FunctionInput) async throws {
-        try await expression.setLoadingExpression(enabled, revision: revision, invocation: invocation)
-    }
-    public func setReplyWaiting(_ enabled: Bool, requestID: String, invocation: any FunctionInput) async throws {
-        try await expression.setReplyWaiting(enabled, requestID: requestID, invocation: invocation)
     }
     public func presentExpression(_ value: UIActions.Emotion, invocation: any FunctionInput) async throws {
         try await expression.presentExpression(value, invocation: invocation)

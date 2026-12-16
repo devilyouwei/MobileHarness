@@ -49,7 +49,6 @@ private actor BehaviorEndpoint: ExpressionPresentationCapability, AvatarPresenta
     func presentTranscript(_ text: String, invocation: any FunctionInput) async throws {}
     func finishTranscript(invocation: any FunctionInput) async throws {}
     func beginReplyTurn(invocation: any FunctionInput) async throws {}
-    func setReplyWaiting(_ enabled: Bool, requestID: String, invocation: any FunctionInput) async throws {}
     func presentVoiceState(_ state: UIActions.VoiceState, invocation: any FunctionInput) async throws {}
     func presentExpression(_ emotion: UIActions.Emotion, invocation: any FunctionInput) async throws {
         self.emotion = emotion
@@ -82,7 +81,7 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
     let cases: [(String, ActionBinding.DirectResultPolicy)] = [
         ("Album.list", .returning), ("Album.open", .completionOnly),
         ("Camera.takePhoto", .returning), ("Camera.performAlbum", .completionOnly),
-        ("Editor.Files.read", .returning), ("Expression.setLoading", .returning),
+        ("Editor.Files.read", .returning), ("Expression.setExpression", .completionOnly),
         ("Expression.express", .completionOnly), ("History.read", .returning),
         ("History.readFull", .completionOnly), ("NexArm.control", .returning),
         ("NexArm.reset", .completionOnly), ("Settings.Provider.saveSettings", .returning),
@@ -110,7 +109,7 @@ private func fixtureAssembly(_ endpoint: BehaviorEndpoint, interaction: Presenta
         DeviceActionApp.bind(nativeDevice: nil, applicationLanguage: { nil }),
         DiagnosticsActionApp.bind(diagnostics: nil),
         EditorActionApp.bind(artifacts: endpoint),
-        ExpressionActionApp.bind(presentation: endpoint, loading: nil, ui: nil),
+        ExpressionActionApp.bind(presentation: endpoint, ui: nil),
         HistoryActionApp.bind(
             history: HistoryQueryService(store: store),
             historyMutations: HistoryMutationService(store: store, summarizeTitle: { _ in "Unused fixture title" }),
@@ -153,6 +152,10 @@ private func fixtureAssembly(_ endpoint: BehaviorEndpoint, interaction: Presenta
     let assembly = try fixtureAssembly(endpoint, interaction: interaction)
     let scheduledPaths = Set(assembly.actions.bindings.map { $0.path.description })
     #expect(!scheduledPaths.isEmpty)
+    #expect(
+        scheduledPaths.filter { $0.hasPrefix("Expression.") }.sorted() == [
+            "Expression.express", "Expression.setExpression",
+        ])
     #expect(assembly.toolPaths == scheduledPaths)
     #expect(Set(await assembly.tools.bindings().map { $0.path.description }) == scheduledPaths)
     let routes = try ActionBinding.grouped(assembly.bindings)
@@ -479,7 +482,6 @@ private func endpointInvocation(source: String, session: String)
     func presentTranscript(_ text: String, invocation: any FunctionInput) throws {}
     func finishTranscript(invocation: any FunctionInput) throws {}
     func beginReplyTurn(invocation: any FunctionInput) throws {}
-    func setReplyWaiting(_ enabled: Bool, requestID: String, invocation: any FunctionInput) throws {}
     func presentVoiceState(_ state: UIActions.VoiceState, invocation: any FunctionInput) throws {}
     func presentExpression(_ emotion: UIActions.Emotion, invocation: any FunctionInput) async throws {}
     func restoreExpression(invocation: any FunctionInput) async throws {}

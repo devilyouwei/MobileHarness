@@ -2,6 +2,39 @@
   "sourceLanguage": "en",
   "version": "1.0",
   "strings": {
+    "No workspace operations": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无工作区操作"
+          }
+        }
+      }
+    },
+    "Workspace operations": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区操作"
+          }
+        }
+      }
+    },
+    "Incoming messages": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收到的消息"
+          }
+        }
+      }
+    },
     "%@ workspaces": {
       "extractionState": "manual",
       "localizations": {
@@ -46,6 +79,28 @@
         }
       }
     },
+    "No matching tasks": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有匹配的任务"
+          }
+        }
+      }
+    },
+    "No messages yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无消息"
+          }
+        }
+      }
+    },
     "Opened": {
       "extractionState": "manual",
       "localizations": {
@@ -79,28 +134,8 @@
         }
       }
     },
-    "Last run failed": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "上次出错"
-          }
-        }
-      }
-    },
-    "Last run cancelled": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "上次取消"
-          }
-        }
-      }
-    },
+
+
     "No active workspace": {
       "extractionState": "manual",
       "localizations": {
@@ -134,6 +169,17 @@
         }
       }
     },
+    "Requirements": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任务需求"
+          }
+        }
+      }
+    },
     "Save to generate the wake reply.": {
       "extractionState": "manual",
       "localizations": {
@@ -152,6 +198,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "我在"
+          }
+        }
+      }
+    },
+    "Search tasks and messages": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索任务和消息"
           }
         }
       }
@@ -607,6 +664,17 @@
         }
       }
     },
+    "1 message": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 条消息"
+          }
+        }
+      }
+    },
     "%@ messages": {
       "extractionState": "extracted",
       "localizations": {
@@ -1047,17 +1115,7 @@
         }
       }
     },
-    "Assignment": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "委托"
-          }
-        }
-      }
-    },
+
     "Assignment completion": {
       "extractionState": "manual",
       "localizations": {
@@ -1069,39 +1127,8 @@
         }
       }
     },
-    "Assignment details": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "委托详情"
-          }
-        }
-      }
-    },
-    "Assignment received. Working on it.": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已接收任务，正在处理。"
-          }
-        }
-      }
-    },
-    "Assignments": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "委托记录"
-          }
-        }
-      }
-    },
+
+
     "Assistant": {
       "extractionState": "extracted",
       "localizations": {
@@ -1274,17 +1301,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "返回拍摄"
-          }
-        }
-      }
-    },
-    "Background task": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "后台任务"
           }
         }
       }
@@ -2070,17 +2086,6 @@
         }
       }
     },
-    "Conversations, task summaries, and full model requests": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "对话、任务摘要与完整请求记录"
-          }
-        }
-      }
-    },
     "Copy": {
       "extractionState": "extracted",
       "localizations": {
@@ -2587,13 +2592,13 @@
         }
       }
     },
-    "Delegated tasks, conversations, and project files": {
+    "Workspaces, messages, and project files": {
       "extractionState": "extracted",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "委托任务、对话与作品文件"
+            "value": "工作区、消息与作品文件"
           }
         }
       }
@@ -3731,17 +3736,6 @@
         }
       }
     },
-    "Finishing": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在收尾"
-          }
-        }
-      }
-    },
     "Flash": {
       "extractionState": "extracted",
       "localizations": {
@@ -3760,17 +3754,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "补充输入"
-          }
-        }
-      }
-    },
-    "Foreground task": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "前台任务"
           }
         }
       }
@@ -7845,17 +7828,6 @@
         }
       }
     },
-    "Task delegation": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "任务委派"
-          }
-        }
-      }
-    },
     "Task progress": {
       "extractionState": "manual",
       "localizations": {
@@ -7863,28 +7835,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "任务进度"
-          }
-        }
-      }
-    },
-    "Task records unavailable": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "任务记录不可用"
-          }
-        }
-      }
-    },
-    "Task result": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "任务结果"
           }
         }
       }
@@ -8655,17 +8605,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "请求过多，请稍后重试"
-          }
-        }
-      }
-    },
-    "Too many tasks are loading. Try again.": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "同时加载的任务过多，请重试。"
           }
         }
       }
@@ -9572,17 +9511,7 @@
         }
       }
     },
-    "Workspace messages": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "工作区消息"
-          }
-        }
-      }
-    },
+
     "Write ": {
       "extractionState": "manual",
       "localizations": {
@@ -10859,17 +10788,6 @@
         }
       }
     },
-    "Active task ID at request": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请求时进行中的任务 ID"
-          }
-        }
-      }
-    },
     "Agent state": {
       "extractionState": "manual",
       "localizations": {
@@ -11447,39 +11365,7 @@
         }
       }
     },
-    "Task ID": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "任务 ID"
-          }
-        }
-      }
-    },
-    "Task ID · Active at request": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "任务 ID · 请求时进行中"
-          }
-        }
-      }
-    },
-    "Tasks": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "任务"
-          }
-        }
-      }
-    },
+
     "Temperature: %@": {
       "extractionState": "extracted",
       "localizations": {
@@ -12003,6 +11889,61 @@
           "stringUnit": {
             "state": "translated",
             "value": "工作区已关闭"
+          }
+        }
+      }
+    },
+    "Finish task": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成任务"
+          }
+        }
+      }
+    },
+    "Update task": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新任务"
+          }
+        }
+      }
+    },
+    "Send message": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送消息"
+          }
+        }
+      }
+    },
+    "Agent": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能体"
+          }
+        }
+      }
+    },
+    "All Agents": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有智能体"
           }
         }
       }

@@ -23,27 +23,18 @@ extension WriterAgent {
 
     /// The terminal subtitle for a delegation, chosen from how its run ended.
     private func finalSubtitle(
-        _ id: String, failure: (any Error)?, result: String, refusal: String?, cancellation: String?,
+        _ id: String, failure: (any Error)?, result: String,
         backgroundExpired: Bool, copy: AppLanguage
     ) -> String {
-        if let cancellation {
-            return cancellation
-        } else if let refusal {
-            return refusal
-        } else if let question = failure as? WriterNeedsInput {
+        if let question = failure as? WriterNeedsInput {
             return copy.format("Waiting for input · %@", question.question)
-        } else if failure == nil, delegations[id]?.lastWorkspaceID == nil {
-            return "Request completed without creating a project"
         } else if failure == nil {
-            let verification = (try? JSONDecoder().decode([String: String].self, from: Data(result.utf8)))?[
-                "verification"]
-            return ["deferred", "unavailable", "unverified"].contains(verification ?? "unverified")
-                ? "Project saved without visual verification" : "Project saved"
+            return result
         } else if backgroundExpired {
             return "Background work was interrupted. The draft was kept."
         } else if suspending.contains(id) {
             return "Writing paused. The draft was kept."
-        } else if cancelling.contains(id) {
+        } else if cancellationReasons[id] != nil {
             return "Generation stopped. The draft was kept."
         } else {
             return "Writing failed. The draft was kept."
@@ -61,7 +52,7 @@ extension WriterAgent {
         if eventSequences[scope.id] == nil {
             await island.begin(delegateID: scope.id, goal: goal)
             try Task.checkCancellation()
-            try await report("Assignment received. Working on it.", scope: scope, input: input, kind: .started)
+            eventSequences[scope.id] = 0
         }
         trace.stage = "Model setup"
         await island.update(delegateID: scope.id, phase: .running, step: "Preparing the writing model.")
@@ -104,8 +95,7 @@ extension WriterAgent {
                 await self.updateSubtitle(summary, input: input)
                 let prefix = fact.map { copy.format("Through request %@ · ", String($0.number)) } ?? ""
                 await self.updateProgress(prefix + summary, input: input, updateWindow: false)
-            },
-            milestone: { await self.reportMilestone($0, input: input) }
+            }
         ).run(
             goal: goal, followUps: request.followUps, scope: scope.id, tools: tools,
             progress: { text in await self.updateProgress(text, input: input) },
@@ -132,16 +122,13 @@ extension WriterAgent {
                 diagnostics: diagnosticCapture, trace: &trace)
         } catch { failure = error }
         if let admission = cancellationAdmissions[scope.id] { _ = try? await admission.value }
-        if cancelling.contains(scope.id) {
+        if cancellationReasons[scope.id] != nil {
             failure = failure ?? CancellationError()
         }
         backgroundRuns.removeValue(forKey: scope.id)
         let backgroundExpired = expiredBackgroundRuns.remove(scope.id) != nil
-        let outcome = try? JSONDecoder().decode([String: String].self, from: Data(result.utf8))
-        let refusal = outcome?["completionKind"] == "declined" ? outcome?["summary"] : nil
-        let cancellation = outcome?["completionKind"] == "cancelled" ? outcome?["summary"] : nil
         let subtitle = finalSubtitle(
-            scope.id, failure: failure, result: result, refusal: refusal, cancellation: cancellation,
+            scope.id, failure: failure, result: result,
             backgroundExpired: backgroundExpired, copy: copy)
         await Task { await self.updateSubtitle(self.presentationCopy.text(subtitle), input: input) }.value
         await preview.stop()
@@ -153,27 +140,39 @@ extension WriterAgent {
             if failure == nil { trace.stage = "Workspace cleanup" }
             failure = failure.map { WriterCleanupFailure(primary: $0, cleanup: error) } ?? error
         }
-        if suspending.remove(scope.id) != nil, !cancelling.contains(scope.id), Task.isCancelled,
+        if suspending.remove(scope.id) != nil, finalizing[scope.id] == nil, cancellationReasons[scope.id] == nil,
+            Task.isCancelled,
             !(failure is WriterCleanupFailure)
         {
             await background?.finish(false)
             workers.removeValue(forKey: scope.id)
             return
         }
-        if let question = failure as? WriterNeedsInput, !cancelling.contains(scope.id) {
+        if let question = failure as? WriterNeedsInput, cancellationReasons[scope.id] == nil {
             let interaction = question.questionID
             waiting[scope.id] = interaction
             do {
-                try await report(question.question, scope: scope, input: input, interactionID: interaction)
+                guard (pendingRevisions[scope.id] ?? []).isEmpty else {
+                    waiting.removeValue(forKey: scope.id)
+                    await background?.finish(true)
+                    workers.removeValue(forKey: scope.id)
+                    if let next = requests[scope.id] {
+                        launchWorker(next, input: input, scope: scope, userInitiated: true)
+                    }
+                    return
+                }
+                lastSteps[scope.id] = question.question
+                taskPhases[scope.id] = "waitingUser"
+                await island.update(delegateID: scope.id, phase: .waitingUser, step: question.question)
                 await background?.finish(true)
-                if cancelling.contains(scope.id) || lifecycle == .stopped { throw CancellationError() }
+                if cancellationReasons[scope.id] != nil || lifecycle == .stopped { throw CancellationError() }
                 workers.removeValue(forKey: scope.id)
                 if waiting[scope.id] == nil, lifecycle == .running, let next = requests[scope.id] {
                     launchWorker(next, input: input, scope: scope, userInitiated: true)
                 }
                 return
             } catch { failure = error }
-            if lifecycle == .paused, !cancelling.contains(scope.id) {
+            if lifecycle == .paused, cancellationReasons[scope.id] == nil {
                 await background?.finish(false)
                 workers.removeValue(forKey: scope.id)
                 return
@@ -183,13 +182,17 @@ extension WriterAgent {
         do {
             if let admission = cancellationAdmissions[scope.id] { _ = try? await admission.value }
             let expired = backgroundExpired && Task.isCancelled && failure is CancellationError
-            let interrupted = (lifecycle == .stopped || expired) && !cancelling.contains(scope.id)
-            let declined = refusal != nil && failure == nil && !interrupted && !cancelling.contains(scope.id)
-            let status: AgentTaskSignal.Status =
-                (cancelling.contains(scope.id) && !(failure is WriterCleanupFailure))
-                    || (cancellation != nil && failure == nil && !interrupted)
-                ? .cancelled
-                : (failure == nil && !interrupted && refusal == nil ? .succeeded : .failed)
+            let interrupted = (lifecycle == .stopped || expired) && cancellationReasons[scope.id] == nil
+            let status: AgentTaskSignal.Status
+            if cancellationReasons[scope.id] != nil, !(failure is WriterCleanupFailure) {
+                status = .cancelled
+            } else if failure != nil || interrupted {
+                status = .failed
+            } else if case .cancelled = finalizing[scope.id] {
+                status = .cancelled
+            } else {
+                status = .succeeded
+            }
             var details = ["delegateID": scope.id]
             details["workspaceID"] = delegations[scope.id]?.lastWorkspaceID
             details["model"] = trace.model
@@ -210,18 +213,17 @@ extension WriterAgent {
             }
             let finalText =
                 status == .cancelled
-                ? cancellation ?? "Writing was cancelled. The draft was kept."
+                ? "Writing was cancelled. The draft was kept."
                 : interrupted && expired
                     ? "The system ended Writer’s background execution. The draft was kept."
                     : interrupted
                         ? "Writing was interrupted. The draft was kept."
-                        : diagnostic.map { _ in "Writer could not complete the project." } ?? refusal ?? result
+                        : diagnostic.map { _ in "Writer could not complete the project." } ?? result
             try await Task {
                 try await self.report(
-                    finalText, scope: scope, input: input, status: status, kind: declined ? .declined : nil,
-                    failure: diagnostic,
-                    persistedStatus: interrupted ? "interrupted" : nil,
-                    cancellationReason: status == .cancelled ? cancellation : nil)
+                    finalText, scope: scope, input: input, status: status,
+                    failure: status == .failed ? diagnostic : nil,
+                    persistedStatus: interrupted ? "interrupted" : nil)
             }.value
             backgroundSucceeded = status == .succeeded
         } catch {
@@ -243,9 +245,9 @@ extension WriterAgent {
         workers.removeValue(forKey: scope.id)
         if failures.count > 16, let key = failures.keys.sorted().first { failures.removeValue(forKey: key) }
         // Completion persistence and delivery never own the creative slot.
-        startReports()
     }
     func forget(_ id: String) {
+        finalizing[id] = nil
         delegations.removeValue(forKey: id)
         workers.removeValue(forKey: id)
         requests.removeValue(forKey: id)
@@ -254,13 +256,11 @@ extension WriterAgent {
         pendingRevisions.removeValue(forKey: id)
         heldModels.removeValue(forKey: id)
         waiting.removeValue(forKey: id)
-        pendingReports.removeValue(forKey: id)
         taskPhases.removeValue(forKey: id)
         lastSteps.removeValue(forKey: id)
         eventSequences.removeValue(forKey: id)
-        reportedMilestones.removeValue(forKey: id)
         suspending.remove(id)
-        cancelling.remove(id)
+        cancellationReasons[id] = nil
     }
     private func takeUpdates(_ id: String) throws -> [String] {
         let value = pendingRevisions[id] ?? []

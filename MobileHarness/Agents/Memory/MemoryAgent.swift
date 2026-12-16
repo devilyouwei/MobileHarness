@@ -110,13 +110,11 @@ public actor MemoryAgent: Agent {
 
     public func pause() async throws {
         guard lifecycle == .running else { throw HarnessError.invalidTransition }
-        await taskCoordinator.pause()
         lifecycle = .paused
     }
 
     public func resume() async throws {
         guard lifecycle == .paused else { throw HarnessError.invalidTransition }
-        await taskCoordinator.resume()
         lifecycle = .running
     }
 
@@ -169,20 +167,16 @@ public actor MemoryAgent: Agent {
     }
 }
 
-public struct MemoryContextState: AgentTaskContextState {
+public struct MemoryContextState: AgentContextState {
     public static let agentID = AgentID.memory
     public static let configurationName = "Memory"
-
-    public var taskViews: [String: AgentTaskView]?
 
     public var pendingRequestIDs: [String] = []
     public init() {}
     public func validateContextState() throws {
-        try validateTaskState()
         guard pendingRequestIDs.count <= 1 else { throw CommunicationError.invalidPayload }
     }
     public mutating func recoverInterruptedWork() {
-        recoverTaskState()
         pendingRequestIDs.removeAll()
     }
 }

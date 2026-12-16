@@ -11,7 +11,7 @@ public final class SQLiteRepositories: Sendable {
     let database: SQLiteDatabase
     public let assistantConversations: SQLiteAssistantConversationRepository
     public let assistantMessages: SQLiteAssistantMessageRepository
-    public let assistantTasks: SQLiteAssistantTaskRepository
+    public let agentTasks: SQLiteAgentTaskRepository
     public let writerMessages: SQLiteWriterMessageRepository
     public let writerExecutions: SQLiteWriterExecutionRepository
     public let agentMessages: SQLiteAgentMessageRepository
@@ -40,7 +40,7 @@ public final class SQLiteRepositories: Sendable {
         self.database = database
         assistantConversations = SQLiteAssistantConversationRepository(database: database)
         assistantMessages = SQLiteAssistantMessageRepository(database: database)
-        assistantTasks = SQLiteAssistantTaskRepository(database: database)
+        agentTasks = SQLiteAgentTaskRepository(database: database)
         writerMessages = SQLiteWriterMessageRepository(database: database)
         writerExecutions = SQLiteWriterExecutionRepository(database: database)
         agentMessages = SQLiteAgentMessageRepository(database: database)
@@ -56,7 +56,7 @@ public final class SQLiteRepositories: Sendable {
             removeOnClose: true)
     }
     public func recoverInFlight() throws {
-        try assistantTasks.recoverInFlight()
+        try agentTasks.recoverInFlight()
         try writerExecutions.recoverInFlight()
         try assistantMessages.recoverInFlight()
         try writerMessages.recoverInFlight()

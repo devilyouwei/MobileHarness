@@ -10,8 +10,8 @@ import StorageChat
 import StorageCore
 import UI
 
-import struct Actions.ForegroundTaskJournal
 import struct Actions.SpeechReplySession
+import struct Actions.TaskActivity
 
 /// App binds native services to these narrow role-facing ports. No business implementation is imported.
 @MainActor public protocol AgentCameraAccess: AnyObject, Sendable {
@@ -71,7 +71,7 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
 >
 @MainActor public struct AgentBusinessBindings {
     public let capabilityDirectory: ActionCapabilityDirectory
-    public let presentForegroundTask: @MainActor @Sendable (ForegroundTaskJournal) -> Void
+    public let presentTaskActivity: @MainActor @Sendable (TaskActivity) -> Void
     public let editorRequests: UIRequests<EditorWindowRequest, String>?
     public let artifactStreaming: (any ArtifactStreaming)?
     public let vimStreaming: (any ArtifactStreaming)?
@@ -96,7 +96,7 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
     public init(
         catalog: ActionCatalogSnapshot,
         capabilityDirectory: ActionCapabilityDirectory,
-        presentForegroundTask: @escaping @MainActor @Sendable (ForegroundTaskJournal) -> Void = { _ in },
+        presentTaskActivity: @escaping @MainActor @Sendable (TaskActivity) -> Void = { _ in },
         editorRequests: UIRequests<EditorWindowRequest, String>? = nil,
         artifactStreaming: (any ArtifactStreaming)? = nil,
         vimStreaming: (any ArtifactStreaming)? = nil,
@@ -119,7 +119,7 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
         makeVoice: @escaping @MainActor (AgentVoiceHost) throws -> AgentVoiceExecution
     ) {
         self.capabilityDirectory = capabilityDirectory
-        self.presentForegroundTask = presentForegroundTask
+        self.presentTaskActivity = presentTaskActivity
         self.editorRequests = editorRequests
         self.artifactStreaming = artifactStreaming
         self.vimStreaming = vimStreaming

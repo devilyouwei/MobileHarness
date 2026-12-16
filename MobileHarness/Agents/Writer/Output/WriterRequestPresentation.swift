@@ -52,10 +52,10 @@ enum WriterRequestNaming {
             case "move": title = language.text("Move ") + file(args["path"])
             case "remove", "removeTree": title = language.text("Delete ") + file(args["path"])
             case "render": title = language.text("Render and check the page")
-            case "finish":
-                title =
-                    domain == "workspaceEntry" ? language.text("Report library results") : language.text("Save project")
-            case "ask": title = language.text("Wait for more information")
+            case "finish": title = language.text("Finish task")
+            case "update": title = language.text("Update task")
+            case "send": title = language.text("Send message")
+            case "saveWorkspace", "publishWorkspace": title = language.text("Save project")
             case "rename": title = language.text("Rename project")
             case "savepoint": title = language.text("Save draft checkpoint")
             case "restore": title = language.text("Restore draft")

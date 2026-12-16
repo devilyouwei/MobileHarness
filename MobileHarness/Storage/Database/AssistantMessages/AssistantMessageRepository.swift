@@ -5,13 +5,12 @@ public protocol AssistantMessageRepository: Sendable {
     var storageScope: UUID { get }
     func beginMessage(dialog id: String, identity: AssistantMessageIdentity) async throws -> String
     @discardableResult func save(
-        dialog id: String, revision: UInt64, messages: [AssistantMessageRecord],
-        summaries: [TaskCompressionRecord]
+        dialog id: String, revision: UInt64, messages: [AssistantMessageRecord]
     ) async throws -> [AssistantMessageReference]
     func messagePage(dialog id: String, after: Int64?, limit: Int) async throws -> AssistantMessagePage
     func messages(dialog id: String, after: Int64?, limit: Int) async throws
         -> [AssistantMessageRecord]
-    func previews(dialog id: String, after: UInt64, taskID: String?, limit: Int, offset: Int)
+    func previews(dialog id: String, after: UInt64, limit: Int, offset: Int)
         async throws -> [AssistantMessagePreview]
     func messageEvidence(_ id: String) async throws -> [AssistantMessageRecord]
     func latestPreviews(dialog id: String, limit: Int) async throws -> [AssistantMessagePreview]

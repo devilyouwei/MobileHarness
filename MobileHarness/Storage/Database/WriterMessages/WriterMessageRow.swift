@@ -21,7 +21,7 @@ struct WriterMessageRow: Codable, FetchableRecord, MutablePersistableRecord {
         tool_calls_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(tool_calls_json)),
         workspace_id INTEGER REFERENCES writer_workspaces(id) ON DELETE RESTRICT,
         request_message_id TEXT REFERENCES agent_messages(id) ON DELETE RESTRICT,
-        delegation_id INTEGER NOT NULL REFERENCES writer_executions(id) ON DELETE RESTRICT,
+        delegation_id INTEGER NOT NULL REFERENCES writer_request_scopes(id) ON DELETE RESTRICT,
         caused_by_message_id INTEGER REFERENCES writer_messages(id) ON DELETE SET NULL,
         phase TEXT,
         target_path TEXT,

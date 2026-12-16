@@ -13,12 +13,6 @@ extension HistoryTurn.State {
     }
 }
 
-public struct HistoryTaskReference: Equatable, Sendable, Identifiable {
-    public let id: String
-    public let isHistoryOwner: Bool
-    public let wasActiveAtRequest: Bool
-}
-
 public struct HistoryFunctionRegistration: Decodable, Sendable {
     public let path: String
     public let alias: String
@@ -45,7 +39,7 @@ public enum ConversationHistoryPresentation {
         return result
     }
     @concurrent public static func timelineOffMain(_ conversation: HistoryConversation) async throws
-        -> [HistoryTimelineItem]
+        -> [HistoryTimelineRow]
     {
         try Task.checkCancellation()
         let result = timeline(conversation)
@@ -69,20 +63,7 @@ public enum ConversationHistoryPresentation {
             legacyObservationInput: turn.legacyObservationInput, isReACT: turn.isReACT, toolDefinitions: nil,
             toolCalls: turn.toolCalls, tokenUsage: nil, response: turn.response, state: turn.state,
             finishReason: nil, error: nil, executionError: turn.executionError,
-            historyTaskID: turn.historyTaskID, decisionMetadata: turn.decisionMetadata)
-    }
-
-    public static func taskReferences(for turn: HistoryTurn) -> [HistoryTaskReference] {
-        var references: [HistoryTaskReference] = []
-        if let id = turn.historyTaskID {
-            references.append(
-                HistoryTaskReference(
-                    id: id, isHistoryOwner: true, wasActiveAtRequest: id == turn.decisionMetadata?.taskID))
-        }
-        if let id = turn.decisionMetadata?.taskID, id != turn.historyTaskID {
-            references.append(HistoryTaskReference(id: id, isHistoryOwner: false, wasActiveAtRequest: true))
-        }
-        return references
+            decisionMetadata: turn.decisionMetadata)
     }
 
     public static func title(_ conversation: HistoryConversation) -> String {
@@ -110,7 +91,7 @@ public enum ConversationHistoryPresentation {
                     error: request.error ?? (index == (turn.modelRequests?.count ?? 0) - 1 ? turn.error : nil),
                     react: request.isObservation ?? (index > 0), modelRequestStartedAt: request.modelRequestStartedAt,
                     firstTokenLatency: request.firstTokenLatency, decisionMetadata: request.decisionMetadata,
-                    historyTaskID: request.historyTaskID, historyOrder: request.historyOrder,
+                    historyOrder: request.historyOrder,
                     model: request.logsCleared == true ? "" : request.model)
                 if let observations = request.producerMetadata?["actionObservations"] {
                     let body = observations.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
@@ -156,7 +137,7 @@ public enum ConversationHistoryPresentation {
         calls: [HistoryToolCall]?, usage: HistoryTokenUsage?, response: String, state: HistoryTurn.State,
         reason: String?, error: String?, react: Bool,
         modelRequestStartedAt: Date? = nil, firstTokenLatency: Double? = nil,
-        decisionMetadata: HistoryDecisionMetadata? = nil, historyTaskID: String? = nil, historyOrder: UInt64 = 0,
+        decisionMetadata: HistoryDecisionMetadata? = nil, historyOrder: UInt64 = 0,
         model: String? = nil
     ) -> HistoryTurn {
         HistoryTurn(
@@ -171,39 +152,64 @@ public enum ConversationHistoryPresentation {
             toolDefinitions: parent.toolDefinitions, toolCalls: calls, tokenUsage: usage,
             response: response, state: state, finishReason: reason, error: error,
             executionError: parent.executionError,
-            historyTaskID: historyTaskID, decisionMetadata: decisionMetadata,
+            decisionMetadata: decisionMetadata,
             modelRequestStartedAt: modelRequestStartedAt,
             firstTokenLatency: firstTokenLatency)
     }
 
-    public static func timeline(_ conversation: HistoryConversation) -> [HistoryTimelineItem] {
-        let requests = turns(conversation)
-        let grouped = requests.reduce(into: [String: [HistoryTurn]]()) { groups, turn in
-            if let id = turn.historyTaskID { groups[id, default: []].append(turn) }
+    public static func timeline(_ conversation: HistoryConversation) -> [HistoryTimelineRow] {
+        var rows = turns(conversation).map { HistoryTimelineRow(turn: $0) }
+        guard !conversation.tasks.isEmpty else { return rows }
+        var sessions: [String: String] = [:]
+        for turn in conversation.turns {
+            for request in turn.modelRequests ?? [] {
+                sessions[request.id] = request.producerMetadata?["sessionID"]
+            }
         }
-        var replacements: [String: HistoryTaskCompression] = [:]
-        for compression in conversation.taskCompressions {
-            let owned = grouped[compression.taskID] ?? []
-            let references = Set(compression.sources)
-            if !owned.isEmpty, compression.status != .generating,
-                owned.allSatisfy({
-                    $0.state != .generating
-                        && references.contains(.init(inputID: $0.ownerInputID ?? $0.id, requestID: $0.id))
-                })
+        let starts = Dictionary(grouping: conversation.tasks, by: \.startRequestID)
+        var active: [String: HistoryTask] = [:]
+        var last: [String: Int] = [:]
+        for index in rows.indices {
+            let turn = rows[index].turn
+            guard let session = sessions[turn.id] else { continue }
+            // Runtime failures may have no model call to mark their closing request.
+            if let task = active[session], task.endRequestID == nil, let end = task.finishedAt,
+                end < turn.date, let previous = last[session]
             {
-                replacements[compression.taskID] = compression
+                rows[previous].closing.append(task)
+                active[session] = nil
+            }
+            let opening = starts[turn.id]?.filter { $0.session == session } ?? []
+            rows[index].opening = opening
+            if let task = active[session], task.endRequestID == turn.id {
+                rows[index].closing.append(task)
+                active[session] = nil
+            }
+            for task in opening {
+                if task.endRequestID == turn.id {
+                    rows[index].closing.append(task)
+                } else {
+                    active[session] = task
+                }
+            }
+            rows[index].inTask = active[session] != nil || !rows[index].closing.isEmpty
+            last[session] = index
+        }
+        if conversation.nextPosition == nil {
+            for (session, task) in active where task.endRequestID == nil && task.finishedAt != nil {
+                if let index = last[session] { rows[index].closing.append(task) }
             }
         }
-        var emitted: Set<String> = []
-        return requests.compactMap { turn in
-            if let taskID = turn.historyTaskID, let compression = replacements[taskID] {
-                return emitted.insert(taskID).inserted
-                    ? .task(compression, sources: grouped[taskID] ?? []) : nil
-            }
-            return .request(turn)
-        }
+        return rows
     }
+}
 
+public struct HistoryTimelineRow: Identifiable, Sendable {
+    public var id: String { turn.id }
+    public let turn: HistoryTurn
+    public fileprivate(set) var opening: [HistoryTask] = []
+    public fileprivate(set) var closing: [HistoryTask] = []
+    public fileprivate(set) var inTask = false
 }
 
 extension HistoryTurn {

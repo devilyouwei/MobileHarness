@@ -10,7 +10,7 @@ public protocol WriterExecutionRepository: Sendable {
     func delegationCount() async throws -> Int
     func selectWorkspace(requestID: String, workspaceID: String) async throws -> WriterWorkspaceRecord
     func beginRequest(
-        delegateID: String, workspaceID: String?, goal: String, input: String, sourceDialog: String?, agent: String
+        delegateID: String, workspaceID: String?, input: String, agent: String
     )
         async throws -> WriterRequestRecord
     func workspaces(agent: String, before: Int64?, limit: Int) async throws -> [WriterWorkspaceRecord]
@@ -22,14 +22,13 @@ public protocol WriterExecutionRepository: Sendable {
     func requestStatus(_ delegateID: String, agent: String) async throws -> String?
     func request(_ delegateID: String, agent: String) async throws -> WriterRequestRecord
     func completeRequest(
-        _ delegateID: String, eventID: String, result: Data, status: String, failure: String?,
+        _ delegateID: String, eventID: String, status: String, failure: String?,
         cancellationReason: String?
     ) async throws
     func retireRequest(_ delegateID: String, failure: String?) async throws
     func prepareWorkspace(workspaceID: String, delegateID: String, agent: String, ready: Bool)
         async throws
-    func saveInteraction(delegateID: String, interactionID: String?, data: Data?) async throws
-    func acceptWriterInput(_ id: String, requestID: String, questionID: String?) async throws -> Bool
+    func acceptWriterInput(_ id: String, requestID: String) async throws -> Bool
     func acceptWriterCancellation(_ id: String, requestID: String, reason: String) async throws -> Bool
 }
 
@@ -62,9 +61,6 @@ extension WriterExecutionRepository {
     public func selectWorkspace(requestID: String, workspaceID: String) async throws -> WriterWorkspaceRecord {
         throw RecordStorageError.invalidRecord
     }
-    public func saveInteraction(delegateID: String, interactionID: String?, data: Data?) async throws {
-        throw RecordStorageError.invalidRecord
-    }
     public func requestStatus(_ delegateID: String, agent: String) async throws -> String? {
         throw RecordStorageError.invalidRecord
     }
@@ -72,7 +68,7 @@ extension WriterExecutionRepository {
         throw RecordStorageError.missingRecord
     }
     public func completeRequest(
-        _ delegateID: String, eventID: String, result: Data, status: String, failure: String?,
+        _ delegateID: String, eventID: String, status: String, failure: String?,
         cancellationReason: String?
     ) async throws {
         throw RecordStorageError.invalidRecord
@@ -84,7 +80,7 @@ extension WriterExecutionRepository {
         try await prepareWorkspace(workspaceID: workspaceID, delegateID: delegateID, agent: agent, ready: true)
     }
     public func beginRequest(
-        delegateID: String, workspaceID: String?, goal: String, input: String, sourceDialog: String?, agent: String
+        delegateID: String, workspaceID: String?, input: String, agent: String
     )
         async throws -> WriterRequestRecord
     { throw RecordStorageError.invalidRecord }
@@ -102,7 +98,7 @@ extension WriterExecutionRepository {
     {
         throw RecordStorageError.invalidRecord
     }
-    public func acceptWriterInput(_ id: String, requestID: String, questionID: String?) async throws
+    public func acceptWriterInput(_ id: String, requestID: String) async throws
         -> Bool
     {
         throw RecordStorageError.invalidRecord

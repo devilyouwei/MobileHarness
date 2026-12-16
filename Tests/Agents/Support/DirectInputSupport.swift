@@ -157,7 +157,7 @@ actor ResourceTestPreferences: ModelResourcePreferencesCapability {
         case .snapshot: value = .refresh
         case .conversation(let id): value = .conversation(id)
         case .message(let id): value = .message(id)
-        case .page(let id, let after, let task): value = .page(id, after, task)
+        case .page(let id, let after): value = .page(id, after)
         case .archives(let before): value = .archives(before)
         }
         return try await submit(value)

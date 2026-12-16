@@ -2,6 +2,7 @@ import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
+import StorageTasks
 
 /// The workspace Actions report as selected for Writer's editor identity.
 struct WriterSelectedWorkspace: Decodable, Sendable {
@@ -35,9 +36,19 @@ struct WriterWorkspaceSample: Sendable {
     /// Workspace IDs on the currently selected catalog page.
     let catalogWorkspaceIDs: Set<String>
 
-    func layer(enteredWorkspaceID: String?) -> WriterLayer {
+    func layer(for delegation: WriterDelegationState?, revisionCount: Int) throws -> WriterLayer {
+        let enteredWorkspaceID = delegation?.enteredWorkspaceID
+        if let delegation, let editing = delegation.taskWorkspaceID {
+            guard editing == enteredWorkspaceID, editing == selected?.workspaceID else {
+                throw CommunicationError.scopeClosed
+            }
+            if delegation.recordedRevisionCount < revisionCount {
+                return .amendment(workspaceID: editing, recorded: delegation.recordedRevisionCount)
+            }
+            return .editing(workspaceID: editing)
+        }
         guard let enteredWorkspaceID, selected?.workspaceID == enteredWorkspaceID else { return .workspaceEntry }
-        return .editing(workspaceID: enteredWorkspaceID)
+        return .ready(workspaceID: enteredWorkspaceID)
     }
 
     /// True when the selected workspace was fully rendered at its current content without reported errors.
@@ -88,10 +99,13 @@ extension WriterAgent {
         let sample = await sampleWorkspaces()
         guard let id = input.taskScope?.id else { throw CommunicationError.unauthorized }
         try await reconcileSelection(sample, input: input)
-        let layer = sample.layer(enteredWorkspaceID: delegations[id]?.enteredWorkspaceID)
+        guard let request = requests[id] else { throw CommunicationError.scopeClosed }
+        let layer = try sample.layer(for: delegations[id], revisionCount: request.followUps.count)
         let domain: String
         switch layer {
         case .workspaceEntry: domain = "workspaceEntry"
+        case .ready(let id): domain = "ready:" + id
+        case .amendment(let id, let recorded): domain = "amendment:" + id + "#" + String(recorded)
         case .editing(let id):
             domain = "editing:" + (id ?? "") + (editingBackend == .editor ? "" : "#" + editingBackend.rawValue)
         }
@@ -102,8 +116,17 @@ extension WriterAgent {
                 render?.renderStatus ?? "",
             ].joined(separator: "|")
         }
+        var facts = sample.facts
+        facts.append(("requester", try JSONEncoder().encode(input.taskScope?.requester.rawValue)))
+        if layer.isEditing {
+            facts.append(
+                (
+                    TaskActionApp.Requests.States.list.path.description,
+                    try await JSONEncoder().encode(tasks.list(session: input.sessionID))
+                ))
+        }
         return .init(
-            layer: layer, domain: domain, message: try WriterWorkspaceEntryPrompt.stateMessage(sample.facts),
+            layer: layer, domain: domain, message: try WriterWorkspaceEntryPrompt.stateMessage(facts),
             progress: progress, fingerprint: sample.selected?.fingerprint)
     }
 }

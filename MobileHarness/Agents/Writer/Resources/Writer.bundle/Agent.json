@@ -3,10 +3,6 @@
   "category": "cognition",
   "id": "writer",
   "channels": {
-    "agent.task.ask.v1": {
-      "type": "send",
-      "name": "agent.task.ask"
-    },
     "agent.task.v1": {
       "type": "send",
       "name": "agent.request",
@@ -20,7 +16,8 @@
   },
   "actions": {
     "startup": [
-      "Editor"
+      "Editor",
+      "Workspace"
     ]
   }
 }

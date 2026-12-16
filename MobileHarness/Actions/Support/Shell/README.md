@@ -111,6 +111,8 @@ Preparation reserves Channel capacity before the asynchronous prepare hop, valid
 
 ### Model-facing prompts
 
+The guide allows exact installed Action paths before a Node is loaded and after it is unloaded. A model reference loads the owning Node for the next prompt even on argument errors. Only explicit System commands produce load receipts. The Shell retains the same admission and execution checks for every call.
+
 The Shell owns XML output and scheduling examples, including serial count-then-expression steps, same-response open and capture on a single channel, escaped attributes, wait barriers, lexical restoration and invalid forms. Direct native-tool requests consume their own schema and the applicable protocol-neutral workflows. The text is bilingual Markdown compiled into the Actions index by `ActionAppIndexPlugin` and exposed by [ActionShellPrompt.swift](../ActionShellPrompt.swift) with exact-language selection and English fallback. It is independent of the tree, and the caller places it directly before the tree.
 
 | Source | Interface | Content |

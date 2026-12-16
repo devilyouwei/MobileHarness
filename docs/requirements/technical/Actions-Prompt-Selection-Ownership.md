@@ -14,9 +14,9 @@ Actions publishes neutral contracts through FunctionContracts. The host retains 
 | --- | --- |
 | Actions directory | `ActionCapabilityDirectory` browses, footprints and projects explicit `ActionCapabilitySelection` values, reads State, renders Markdown and measures selections. Package adapters use the directory. Native callers navigate `actions.root`. |
 | Rendering | `ActionTreePrompt` returns Markdown, media, State samples and sizes, and an `ActionCallManifest`. `ActionCapabilitySnapshot` freezes one selection with its samples and answers subtree and alternative-selection queries. |
-| Verification | `ActionCallManifest.verify(_:scope:)` checks a resolved `FunctionRequest` against the presented declarations. |
+| Verification | `ActionCallManifest.verify(_:scope:)` checks a `FunctionRequest` against the installed Action declarations. |
 | System commands | `SystemActionApp.contextCommands` declares `load`, `unload`, `set` and `unset` with the `.context` route. `SystemActionApp.apply(_:arguments:prompt:)` validates arguments and applies them through the caller's `PromptContext`. |
-| Caller-owned selection | [PromptSelection](../../../MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection.swift) implements residency, dynamic selections, usage windows, eviction and the promptBytes tie-break inside each [PromptTree](../../../MobileHarness/Actions/PromptTree.swift). |
+| Caller-owned selection | [PromptSelection](../../../MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/README.md) implements residency, dynamic selections, usage windows, eviction and the promptBytes tie-break inside each [PromptTree](../../../MobileHarness/Actions/PromptTree.swift). |
 | Root Channels | Fixed hosts register at assembly. The Shell grants a bounded lease per endpoint, incarnation and session. [Registration and retirement](#root-channels). |
 | Agents sessions | AgentPromptRegistry manages instances by session and role, publication identity, configuration changes, close and verified use attribution. |
 
@@ -31,8 +31,8 @@ ActionsContainer exposes the shared root and Shell. PromptTree is created by the
 | Directory lookup and subtree queries, projection of an explicit selection, State sampling | Actions |
 | Structured metadata, Action call Markdown, Tool schemas and the manifest of rendered declarations, all produced from one projection | Actions |
 | Call-protocol choice: Action call text, Tool calls or both | Agents |
-| Startup policy, explicit load/unload requests, automatic selection and model-context budget | Agents |
-| Selection identities, usage counts, recency, eviction, usage windows and selection-dependent measurements | Caller-owned PromptTree |
+| Startup policy, explicit load/unload requests, model access reports and model-context budget | Agents |
+| Automatic loading, selection identities, usage counts, recency, eviction, usage windows and selection-dependent measurements | Caller-owned PromptTree |
 | GlobalState values and the transactional PromptContext implementation for load, unload, set and unset | Caller-owned PromptTree |
 | Request snapshots, model token counts and provider encoding | Agents |
 | Root Channel capacity, lease lifetime and rejection | Actions |
@@ -59,11 +59,11 @@ These operations take explicit immutable inputs. Agent identity, retention histo
 
 ### Rendered manifest
 
-Each render returns a manifest describing exactly the declarations it presented: canonical path, owning Node, call form (self-closing or paired), required and optional parameters, and byte cost per Node and member. The manifest is immutable data frozen with the rendered text. Actions also supplies a pure `verify(_:scope:)` on the manifest that checks the resolved call's path, scope, argument names, scalar types and accepted literals. It reads no Agent state, and it is a general public interface rather than a counting hook. An Agent decides what to do with the manifest: it verifies calls with it, budgets with its costs and resolves calls with its frozen declarations.
+Each render returns a manifest describing exactly the declarations it presented: canonical path, owning Node, call form (self-closing or paired), required and optional parameters, and byte cost per Node and member. The manifest is immutable data frozen with the rendered text. The manifest also shares its installation’s immutable Action index. `verify(_:scope:)` checks the path, scope, argument names, scalar types and accepted literals without reading Agent state. `resolve` binds the installed member and route. `action(at:)` returns only presented entries for prompt accounting.
 
 ### Protocol support
 
-Actions supports both protocols from the same projection. Action call Markdown carries the XML signature, parameter details and Shell scheduling guidance. Tool schemas carry the same Actions as callable Tools. Structured metadata carries the underlying definitions for a custom encoding. The Agent selects one or more of these per request and may present different protocols for different roles. Actions keeps the Shell prompt because it describes Channel and pair semantics, including those across external subtrees. Each Agent parses its own model output against its frozen registry and verifies the resolved call with the manifest.
+Actions supports both protocols from the same projection. Action call Markdown carries the XML signature, parameter details and Shell scheduling guidance. Tool schemas carry the same Actions as callable Tools. Structured metadata carries the underlying definitions for a custom encoding. The Agent selects one or more of these per request and may present different protocols for different roles. Actions keeps the Shell prompt because it describes Channel and pair semantics, including those across external subtrees. Tree-backed XML can address an installed Action directly. The Agent still limits native Tools to the aliases and schemas granted for that request.
 
 ## Request and execution flow
 
@@ -76,23 +76,33 @@ flowchart TB
     Render --> Snapshot["Agent request snapshot"]
     Snapshot --> Model["Model request and output"]
     Model --> Parse["Agent call parsing"]
-    Parse -->|match against frozen manifest| Manager
+    Tree -->|installed Action signatures| Parse
+    Parse -->|credit presented Actions only| Manager
+    Dispatch -->|ordered model access| Manager
     Parse --> Dispatch["Agents execution adapter"]
     Dispatch --> Shell["Actions Shell"]
 ```
 
 1. The manager combines resident startup selections, explicit loads and policy-selected content. It applies retention and an initial budget using metadata and existing measurements.
 2. Actions projects that selection and samples its States. The Agent checks the rendered result against its model budget. A reduced selection reuses the same samples for another render.
-3. The Agent freezes the selected declarations, Tool schemas, Instructions, State values, media and manifest as one request snapshot. Later load/unload operations affect the next publication. An active request resolves calls against its own frozen declarations.
+3. The Agent freezes the selected declarations, Tool schemas, Instructions, State values, media and manifest as one request snapshot. Later load/unload operations affect the next publication. XML resolution uses the installation bound to the round, including unloaded Actions.
 4. The Agent counts usage when it parses a model-generated call. See the next section. Counting does not wait for or depend on Shell admission.
 5. Usage-window advancement belongs to a new context publication. Inspecting a snapshot or retrying the same model request with that snapshot reuses its publication identity. Late results check Agent incarnation, session generation, selection identity and measurement generation before updating state.
+
+## Automatic Node selection plan
+
+Keep the installed CapabilityTree shared. Under Actions/Support/Contracts/CapabilityTree/PromptSelection, split PromptSelection.swift (configuration and transition policy), NodeResidency.swift (NodeRef ownership, expansion and overlap) and NodeReplacement.swift (recent frequency, idle window, access order and optional prompt cost). Preserve FunctionContracts membership in Package.swift and organize the same sources in the Xcode navigator. Each PromptTree owns these values, validates changes before commit, invalidates measurements on projection changes and rejects late access from a superseded publication.
+
+AssistantChatEmission attaches an access report to the original model XML output. AgentPromptRegistry and AgentOutputRouter apply it on the authenticated round in the same order as System commands. The installed full Action path selects its exact owning Node, including on invalid arguments. A hit refreshes recency without adding a dynamic slot. A miss uses the same insertion and replacement path as manual load. A valid path with invalid arguments remains rejected. For an unexpanded owner, AgentGenerator suppresses the body of a rejected tree-backed paired opening and emits its rejection only at the matching close. An incomplete pair fails parsing without an access report. Invalid openings on already expanded Nodes, including System, remain immediate protocol errors so a running effect can be cancelled even on an open stream. Unknown members, malformed XML, closing tags, runtime output and Tools cannot trigger selection. No extra command, handler, observation or State read is issued. The next publication samples the surviving selection.
+
+Align the architecture, Actions, Support, Contracts, CapabilityTree, PromptSelection, Shell, Agents, Context, Generation and Assistant output guides and the bilingual Shell prompt. Exercise ordering, isolation, invalid calls, next-request media, rollback, expiration and pressure in Tests/Agents/Core (PromptTreeTests, GenerationRoundTests and AgentTaskSkillTests). Run engineering checks and all simulator builds separately from device and model acceptance.
 
 ## Usage counting
 
 Agents decides which calls count using the manifest. PromptTree records the supplied credit against live selection identities. No Shell callback observes model output.
 
-- Count a call once when the Agent parses it from native model output and the Actions verification interface confirms against the frozen manifest of the request that produced it that the path, scope and parameters exist and are valid.
-- Do not count an unresolved alias, an unknown path, invalid parameters or a call absent from that manifest. This excludes hallucinated calls.
+- Count a model call once if the original request presented its path and the installed declaration verifies its scope and arguments.
+- Do not count an unresolved alias, an unknown path, invalid parameters or a call absent from that manifest. An installed call absent from the prompt may still load or refresh its Node. Access recency and verified frequency are independent.
 - Do not count calls the Agent or another component constructs itself, such as fixed-task, trigger or internal calls.
 - Count independently of Shell admission, rejection or later failure. A paired opening and its close count as one call.
 - Count a parsed and verified call even when its generation is cancelled or the call is never dispatched, because the model used the declaration.
@@ -131,7 +141,8 @@ The [tree discovery proposal](Actions-Tree-Discovery.md) previously assigned pro
 - The shared Capability Tree holds no Agent selection, counter, GlobalState value or measurement. Two Agents using the same capability directory retain independent loads, counters, GlobalState, measurements and session lifetimes. Closing one leaves the other's publication usable.
 - Render Action call Markdown, Tool schemas and structured metadata from one projection and verify they agree with the manifest.
 - Preserve startup residency, required content, overlapping selections, exact/recursive unload, the existing usage window and eviction tie-breakers under equivalent input traces.
-- Counting: a parsed native call that the Actions verification interface confirms against the manifest counts once, including when its generation is cancelled or it is never dispatched. Unknown aliases, unknown paths, invalid parameters, calls absent from the manifest and Agent-constructed calls do not count. Shell rejection does not change the count. A paired call counts once, and a retry of one publication does not double-count. A stale publication or session generation is dropped.
+- A verified model call to a presented Action counts once, including when its generation is cancelled or it is never dispatched. Unknown aliases, unknown paths, invalid parameters, calls absent from the manifest and Agent-constructed calls do not count. Shell rejection does not change the count. A paired call counts once, and a retry of one publication does not double-count. A stale publication or session generation is dropped.
+- Call an installed Action before loading and after unloading its Node. Verify the same argument and resource checks with no implicit State sampling. Verify its owner appears in the next publication even on invalid arguments, unless subsequently released.
 - Freeze prompt text, schemas, Instructions, samples and manifest from one selection. Exercise concurrent unload and model-request retries. Re-render a budget-reduced view without reading a State twice.
 - Cancel context preparation during State sampling and close a session with work in flight. Verify joined cleanup, late-write fencing and bounded retained state.
 - Lease root Channels for two sessions until the pool is exhausted and verify explicit rejection. Release a lease on session close, reject a stale-incarnation submission and verify it cannot occupy a newer lease.

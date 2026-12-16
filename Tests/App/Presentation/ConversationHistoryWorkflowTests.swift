@@ -15,7 +15,7 @@ private func archivePagingFixture(_ number: Int) throws -> HistoryConversation {
         HistoryConversation.self,
         from: JSONSerialization.data(withJSONObject: [
             "id": "dialog_\(number)", "createdAt": 0, "archivedAt": 1, "turnCount": 1,
-            "turns": [], "taskCompressions": [],
+            "turns": [],
         ]))
 }
 
@@ -162,52 +162,6 @@ func historyRefreshJoinsPagingAndRetainsVisibleRecordsOnFailure(failRefresh: Boo
     #expect(reads == 2 && !state.hasMoreArchives)
 }
 
-@Test @MainActor func canonicalConversationRetainsTaskSourcesAfterLiveStateRetirement() async throws {
-    let store = AssistantHistoryStore()
-    let input = UUID().uuidString
-    let foreground = UUID().uuidString
-    let taskData = try JSONSerialization.data(withJSONObject: [
-        "historyOrder": 1, "id": foreground, "mode": "task", "goal": "帮我拍照", "date": 0,
-        "status": "completed", "inputIDs": [input],
-    ])
-    var tasks = ForegroundTaskJournal()
-    tasks.tasks = [try JSONDecoder().decode(ForegroundTaskJournal.TaskRecord.self, from: taskData)]
-    var context = AgentContext(
-        agentID: .assistant, scopeID: UUID().uuidString, state: AssistantContextState())
-    context.state.taskState = tasks
-    let token = try await store.readCurrent().token
-    _ = try await store.begin(id: input, user: "帮我拍照", request: [], expecting: token, model: "fixture")
-    for text in ["帮我拍照", "拍照结果"] {
-        try await store.beginModelRequest(
-            .init(id: UUID().uuidString, input: text, requestJSON: "[]", historyTaskID: foreground),
-            for: input)
-        try await store.append("回复", to: input)
-        try await store.finishModelRequest(input, reason: "stop")
-    }
-    try await store.finish(input, state: .completed)
-    _ = try await store.startNew()
-    context.state.history = try await store.snapshot()
-    context.state.reconcileTaskCompressions()
-    let conversation = try HistoryPresentationAdapter.conversation(context.state.history.past[0])
-    let requests = ConversationHistoryPresentation.turns(conversation)
-    #expect(requests.count == 2 && requests[1].isReACT == true)
-    #expect(Set(requests.compactMap(\.ownerInputID)) == [input])
-    let items = ConversationHistoryPresentation.timeline(conversation)
-    guard case .task(let compression, let sources) = try #require(items.first) else {
-        Issue.record("Canonical conversation must contain Task compression and original sources")
-        return
-    }
-    #expect(compression.taskID == foreground && compression.goal == "帮我拍照")
-    #expect(sources.count == 2 && sources.allSatisfy { $0.raw == "回复" })
-    let list = try await HistoryPresentationAdapter.listPresentation(store)
-    #expect(list.past.count == 1 && list.past[0].turns.isEmpty)
-    context.state.taskState?.tasks = []
-    let retired = try HistoryPresentationAdapter.conversation(context.state.history.past[0])
-    #expect(ConversationHistoryPresentation.turns(retired).map(\.id) == requests.map(\.id))
-    #expect(ConversationHistoryPresentation.timeline(retired).count == 1)
-
-}
-
 @Test @MainActor func failedHistoryLoadDoesNotCreateAnEphemeralStore() async {
     let state = ConversationHistoryState()
     let workflow = ConversationHistoryWorkflow(
@@ -343,7 +297,7 @@ private enum HistoryPhotoFixtureError: Error { case failed }
     let value: [String: Any] = [
         "version": 2, "past": [],
         "current": [
-            "id": "dialog_1", "createdAt": 0, "taskCompressions": [],
+            "id": "dialog_1", "createdAt": 0,
             "turns": [
                 [
                     "id": UUID().uuidString, "date": 0, "user": "photo", "request": [], "model": "fixture",
@@ -414,41 +368,4 @@ private enum HistoryPhotoFixtureError: Error { case failed }
     #expect(HistoryRecordedImages.data("http_image_1", json: payload) == Data([1, 2, 3]))
     #expect(HistoryRecordedImages.data("http_image_2", json: payload) == Data([4, 5, 6]))
     #expect(!projected.contains("base64"))
-}
-
-@Test @MainActor func canonicalConversationSeparatesTwoTasksWithinOneInput() async throws {
-    let store = AssistantHistoryStore()
-    let input = UUID().uuidString
-    let taskA = UUID().uuidString
-    let taskB = UUID().uuidString
-    let token = try await store.readCurrent().token
-    _ = try await store.begin(id: input, user: "两个目标", request: [], expecting: token, model: "stub")
-    for id in [taskA, taskB] {
-        try await store.beginModelRequest(
-            .init(id: UUID().uuidString, input: "goal", requestJSON: "[]", historyTaskID: id), for: input)
-        try await store.append(id, to: input)
-        try await store.finishModelRequest(input, reason: "stop")
-    }
-    try await store.finish(input, state: .completed)
-    var context = AgentContext(
-        agentID: .assistant, scopeID: UUID().uuidString, state: AssistantContextState())
-    context.state.history = try await store.snapshot()
-    for id in [taskA, taskB] {
-        let request = try #require(
-            context.state.history.current.turns[0].modelRequests?.first { $0.historyTaskID == id })
-        context.state.history.current.taskCompressions.append(
-            .init(
-                taskID: id, goal: id, status: .completed, reportedSummary: "done", failure: nil,
-                completedAt: Date(), sources: [.init(inputID: input, requestID: request.id)]))
-    }
-    let conversation = try HistoryPresentationAdapter.conversation(context.state.history.current)
-    let items = ConversationHistoryPresentation.timeline(conversation)
-    #expect(items.count == 2 && Set(items.map(\.id)) == [taskA, taskB])
-    for item in items {
-        guard case .task(let compression, let sources) = item else {
-            Issue.record("Expected expandable Task compression")
-            continue
-        }
-        #expect(sources.count == 1 && sources[0].id == compression.sources[0].requestID)
-    }
 }

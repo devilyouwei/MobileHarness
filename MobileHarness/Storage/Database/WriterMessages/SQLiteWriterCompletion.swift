@@ -9,7 +9,7 @@ extension SQLiteWriterExecutionRepository {
             let row = try Row.fetchOne(
                 db,
                 sql:
-                    "SELECT task_state FROM writer_executions WHERE request_message_id=?",
+                    "SELECT run_state FROM writer_request_scopes WHERE request_message_id=?",
                 arguments: [id])
         else {
             guard let message = try AgentMessageRow.fetchOne(db, key: id),
@@ -19,7 +19,7 @@ extension SQLiteWriterExecutionRepository {
             else { return nil }
             return "requested"
         }
-        let state: String = row["task_state"]
+        let state: String = row["run_state"]
         return state == "cancelling" ? "running" : state
     }
 
@@ -28,29 +28,26 @@ extension SQLiteWriterExecutionRepository {
         return try database.read { try Self.requestStatus(delegateID, db: $0) }
     }
     static func requestView(_ id: String, db: Database) throws -> WriterRequestRecord {
-        guard let request = try AgentMessageRow.fetchOne(db, key: id) else { throw RecordStorageError.missingRecord }
+        guard try AgentMessageRow.fetchOne(db, key: id) != nil else { throw RecordStorageError.missingRecord }
         let entry = try Self.entry(id, db: db)
         let original = try SQLiteRecordCoding.object(entry["user_input_json"])
         guard let input = original["text"] as? String, let sourceAgent = original["source_agent"] as? String else {
             throw RecordStorageError.invalidRecord
         }
-        let goal: String = entry["request_goal"]
         let status = try requestStatus(id, db: db) ?? "interrupted"
-        let recordedCancellation = try String.fetchOne(
+        let cancelled = try String.fetchOne(
             db,
             sql: """
                 SELECT COALESCE(json_extract(value,'$.cancellationReason'),json_extract(value,'$.reason'))
-                FROM writer_executions, json_each(runtime_results_json)
+                FROM writer_request_scopes, json_each(runtime_results_json)
                 WHERE request_message_id=?
                   AND (json_extract(value,'$.kind')='cancellation' OR json_extract(value,'$.cancellationReason') IS NOT NULL)
                 ORDER BY json_each.key DESC LIMIT 1
                 """, arguments: [id])
-        let cancelled = recordedCancellation
-        let failure: String? = entry["failure_json"]
+        let failure: String? = entry["runtime_failure_json"]
         let finished = (entry["completed_at"] as Double?).map { Date(timeIntervalSince1970: $0) }
         var value = WriterRequestRecord(
             workspaceID: (entry["selected_workspace_id"] as Int64?).map { "workspace_\($0)" } ?? "", delegateID: id,
-            goal: goal,
             input: input,
             status: status, cancellationReason: cancelled, createdAt: Date(timeIntervalSince1970: entry["created_at"]),
             failure: failure,
@@ -59,15 +56,13 @@ extension SQLiteWriterExecutionRepository {
         value.messageID = UInt64(entry["id"] as Int64)
         value.sourceAgent = sourceAgent
         value.sourceContext = original["source_context"] as? String
-        value.result = entry["result_json"]
-        value.taskState = entry["task_state"]
+        value.runState = entry["run_state"]
         value.retirement = entry["retirement"]
-        value.waiting = entry["pending_question_json"]
         return value
     }
     public func delegationCount() async throws -> Int {
         try database.read {
-            try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM writer_executions") ?? 0
+            try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM writer_request_scopes") ?? 0
         }
     }
     public func delegations(before: UInt64?, limit: Int) async throws -> [WriterRequestRecord] {
@@ -78,7 +73,7 @@ extension SQLiteWriterExecutionRepository {
             try String.fetchAll(
                 db,
                 sql:
-                    "SELECT request_message_id FROM writer_executions WHERE id<? ORDER BY id DESC LIMIT ?",
+                    "SELECT request_message_id FROM writer_request_scopes WHERE id<? ORDER BY id DESC LIMIT ?",
                 arguments: [before.map(Int64.init) ?? Int64.max, limit]
             ).map { try Self.requestView($0, db: db) }
         }
@@ -93,7 +88,7 @@ extension SQLiteWriterExecutionRepository {
             try String.fetchAll(
                 db,
                 sql:
-                    "SELECT request_message_id FROM writer_executions WHERE selected_workspace_id=?",
+                    "SELECT request_message_id FROM writer_request_scopes WHERE selected_workspace_id=?",
                 arguments: [try BusinessRecordID.number(id, kind: .workspace)]
             ).map { try Self.requestView($0, db: db) }.sorted { $0.createdAt < $1.createdAt }
         }
@@ -104,35 +99,38 @@ extension SQLiteWriterExecutionRepository {
         guard (1...50).contains(limit), editTools.count <= 64 else { throw RecordStorageError.invalidRecord }
         let workspace = try BusinessRecordID.number(workspaceID, kind: .workspace)
         return try database.read { db in
-            let ids = try String.fetchAll(
+            let blocks = try Row.fetchAll(
                 db,
                 sql: """
-                    SELECT request_message_id FROM writer_executions
-                    WHERE request_message_id != ?
-                      AND id IN (SELECT delegation_id FROM writer_messages WHERE workspace_id=?)
-                    ORDER BY id DESC LIMIT ?
-                    """, arguments: [delegateID, workspace, limit * 2])
+                    WITH blocks AS (\(SQLiteWriterMessageRepository.taskBlocks))
+                    SELECT s.request_message_id, b.execution, b.first_id, b.last_id
+                    FROM writer_request_scopes s JOIN blocks b ON b.execution=s.id
+                    WHERE s.request_message_id != :current ORDER BY b.first_id DESC LIMIT :limit
+                    """, arguments: ["current": delegateID, "workspace": workspace, "limit": limit * 2])
             var records: [WriterWorkspaceHistoryRecord] = []
-            for id in ids {
-                let request = try Self.requestView(id, db: db)
+            for block in blocks {
+                let request = try Self.requestView(block["request_message_id"], db: db)
                 guard ["completed", "failed", "cancelled", "interrupted"].contains(request.status) else { continue }
-                let key: Int64 = try Self.entry(id, db: db)["id"]
+                let key: Int64 = block["execution"]
+                let first: Int64 = block["first_id"]
+                let last: Int64 = block["last_id"]
                 let marks = editTools.map { _ in "?" }.joined(separator: ",")
                 let edits =
                     try Int.fetchOne(
                         db,
                         sql: """
                             SELECT COUNT(*) FROM writer_messages m, json_each(m.tool_calls_json) j
-                            WHERE m.delegation_id=? AND m.workspace_id=?
+                            WHERE m.delegation_id=? AND m.workspace_id=? AND m.id BETWEEN ? AND ?
                               AND json_extract(j.value,'$.state')='completed'
                               AND json_extract(j.value,'$.name') IN (\(marks))
                               AND NOT (json_extract(j.value,'$.name')='replace' AND trim(COALESCE(json_extract(j.value,'$.output'),''))='[]')
                               AND CASE WHEN json_valid(json_extract(j.value,'$.output')) THEN
                                 COALESCE(json_array_length(json_extract(j.value,'$.output'),'$.changedRanges'),-1) != 0
                                 ELSE 1 END
-                            """, arguments: StatementArguments([key, workspace] + editTools)) ?? 0
+                            """, arguments: StatementArguments([key, workspace, first, last] + editTools)) ?? 0
                 let evidence =
-                    request.status == "failed" ? try Self.lastRepairEvidence(db, key: key, workspace: workspace) : nil
+                    request.status == "failed"
+                    ? try Self.lastRepairEvidence(db, key: key, workspace: workspace, first: first, last: last) : nil
                 records.append(.init(request: request, editCalls: edits, repairEvidence: evidence))
                 if records.count == limit { break }
             }
@@ -140,17 +138,19 @@ extension SQLiteWriterExecutionRepository {
         }
     }
     /// Only host refusal messages or observed render errors in the same workspace qualify.
-    private static func lastRepairEvidence(_ db: Database, key: Int64, workspace: Int64) throws -> String? {
+    private static func lastRepairEvidence(_ db: Database, key: Int64, workspace: Int64, first: Int64, last: Int64)
+        throws -> String?
+    {
         let rows = try Row.fetchAll(
             db,
             sql: """
                 SELECT json_extract(j.value,'$.name') AS name, json_extract(j.value,'$.error') AS error,
                        substr(json_extract(j.value,'$.output'),1,8192) AS output
                 FROM writer_messages m, json_each(m.tool_calls_json) j
-                WHERE m.delegation_id=? AND m.workspace_id=? AND
+                WHERE m.delegation_id=? AND m.workspace_id=? AND m.id BETWEEN ? AND ? AND
                   (json_extract(j.value,'$.error') LIKE 'editCycle:%' OR json_extract(j.value,'$.name')='render')
                 ORDER BY m.id DESC, CAST(j.key AS INTEGER) DESC LIMIT 8
-                """, arguments: [key, workspace])
+                """, arguments: [key, workspace, first, last])
         var diagnostics: String?
         var refusal: String?
         var sawRender = false
@@ -172,7 +172,7 @@ extension SQLiteWriterExecutionRepository {
     }
 
     public func completeRequest(
-        _ delegateID: String, eventID: String, result: Data, status: String, failure: String?,
+        _ delegateID: String, eventID: String, status: String, failure: String?,
         cancellationReason: String?
     ) async throws {
         guard ["completed", "failed", "cancelled", "interrupted"].contains(status),
@@ -182,7 +182,7 @@ extension SQLiteWriterExecutionRepository {
             let entry = try Self.entry(delegateID, db: db)
             let key: Int64 = entry["id"]
             // A delegation completes once; a restart-interrupted delegation has not yet recorded its completion.
-            let state: String = entry["task_state"]
+            let state: String = entry["run_state"]
             guard
                 ["running", "cancelling"].contains(state)
                     || (state == "interrupted" && (entry["completion_recorded"] as Int64) == 0)
@@ -195,9 +195,9 @@ extension SQLiteWriterExecutionRepository {
             let now = Date().timeIntervalSince1970
             try db.execute(
                 sql:
-                    "UPDATE writer_executions SET runtime_results_json=json_insert(runtime_results_json,'$[#]',json(?)),task_state=?,completion_recorded=1,result_json=?,pending_question_id=NULL,pending_question_json=NULL,failure_json=?,completed_at=?,updated_at=?,request_revision=request_revision+1 WHERE id=?",
+                    "UPDATE writer_request_scopes SET runtime_results_json=json_insert(runtime_results_json,'$[#]',json(?)),run_state=?,completion_recorded=1,runtime_failure_json=?,completed_at=?,updated_at=?,request_revision=request_revision+1 WHERE id=?",
                 arguments: [
-                    marker, status, String(decoding: result, as: UTF8.self),
+                    marker, status,
                     try failure.map { try SQLiteRecordCoding.json(["message": $0]) }, now, now, key,
                 ])
         }
@@ -207,7 +207,7 @@ extension SQLiteWriterExecutionRepository {
             _ = try Self.entry(delegateID, db: db)
             try db.execute(
                 sql:
-                    "UPDATE writer_executions SET retirement=?,failure_json=CASE WHEN ? THEN failure_json ELSE ? END,updated_at=?,request_revision=request_revision+1 WHERE request_message_id=? AND completion_recorded=1 AND retirement!='done'",
+                    "UPDATE writer_request_scopes SET retirement=?,runtime_failure_json=CASE WHEN ? THEN runtime_failure_json ELSE ? END,updated_at=?,request_revision=request_revision+1 WHERE request_message_id=? AND completion_recorded=1 AND retirement!='done'",
                 arguments: [
                     failure == nil ? "done" : "failed", failure == nil,
                     try failure.map { try SQLiteRecordCoding.json(["message": $0, "stage": "cleanup"]) },

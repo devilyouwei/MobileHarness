@@ -5,10 +5,31 @@ import ModelKit
 import StorageChat
 import StorageCore
 
-import struct Actions.ForegroundTaskJournal
+/// Last accepted peer signal for ordering, interaction routing and recovery.
+public struct AssistantPeerReceipt: Codable, Sendable {
+    public let scope: AgentTaskScope
+    public var stage: AgentTaskContent.Stage
+    public var text: String
+    public var interactionID: String?
+    public var artifactID: String?
+    public var terminal: Bool
+    public var event: AgentTaskEvent?
+    public var originDialog: String?
+    public init(scope: AgentTaskScope, content: AgentTaskContent, terminal: Bool = false) {
+        self.scope = scope
+        event = content.event
+        stage = content.stage
+        text = content.text
+        interactionID = content.interactionID
+        artifactID = content.artifactID
+        self.terminal = terminal
+    }
+
+}
 
 /// Role-owned business schema exposes only the fields needed by the shared Chat adapter.
-public protocol AssistantChatState: AgentTaskContextState {
+public protocol AssistantChatState: AgentContextState {
+    var peerReceipts: [String: AssistantPeerReceipt] { get set }
     static var agentID: AgentID { get }
     static var configurationName: String { get }
     static var acceptsDirectedUserInput: Bool { get }
@@ -20,13 +41,11 @@ public protocol AssistantChatState: AgentTaskContextState {
     static func isContextObservation(_ input: AgentInput) -> Bool
     mutating func applyContextObservation(_ input: AgentInput) throws
     static func systemPrompt(_ capabilities: CapabilityRegistry) throws -> String
-    static func systemPrompt(_ capabilities: CapabilityRegistry, tasks: ForegroundTaskJournal?) throws -> String
     static func systemPrompt(
-        _ capabilities: CapabilityRegistry, tasks: ForegroundTaskJournal?, communication: CommunicationDeclaration,
+        _ capabilities: CapabilityRegistry, communication: CommunicationDeclaration,
         displayName: String?, tree: String
     ) throws -> String
     init()
-    var taskState: ForegroundTaskJournal? { get set }
     var speakingPolicy: SpeakingPolicySnapshot { get set }
     var history: AssistantArchive { get set }
     var admissionSequence: UInt64 { get set }
@@ -50,25 +69,11 @@ public enum AssistantHistoryContext {
         try await repository.update {
             let oldIDs = Set(([$0.state.history.current] + $0.state.history.past).flatMap { $0.turns.map(\.id) })
             let retained = Set(([history.current] + history.past).flatMap { $0.turns.map(\.id) })
-            if let tasks = $0.state.taskState, let task = tasks.tasks.first(where: { $0.id == tasks.activeTaskID }) {
-                guard
-                    $0.state.history.current.id == history.current.id
-                        || ($0.state.history.current.id == "draft" && $0.state.history.current.turns.isEmpty),
-                    history.current.isWindow || Set(task.inputIDs).isDisjoint(with: oldIDs.subtracting(retained))
-                else { throw CommunicationError.scopeClosed }
-            }
             try $0.eraseEvidence(for: oldIDs.subtracting(retained))
             guard history.revision > 0, $0.state.history.revision == history.revision - 1 else {
                 throw AssistantHistoryError.conflict
             }
-            if $0.state.history.current.id != history.current.id, var tasks = $0.state.taskState {
-                let ended = Set(tasks.tasks.filter { $0.id != tasks.activeTaskID }.map(\.id))
-                tasks.tasks.removeAll { ended.contains($0.id) }
-                tasks.inputBindings = tasks.inputBindings.filter { !ended.contains($0.value) }
-                $0.state.taskState = tasks
-            }
             $0.state.history = history
-            $0.state.reconcileTaskCompressions()
         }
     }
 
@@ -87,19 +92,11 @@ extension AssistantChatState {
         get { .init(enabled: true, wakeCondition: nil) }
         set {}
     }
-    public static func systemPrompt(_ capabilities: CapabilityRegistry, tasks: ForegroundTaskJournal?) throws -> String
-    {
-        try systemPrompt(capabilities)
-    }
     public static func systemPrompt(
-        _ capabilities: CapabilityRegistry, tasks: ForegroundTaskJournal?, communication: CommunicationDeclaration,
+        _ capabilities: CapabilityRegistry, communication: CommunicationDeclaration,
         displayName: String?, tree: String
     ) throws -> String {
-        try systemPrompt(capabilities, tasks: tasks)
-    }
-    public var taskState: ForegroundTaskJournal? {
-        get { nil }
-        set {}
+        try systemPrompt(capabilities)
     }
     public static func isContextObservation(_ input: AgentInput) -> Bool { false }
     public mutating func applyContextObservation(_ input: AgentInput) throws { throw HarnessError.unsupportedInput }
@@ -129,13 +126,30 @@ protocol AssistantProviderCatalog: SendableMetatype {
 }
 
 extension AssistantChatState {
+    mutating func recordPeerReceipt(_ receipt: AssistantPeerReceipt) throws {
+        let id = receipt.scope.id
+        if let prior = peerReceipts[id], prior.scope != receipt.scope { throw CommunicationError.scopeClosed }
+        if peerReceipts.count >= 256, peerReceipts[id] == nil {
+            guard let retired = peerReceipts.first(where: { $0.value.terminal })?.key else {
+                throw CommunicationError.capacityExceeded
+            }
+            peerReceipts.removeValue(forKey: retired)
+        }
+        peerReceipts[id] = receipt
+    }
+
     public func validateChatState() throws {
-        try validateTaskState()
-        guard history.version == 4
+        guard history.version == 4, peerReceipts.count <= 256,
+            peerReceipts.allSatisfy({ $0.key == $0.value.scope.id }),
+            peerReceipts.values.filter({ !$0.terminal }).count <= 32
         else { throw CommunicationError.invalidPayload }
     }
     public mutating func recoverChatState() {
-        recoverTaskState()
+        for id in peerReceipts.keys where peerReceipts[id]?.terminal == false {
+            peerReceipts[id]?.terminal = true
+            peerReceipts[id]?.stage = .completed
+            peerReceipts[id]?.text = "Interrupted; actions are never replayed"
+        }
         for index in history.current.turns.indices where history.current.turns[index].state == .generating {
             history.current.turns[index].state = .interrupted
             history.current.turns[index].error = "Interrupted; actions are never replayed"
@@ -146,39 +160,5 @@ extension AssistantChatState {
                 history.current.turns[index].modelRequests = requests
             }
         }
-    }
-}
-
-extension AssistantChatState {
-    /// Host terminal facts and model-reported summary are committed with their source index.
-    public mutating func reconcileTaskCompressions() {
-        guard let tasks = taskState else { return }
-        func reconcile(_ conversation: inout AssistantConversation) -> Bool {
-            var changed = false
-            for task in tasks.tasks {
-                guard let status = AssistantRecord.State(rawValue: task.status), status != .generating,
-                    !conversation.taskCompressions.contains(where: { $0.taskID == task.id })
-                else { continue }
-                let owned = conversation.turns.flatMap { turn in
-                    (turn.modelRequests ?? []).filter { $0.historyTaskID == task.id }.map {
-                        (AssistantHistoryReference(inputID: turn.id, requestID: $0.id), $0.state, $0.historyOrder)
-                    }
-                }
-                let ordered = owned.sorted { $0.2 < $1.2 }
-                guard !owned.isEmpty, owned.allSatisfy({ $0.1 != .generating }) else { continue }
-                conversation.taskCompressions.append(
-                    AssistantTaskCompression(
-                        taskID: task.id, goal: task.goal, status: status, reportedSummary: task.summary,
-                        failure: task.failure, completedAt: task.updatedAt ?? task.date,
-                        sources: ordered.map { $0.0 }))
-                changed = true
-            }
-            return changed
-        }
-        var changed = reconcile(&history.current)
-        for index in history.past.indices {
-            if reconcile(&history.past[index]) { changed = true }
-        }
-        if changed { history.revision += 1 }
     }
 }

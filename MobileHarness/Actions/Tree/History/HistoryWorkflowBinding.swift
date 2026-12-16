@@ -16,7 +16,7 @@ extension ConversationHistoryWorkflow {
         readMessage: @escaping @MainActor (String) async throws -> HistoryConversation = { _ in
             throw HistoryDetailError.unavailable
         },
-        readPage: @escaping @MainActor (String, UInt64, String?) async throws -> HistoryConversation = { _, _, _ in
+        readPage: @escaping @MainActor (String, UInt64) async throws -> HistoryConversation = { _, _ in
             throw HistoryDetailError.unavailable
         },
         readArchives: @escaping @MainActor (Int64) async throws -> [HistoryConversation] = { _ in

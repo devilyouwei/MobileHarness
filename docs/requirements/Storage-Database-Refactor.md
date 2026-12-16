@@ -1,6 +1,6 @@
 # Storage database and Writer workspace refactor
 
-后续边界（2026-11-07）：[独立 Agent 业务、纯通信与 HTTP 日志](../completed/Message-Agent-Business-Separation.md) 已替代下文共享 messages、agent_delegations、message_media 和仅中立请求日志的设计。当前十表为两侧私有消息/任务、通用通信、原始 HTTP 日志及独立文件/媒体/设备；用户明确授权清空旧数据、无兼容清洁安装。ModelKit 仅提供中立传输事件，不依赖 Storage，由 Agents 桥接持久化。下文保留此前范围与验证历史；当前设计以 Database README 为准，原独立原生/模型验收仍按验证记录跟进。
+The [message ownership and HTTP log design](../completed/Message-Agent-Business-Separation.md) superseded the shared message, delegation and media proposal on 2026-11-07. The ten-table design at that time used private agent messages and tasks, shared communication, raw HTTP logs and independent files, media and devices. The user approved a clean installation. ModelKit supplies neutral transport events and Agents persists them. The following sections preserve earlier scope and validation history. The Database README describes current behavior. See the validation records for outstanding native and model acceptance.
 
 ## Approved requirements
 
@@ -144,7 +144,7 @@ outside model rounds. It returns actual completion/failure to the internal calle
 InputGateway ToolResult delivery. Assistant/Writer island publication use that mode. Existing
 execute/executeReturning model/state-machine feedback behavior remains compatible. Assistant rejects
 unpaired native ToolResult rather than admitting it as a new user/reply input. Audit internal captions,
-transcript, voice-state and reply-waiting paths for whether results can enter model feedback or ReACT;
+transcript and voice-state paths for whether results can enter model feedback or ReACT;
 preserve the runtime's completion/playback barriers and normal LLM Action/Tool feedback. Gateway and
 foundation ownership stay unchanged; no new direct bypass or caller-controlled authorization is added.
 
@@ -154,7 +154,7 @@ Tool grants when constructing the round journal/continuation. Internal execution
 runtime failures with preserved evidence, rather than asking the LLM to repair presentation. Input-onset
 clearReply emitted during another model round must not attach to that unrelated round's call ledger.
 
-Internal-log audit includes Caption begin/clear/print/transcript/seal, reply-waiting, voice-state,
+Internal-log audit includes Caption begin/clear/print/transcript/seal, voice-state,
 Listening.update and Island present/update/end/presentation. Extend the existing path-based business
 projection for these runtime-owned operations; cover the common default-hide / explicit-show / failure-
 visible behavior. Model business functions such as camera/window controls remain ordinary records.

@@ -12,9 +12,9 @@ extension AssistantChatWorker {
         scope: AgentTaskScope, content: AgentTaskContent, event: AgentTaskEvent, input: AgentInput
     ) async throws {
         let snapshot = try await contextRepository.snapshot()
-        let prior = snapshot.state.taskViews?[scope.id]
+        let prior = snapshot.state.peerReceipts[scope.id]
         if let prior, prior.scope != scope { throw CommunicationError.scopeClosed }
-        if prior?.terminal == true || (prior?.stage == .waitingUser && event.kind.isMilestone)
+        if prior?.terminal == true
             || prior?.event?.eventID == event.eventID
             || event.sequence <= (prior?.event?.sequence ?? 0)
         {
@@ -25,33 +25,19 @@ extension AssistantChatWorker {
             input, admissionSequence: snapshot.revision + 1, consumed: true,
             retainingLast: 4096
         ) { context in
-            let prior = context.state.taskViews?[scope.id]
+            let prior = context.state.peerReceipts[scope.id]
             if let prior, prior.scope != scope { throw CommunicationError.scopeClosed }
-            if prior?.terminal == true || (prior?.stage == .waitingUser && event.kind.isMilestone)
+            if prior?.terminal == true
                 || prior?.event?.eventID == event.eventID
                 || event.sequence <= (prior?.event?.sequence ?? 0)
             {
                 return
             }
-            if context.state.taskViews?.count == 256, prior == nil {
-                guard let retired = context.state.taskViews?.first(where: { $0.value.terminal })?.key
-                else { throw CommunicationError.capacityExceeded }
-                context.state.taskViews?[retired] = nil
-            }
-            var view = AgentTaskView(scope: scope, content: content)
-            view.goal = event.goal ?? prior?.goal
+            var view = AssistantPeerReceipt(scope: scope, content: content)
             view.originDialog = prior?.originDialog ?? origin
-            view.createdAt = prior?.createdAt ?? Date()
-            if event.kind == .inputAccepted {
-                view.facts = prior?.facts
-            } else {
-                view.retainFacts(from: prior)
-            }
-            if context.state.taskViews == nil { context.state.taskViews = [:] }
-            context.state.taskViews?[scope.id] = view
+            try context.state.recordPeerReceipt(view)
         }
-        if event.kind != .inputAccepted,
-            let view = (try await contextRepository.snapshot()).state.taskViews?[scope.id],
+        if let view = (try await contextRepository.snapshot()).state.peerReceipts[scope.id],
             view.event?.eventID == event.eventID
         {
             try await enqueuePeerTaskNotice(view, input: input)
@@ -63,74 +49,31 @@ extension AssistantChatWorker {
     ) async throws {
         let origin = trackedTasks[signal.scope.id]?.originDialog
         let snapshot = try await contextRepository.snapshot()
-        if snapshot.state.taskViews?[signal.scope.id]?.event?.eventID == event.eventID { return }
+        if snapshot.state.peerReceipts[signal.scope.id]?.event?.eventID == event.eventID { return }
         let evidence = AgentInput(
             id: event.eventID, sessionID: input.sessionID, payload: input.payload, metadata: input.metadata)
         try await contextRepository.recordSignal(
             evidence, admissionSequence: snapshot.revision + 1,
             consumed: true, retainingLast: 4096
         ) { context in
-            if context.state.taskViews?.count == 256,
-                context.state.taskViews?[signal.scope.id] == nil,
-                let retired = context.state.taskViews?.first(where: { $0.value.terminal })?.key
-            {
-                context.state.taskViews?[retired] = nil
-            }
-            guard (context.state.taskViews?.count ?? 0) < 256 || context.state.taskViews?[signal.scope.id] != nil else {
-                throw CommunicationError.capacityExceeded
-            }
-            let prior = context.state.taskViews?[signal.scope.id]
-            var view = AgentTaskView(scope: signal.scope, content: content, terminal: true)
-            view.goal = event.goal ?? prior?.goal
+            let prior = context.state.peerReceipts[signal.scope.id]
+            var view = AssistantPeerReceipt(scope: signal.scope, content: content, terminal: true)
             view.originDialog = prior?.originDialog ?? origin
-            view.createdAt = prior?.createdAt ?? Date()
-            view.retainFacts(from: prior)
-            context.state.taskViews = context.state.taskViews ?? [:]
-            context.state.taskViews?[signal.scope.id] = view
+            try context.state.recordPeerReceipt(view)
             if let state = context.tasks.task(signal.scope.id)?.state,
                 ![.succeeded, .failed, .cancelled, .interrupted].contains(state)
             {
                 try context.tasks.report(signal, agent: signal.scope.executor)
             }
         }
-        if let view = (try await contextRepository.snapshot()).state.taskViews?[signal.scope.id] {
+        // Writer reports through send. A successful scope retirement is bookkeeping only.
+        if signal.scope.executor == .writer, signal.status == .succeeded { return }
+        if let view = (try await contextRepository.snapshot()).state.peerReceipts[signal.scope.id] {
             try await enqueuePeerTaskNotice(view, input: input)
         }
     }
 
-    static func peerTaskFacts(
-        from views: [String: AgentTaskView], dialog: String, budget: Int, templates: PromptTemplates
-    ) throws -> String {
-        let recent = views.values.filter { $0.originDialog == dialog && $0.facts?.isEmpty == false }
-            .sorted {
-                ($0.facts?.last?.receivedAt ?? .distantPast) > ($1.facts?.last?.receivedAt ?? .distantPast)
-            }
-            .prefix(2)
-        guard !recent.isEmpty else { return "" }
-        let heading = try templates.render("taskEventsHeading")
-        var block = heading
-        for view in recent {
-            var entries = view.facts?.map { ["event": $0.kind.rawValue, "text": $0.text] } ?? []
-            let fact = [
-                "agent": view.scope.executor.rawValue,
-                "artifactID": view.artifactID ?? "",
-                "goal": String((view.goal ?? view.event?.goal ?? "").prefix(120)),
-            ]
-            let header = String(decoding: try JSONEncoder().encode(fact), as: UTF8.self)
-            while !entries.isEmpty {
-                let events = String(decoding: try JSONEncoder().encode(entries), as: UTF8.self)
-                let line = try templates.render("taskEvent", variables: ["task": header, "events": events])
-                if block.utf8.count + line.utf8.count <= budget {
-                    block += line
-                    break
-                }
-                entries.removeFirst()
-            }
-        }
-        return block == heading ? "" : block
-    }
-
-    func enqueuePeerTaskNotice(_ view: AgentTaskView, input: AgentInput) async throws {
+    func enqueuePeerTaskNotice(_ view: AssistantPeerReceipt, input: AgentInput) async throws {
         guard let event = view.event, let originDialog = view.originDialog else { return }
         let noticeTurn = AgentTurn(id: event.eventID, ordinal: event.sequence)
         if fullDuplex {
@@ -144,18 +87,13 @@ extension AssistantChatWorker {
         }
         try await recordPeerTurn(id: event.eventID, text: view.text, originDialog: originDialog)
         guard presentsReply else { return }
-        if view.terminal {
-            peerNotices.removeAll {
-                $0.scopeID == view.scope.id && ($0.kind?.isMilestone == true || $0.kind == .userInput)
-            }
-        }
         let anchor = AgentInput(
             id: event.eventID, sessionID: input.sessionID, payload: input.payload, metadata: input.metadata,
             turn: noticeTurn)
         enqueuePeerTaskNotice(
             PeerTaskNotice(
-                input: anchor, scopeID: view.scope.id, originDialog: originDialog, kind: event.kind,
-                interactionID: view.interactionID, text: try Self.peerNoticeText(view.text, from: view.scope.executor)))
+                input: anchor, originDialog: originDialog,
+                text: try Self.peerNoticeText(view.text, from: view.scope.executor)))
     }
 
     static func peerNoticeText(_ text: String, from agent: AgentID) throws -> String {
@@ -174,8 +112,7 @@ extension AssistantChatWorker {
 
     func enqueuePeerTaskNotice(_ notice: PeerTaskNotice) {
         if peerNotices.count == 8 {
-            let index = peerNotices.firstIndex(where: { $0.kind?.isMilestone == true }) ?? peerNotices.startIndex
-            peerNotices.remove(at: index)
+            peerNotices.removeFirst()
             Logger(subsystem: "dev.mobileharness", category: "PeerTaskNotice").warning(
                 "Assistant Writer notice queue full")
         }
@@ -196,11 +133,6 @@ extension AssistantChatWorker {
             let snapshot = try await contextRepository.snapshot()
             try Task.checkCancellation()
             guard lifecycle == .running, snapshot.state.history.current.id == notice.originDialog else { return }
-            if notice.kind == .userInput || notice.kind?.isMilestone == true {
-                let view = snapshot.state.taskViews?[notice.scopeID]
-                guard view?.terminal == false else { return }
-                if notice.kind == .userInput, view?.interactionID != notice.interactionID { return }
-            }
             if !snapshot.state.speakingPolicy.enabled {
                 try await updateSpeakingFromHost(true)
             }

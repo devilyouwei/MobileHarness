@@ -28,7 +28,7 @@ flowchart LR
 | StorageCore | Root StorageFailure and Support contracts: IDs, classified snapshots, gates and errors; no project dependencies |
 | StorageFiles | Generic documents, controlled paths, bytes and directories; depends on Core |
 | StorageDatabase | Database lifecycle/ports and Workspaces file/index coordination; consumes domain contracts and Files |
-| StorageChat / StorageTasks | Conversation rounds, requests, summaries and delegation contracts; Chat consumes Tasks |
+| StorageChat / StorageTasks | Conversation rounds, requests, shared tasks and execution contracts; Chat consumes Tasks |
 | StorageMedia / StorageDevices | Media publication and device records; Media consumes Files |
 | StorageSQLite | Table-owned public contracts and GRDB operations selected by explicit sources, cross-table transactions and one shared pool; implements all database ports |
 
@@ -59,7 +59,7 @@ becomes memory-only success. Recovery records interrupted facts and never replay
 
 ## Persistence contracts
 
-[Database](Database/README.md) assembles thirteen tables, including invocation evidence. Assistant conversations, foreground tasks and complete messages are independent of Writer workspaces and delegation/message records; only communication and request logging are shared. Raw rounds survive task summary projection. Full HTTP request/response bytes (including SSE and images), parameters and generation metadata live in deletable logs. Clearing logs preserves business messages and results; lists/context do not load Base64. SQLiteSchema opens version 20261201 directly, upgrades 20261123 in place and rebuilds unrecognized versions. See [schema preparation](Database/README.md#schema-and-lifecycle). Credentials and models are outside this database.
+[Database](Database/README.md) assembles shared agent tasks, invocation evidence, communications, conversations, messages, workspace files, devices and listening records. A task is keyed by session and owner while active. Its terminal status distinguishes completion, cancellation and failure. Conversation rotation and request-log clearing do not delete task results.
 
 [Workspaces](Database/WriterWorkspaces/README.md) coordinates current filesystem source and SQL metadata. Writer-owned selection atomically binds a delegation to one workspace without moving existing messages; Storage validates persistence constraints without choosing the work from natural language.
 No source body or historical file version is stored in SQLite. [Files](Files/README.md) owns generic

@@ -43,12 +43,9 @@ public final class UIHomeContainer {
     public func presentModelPreparation(_ value: HomeModelPreparation) {
         guard admission.acceptsRetained(), value == .inactive || admission.acceptsLive() else { return }
         conversation.modelPreparation = value
-        if !value.isLoading { conversation.loadingExpression = false }
     }
     func invalidate() {
         conversation.modelPreparation = .inactive
-        conversation.loadingExpression = false
-        conversation.replyWaitingRequest = nil
         effectOwner.stop()
         expressionOwner.resetExpression()
         conversation.resetCaptions()
@@ -65,8 +62,6 @@ public final class UIHomeContainer {
         effectOwner.stopAndWait()
         await notices.stopPresentation()
         conversation.modelPreparation = .inactive
-        conversation.loadingExpression = false
-        conversation.replyWaitingRequest = nil
         conversation.isReady = false
         expressionOwner.resetExpression()
     }

@@ -21,7 +21,6 @@ extension AssistantChatWorker {
         guard !taskControlInProgress else { throw AssistantHistoryError.busy }
         taskControlInProgress = true
         defer { taskControlInProgress = false }
-        try await validateTaskContinuity(decisionID)
         try await applySpeakingPolicy(enabled, wakeCondition: wakeCondition, reply: input)
     }
 

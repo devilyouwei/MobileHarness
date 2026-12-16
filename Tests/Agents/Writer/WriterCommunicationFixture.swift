@@ -228,12 +228,6 @@ actor WriterEvaluationSink: Agent {
         outputs: [.communication])
     nonisolated let outputs = AsyncStream<OutputEnvelope> { $0.finish() }
     var signals: [AgentTaskSignal] = []
-    func receiveRequest(_ request: AgentProtocolRequest) throws -> AgentRequestReply {
-        guard case .custom(let message) = request.body, let question = message.content(as: AgentTaskQuestion.self)
-        else { throw CommunicationError.unsupportedContract }
-        signals.append(try question.content.signal(.progress, scope: question.scope))
-        return .init(requestID: request.input.id, reference: question.scope.id, state: "received")
-    }
     func start() {}
     func pause() {}
     func resume() {}
@@ -432,17 +426,18 @@ func writerPromptCase(
     let islandService = await IslandPresentationService(state: island)
     let vim = editingBackend == .vim ? VimService(workspace: artifacts) : nil
     var modules: [any CapabilityModule] = [
-        DelegationActionApp(), WorkspaceActionApp(editor: artifacts, vim: vim, renderer: host),
+        TaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: vim, renderer: host),
         EditorActionApp(workspace: artifacts), WebActionApp(workspaces: host),
         UIIsland(activities: IslandActivities(island: islandService)),
     ]
     if let vim { modules.append(VimActionApp(service: vim)) }
-    let assembly = try BehaviorAssembly(capabilityModules: modules)
+    let assembly = try BehaviorAssembly(capabilityModules: modules, rootFunctions: SystemActionApp.functions)
     let streaming: any ArtifactStreaming = if let vim { vim } else { artifacts }
     let writer = try WriterAgent(
         capabilityTree: fixtureCapabilityTree(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))),
         model: { ChatModel(capability: model, modelName: modelID) }, streaming: streaming, history: journal,
-        executions: records.writerExecutions, communications: records.agentMessages, editingBackend: editingBackend)
+        executions: records.writerExecutions, communications: records.agentMessages, editingBackend: editingBackend,
+        tasks: records.agentTasks)
     let sink = WriterEvaluationSink()
     let session = UUID().uuidString
     let manager = AgentManager()

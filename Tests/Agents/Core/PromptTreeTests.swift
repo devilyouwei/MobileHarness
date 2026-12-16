@@ -324,6 +324,120 @@ private actor ContextReadCounter {
     #expect(other.prompt.samples[SystemActionApp.globalStateProjection.declaration.path]?.facts == Data("{}".utf8))
 }
 
+@Test func unloadedXMLActionsUseInstalledSchemasWithoutExpandingToolGrants() throws {
+    let path = try #require(ActionIdentifier(path: "Media.play"))
+    let play = ActionDeclaration(
+        path: path, doc: "Play.",
+        parameters: [.init("mode", values: ["once", "repeat"]), .init("volume", type: .number, required: false)],
+        tagForm: .both)
+    let media = try ActionCapabilityNode(
+        path: "Media", summary: "Media",
+        children: ActionCapabilityNode.modules(for: "Media", actions: [play], states: []))
+    let root = try ActionCapabilityNode(path: "", summary: "System", children: [media])
+    let directory = try ActionCapabilityDirectory(root: root)
+    let view = try directory.project(.init())
+    let registry = try CapabilityRegistry(view: view, grants: CapabilityRegistry())
+    let manifest = try ActionTreePrompt(view: view).manifest
+    #expect(registry.actions.isEmpty && manifest.actions.isEmpty)
+    #expect(throws: GenerationError.unknownCapability) {
+        try registry.resolveTool("Media.play", arguments: ["mode": "once"])
+    }
+    var generator = AgentGenerator(capabilities: registry, manifest: manifest)
+    #expect(try generator.append("<Media.pl").isEmpty)
+    let pair = try generator.append(#"ay mode="once"></Media.play>"#).compactMap(\.actionCall)
+    #expect(pair.map(\.scope) == [.start, .end])
+    let other = try CapabilityRegistry(
+        view: ActionCapabilityDirectory(root: root).project(.init()), grants: CapabilityRegistry())
+    for call in pair {
+        #expect(registry.permits(call))
+        #expect(!other.permits(call))
+    }
+    #expect(try generator.append(#"<Media.play mode="bad"><Media.play mode="once">"#).isEmpty)
+    #expect(try generator.append("</Media.play>ignored<Media.play mode='once'/>").isEmpty)
+    var incomplete = generator
+    #expect(throws: GenerationError.incompleteDocument) { try incomplete.finish() }
+    let invalidPair = try generator.append("</Media.play>")
+    #expect(invalidPair == [.rejected(.init(kind: .action, alias: "Media.play", reason: .invalidParameters))])
+    let events = try generator.append(
+        #"<Media.play/><Media.play mode="bad"/><Media.play mode="once" volume="loud"/>"#
+            + #"<Media.play mode="once" extra="1"/><Media.missing/><Media.play mode="repeat"/>"#)
+    let failures = events.compactMap { event -> GenerationError? in
+        if case .rejected(let rejection) = event { return rejection.reason }
+        return nil
+    }
+    #expect(
+        failures == [
+            .invalidParameters, .invalidParameters, .invalidParameters, .invalidParameters, .unknownCapability,
+        ])
+    let valid = try #require(events.last?.actionCall)
+    #expect(valid.actionPath == path && registry.permits(valid))
+    #expect(try generator.finish().isEmpty)
+}
+
+@Test func exactActionAccessExpandsOnlyItsOwnerAndRespectsRequiredChildren() throws {
+    let fixture = WindowDirectory()
+    var selection = try fixture.selection(startup: ["UI.Window.focus"])
+    for path in ["UI.Window", "UI.Window.missing", "UI.Window.status", "load"] {
+        let changed = try selection.access(try #require(ActionIdentifier(path: path)))
+        #expect(!changed)
+    }
+    #expect(selection.selection.paths == ["UI.Window.focus"])
+    let loaded = try selection.access(fixture.focus.path)
+    #expect(loaded && selection.isLoaded("UI.Window") && !selection.isLoaded("UI"))
+    #expect(try selection.statePaths() == [fixture.status.declaration.path])
+    var inherited = try fixture.selection(required: ["Window"])
+    try inherited.load("UI")
+    for _ in 0..<7 { inherited.publish() }
+    let changed = try inherited.access(fixture.resize.path)
+    inherited.publish()
+    #expect(!changed && inherited.selection.paths == ["UI"])
+    try inherited.unload("UI")
+    #expect(!inherited.isLoaded("UI.Window"))
+}
+
+@Test func modelAccessOrdersTiesWithoutInventingVerifiedUses() throws {
+    let fixture = WindowDirectory()
+    var selection = try fixture.selection(maximumDynamicLoads: 2)
+    _ = try selection.access(fixture.focus.path)
+    try selection.load("UI.Toast")
+    _ = try selection.access(fixture.resize.path)
+    try selection.load("UI")
+    #expect(selection.selection.paths == ["UI", "UI.Window"])
+    try selection.load("UI.Toast")
+    #expect(selection.selection.paths == ["UI", "UI.Toast"])
+}
+
+@Test @MainActor func automaticLoadIsTransactionalAndFencedByThePublication() async throws {
+    let fixture = WindowDirectory()
+    let directory = try fixture.directory()
+    let registry = AgentPromptRegistry(fixtureCapabilityTree(directory))
+    try registry.open(session: "s")
+    let tree = try registry.tree(session: "s", role: "r", configuration: .init(startup: [], maximumDynamicLoads: 1))
+    let peer = try registry.tree(session: "s", role: "other", configuration: .init(startup: []))
+    try tree.load(path: "UI.Toast")
+    let first = try tree.prepare()
+    let revision = tree.revision
+    #expect(throws: GenerationError.limitExceeded) {
+        try tree.modelAccess(fixture.focus.path, publicationID: first.id) { _ in throw GenerationError.limitExceeded }
+    }
+    #expect(tree.revision == revision)
+    #expect(try tree.reference(at: "UI.Toast") == directory.reference(at: "UI.Toast"))
+    let current = try tree.prepare()
+    try tree.modelAccess(fixture.focus.path, publicationID: first.id) { _ in Issue.record("Stale publication") }
+    #expect(tree.revision == revision)
+    try tree.modelAccess(fixture.focus.path, publicationID: current.id) { _ in }
+    #expect(tree.revision == revision + 1)
+    #expect(try tree.reference(at: "UI.Window") == directory.reference(at: "UI.Window"))
+    #expect(try await registry.snapshot(of: current).manifest.action(at: fixture.focus.path) == nil)
+    #expect(try peer.prepare().selection.paths.isEmpty)
+    let next = try tree.prepare()
+    #expect(next.selection.paths == ["UI.Window"])
+    #expect(try await registry.snapshot(of: next).manifest.action(at: fixture.focus.path) != nil)
+    try tree.reset()
+    try tree.modelAccess(fixture.focus.path, publicationID: next.id) { _ in Issue.record("Retired publication") }
+    #expect(try tree.prepare().selection.paths.isEmpty)
+}
+
 @Test @MainActor func usageCountsVerifiedModelCallsAgainstTheirPublication() async throws {
     let fixture = WindowDirectory()
     let sessions = try AgentPromptRegistry(fixtureCapabilityTree(fixture.directory()))
@@ -351,8 +465,13 @@ private actor ContextReadCounter {
         #expect(!sessions.recordUse(of: invalid, manifest: manifest, publication: current))
     }
     _ = try await publish("first")
-    let (_, retained) = try await publish("first")
+    let (evicted, retained) = try await publish("first")
     #expect(retained.action(at: fixture.resize.path) == nil)
+    let registry = try CapabilityRegistry(view: evicted.view, grants: CapabilityRegistry())
+    var generator = AgentGenerator(capabilities: registry, manifest: retained)
+    let valid = try #require(generator.append(#"<UI.Window.resize width="1"/>"#).first?.actionCall)
+    #expect(registry.permits(valid))
+    #expect(!sessions.recordUse(of: valid, manifest: retained, publication: evicted))
     #expect(retained.nodes.contains { $0.path == "UI" && !$0.expanded })
 
     for _ in 1...6 { _ = try await publish("second") }
@@ -370,7 +489,7 @@ private actor ContextReadCounter {
     #expect(kept.action(at: fixture.resize.path) != nil)
 }
 
-/// Replay identical requests with fixed State values. Only explicit loads can reintroduce an evicted path.
+/// Replay identical explicit loads and verified uses with fixed State values.
 @Test @MainActor func promptWeightReplayMeasuresBytesAndReloads() async throws {
     let reads = ContextReadCounter()
     let nodes = try ["A", "B", "C"].map { name in
@@ -579,8 +698,64 @@ private actor ContextReadCounter {
         workflow.bindActionsStateLog(context: registry, role: role) { "shared" }
         await log.refreshStateVariables()
         let item = try #require(log.stateVariables.first { $0.path == "GlobalState" })
-        let json = try #require(item.value)
+        let json = item.value
         #expect(try JSONDecoder().decode([String: String].self, from: Data(json.utf8)) == ["owner": role.rawValue])
         await workflow.shutdown()
     }
+}
+
+@Test @MainActor func diagnosticStatePreservesJSONAndAttachedImagesOnlyWhileMounted() async throws {
+    let counter = ContextReadCounter()
+    let facts = ["none": "null", "empty": #""""#, "array": "[]", "object": "{}"]
+    var states = facts.map { name, json in
+        ReadOnlyAppState<Void>(
+            path: .init(domain: "Example", module: "", function: name), doc: name, schema: .string
+        ) { _ in .init(facts: Data(json.utf8)) }.bound(to: ())
+    }
+    let bytes = try [
+        compressionFixture(width: 32, height: 16),
+        compressionFixture(width: 32, height: 16, noise: true),
+    ]
+    states.append(
+        ReadOnlyAppState<Void>(
+            path: .init(domain: "Example", module: "", function: "screenshots"),
+            doc: "Captured images", schema: .array(.image)
+        ) { _ in
+            await counter.record("screenshots")
+            let images = bytes.enumerated().map { index, data in
+                ContextImage(id: "image_\(index)", width: 32, height: 16, data: data)
+            }
+            return .init(facts: Data("[1,2]".utf8), images: images)
+        }.bound(to: ()))
+    states.append(
+        ReadOnlyAppState<Void>(
+            path: .init(domain: "Example", module: "", function: "broken"), doc: "Broken", schema: .string
+        ) { _ in throw NodeError.unavailable }.bound(to: ()))
+    let app = try ActionCapabilityNode(
+        path: "Example", summary: "Example",
+        children: ActionCapabilityNode.modules(for: "Example", actions: [], states: states))
+    let root = try ActionCapabilityNode(
+        path: "", summary: "System", actions: SystemActionApp.contextCommands, children: [app])
+    let registry = try AgentPromptRegistry(fixtureCapabilityTree(ActionCapabilityDirectory(root: root)))
+    try registry.open(session: "s")
+    let tree = try registry.tree(session: "s", role: AgentID.assistant.rawValue, configuration: .init(startup: []))
+    let log = RuntimeLogState()
+    let workflow = AgentRuntimeLogWorkflow(log: log)
+    workflow.bindActionsStateLog(context: registry, role: .assistant) { "s" }
+    try tree.load(path: "Example")
+    let revision = tree.revision
+    await log.refreshStateVariables()
+    #expect(tree.revision == revision)
+    for (name, json) in facts {
+        #expect(log.stateVariables.first { $0.path == "Example." + name }?.value == json)
+    }
+    let screenshots = try #require(log.stateVariables.first { $0.path == "Example.screenshots" })
+    #expect(screenshots.images == bytes)
+    #expect(try JSONDecoder().decode([Int].self, from: Data(screenshots.value.utf8)) == [1, 2])
+    #expect(log.stateVariables.first { $0.path == "Example.broken" }?.isFailure == true)
+    try tree.unload(path: "Example")
+    await log.refreshStateVariables()
+    #expect(log.stateVariables.isEmpty)
+    #expect(await counter.snapshot() == ["screenshots": 1])
+    await workflow.shutdown()
 }

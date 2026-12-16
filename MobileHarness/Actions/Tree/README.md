@@ -19,7 +19,7 @@ System ("")
 ├── wait         [scheduled action]
 ├── send         [scheduled action, requires a peer messaging port]
 ├── GlobalState  [session state]
-└── Album, Editor, Avatar, Camera, Delegation, Device, Diagnostics, Expression,
+└── Album, Editor, Avatar, Camera, Device, Diagnostics, Expression,
     History, NexArm, Settings, Speech, Task, UI, Vim, Vision, Web, Workspace  [direct App nodes when bound]
 ```
 
@@ -142,9 +142,6 @@ System ("")
 │   ├── stopRecording  [action]
 │   ├── takePhoto  [action]
 │   └── unloadPreviewImage  [action]
-├── Delegation
-│   ├── ask  [action]
-│   └── finish  [action]
 ├── Device
 │   ├── accessibility  [state]
 │   ├── applicationLanguage  [state]
@@ -164,9 +161,7 @@ System ("")
 ├── Expression
 │   ├── current  [state]
 │   ├── express  [action]
-│   ├── setExpression  [action]
-│   ├── setLoading  [action]
-│   └── setReplyWaiting  [action]
+│   └── setExpression  [action]
 ├── History
 │   ├── clearLogs  [action]
 │   ├── delete  [action]
@@ -292,8 +287,8 @@ System ("")
 │   ├── statusChanged  [event]
 │   └── update  [host]
 ├── Task
-│   ├── begin  [action]
-│   ├── current  [state]
+│   ├── update  [action]
+│   ├── list  [state]
 │   └── finish  [action]
 ├── UI
 │   ├── Island
@@ -389,7 +384,7 @@ System ("")
 
 ## Ownership and source layout
 
-[Delegation](Delegation/README.md) owns delegated question and completion requests. [Workspace](Workspace/README.md) coordinates editing and rendering services for authorized assignments.
+[Task](Task/README.md) owns the shared task contract. System.send carries questions and reports. [Workspace](Workspace/README.md) coordinates editing and rendering services for authorized assignments.
 
 The Tree root owns SystemActions.swift, SystemActionApp.swift, the System send port and Resources/. Domain ports used by the host live with the Node that defines their meaning. Package.swift selects these files for FunctionContracts so callers retain the same import. Each shipped child Node has a directory matching its declared path, including [Speech.Playback](Speech/Playback/) and [Speech.Detection](Speech/Detection/). Shared App services live at the App directory root. Editor and Vim each retain a Files child for file operations; Settings groups Bluetooth, Models and Provider into three independently loadable children. Album has one public Node and owns its native views in a private Presentation directory. The entry class co-locates annotated Action and State methods, their local names and injected implementation dependencies. Commands.swift files implement grouped operations. Readings.swift files read native/business observations and define reflected value structures. Other files own business lifetimes, media, resource arbitration and native adapters. Source filenames carry no runtime identity.
 
@@ -426,7 +421,8 @@ Editor/
       Instructions.zh-Hans.md
 Task/
   TaskActionApp.swift
-  ForegroundTaskJournal.swift
+  AgentTaskAccess.swift
+  TaskPresentation.swift
   Resources/
     Task.xcstrings
     Instructions.en.md

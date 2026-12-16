@@ -1,14 +1,19 @@
 import FunctionContracts
 
 /// Used only while sampling. Publications retain values, never these ports.
-struct PrivateStateReaders: Sendable {
-    let tasks: (any ForegroundTaskAccess)?
+package struct PrivateStateReaders: Sendable {
+    let tasks: (any AgentTaskAccess)?
     let speaking: (any SpeakingPolicyAccess)?
 
-    @MainActor func sample(_ state: BoundAppState) async throws -> MultimodalContextSnapshot {
+    package init(tasks: (any AgentTaskAccess)?, speaking: (any SpeakingPolicyAccess)?) {
+        self.tasks = tasks
+        self.speaking = speaking
+    }
+
+    @MainActor package func sample(_ state: BoundAppState) async throws -> MultimodalContextSnapshot {
         switch state.declaration.path {
-        case TaskActionApp.Requests.States.current.path:
-            if let tasks { return try await ActionStateProjection.snapshot(tasks.currentTask()) }
+        case TaskActionApp.Requests.States.list.path:
+            if let tasks { return try await ActionStateProjection.snapshot(tasks.activeTasks()) }
         case Speech.States.speaking.path:
             if let speaking { return try await ActionStateProjection.snapshot(speaking.speakingPolicy()) }
         default: break
@@ -31,11 +36,11 @@ extension RootChannel {
     public func read(_ key: StateKey<TaskActionApp.Requests, MultimodalContextSnapshot>) async throws
         -> MultimodalContextSnapshot
     {
-        guard key.path == TaskActionApp.Requests.States.current.path else { throw NodeError.unsupported }
+        guard key.path == TaskActionApp.Requests.States.list.path else { throw NodeError.unsupported }
         let validate = try stateValidator()
         try bindings.requireState(key.path)
         guard let source = try bindings.snapshot().tasks else { throw DependencySlot.tasks.missing }
-        let value = try await ActionStateProjection.snapshot(source.currentTask())
+        let value = try await ActionStateProjection.snapshot(source.activeTasks())
         try validate()
         return value
     }
@@ -64,7 +69,7 @@ extension RootChannel {
             try bindings.requireState(path)
             let source: ActionStateChanges?
             switch path {
-            case TaskActionApp.Requests.States.current.path: source = ports.tasks?.foregroundTaskChanges
+            case TaskActionApp.Requests.States.list.path: source = ports.tasks?.taskChanges
             case Speech.States.speaking.path: source = ports.speaking?.speakingPolicyChanges
             default: throw ActionStateObservationError.unknownState(path)
             }

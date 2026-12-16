@@ -162,6 +162,8 @@ actor ObservationRecorder: Agent {
     let reject: Bool
     let blockText: String?
     let ownedExecutions: (any WriterExecutionRepository)?
+    private var activeReference: String?
+    func routeFollowUps(to reference: String) { activeReference = reference }
     nonisolated let admissions = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingOldest(16))
     init(id: String, reject: Bool = false, blockText: String? = nil, executions: (any WriterExecutionRepository)? = nil)
     {
@@ -181,6 +183,9 @@ actor ObservationRecorder: Agent {
     }
     func receiveRequest(_ request: AgentProtocolRequest) async throws -> AgentRequestReply {
         try await receive(request.input)
+        if let activeReference {
+            return .init(requestID: request.input.id, reference: activeReference, state: "answered")
+        }
         return .init(requestID: request.input.id, reference: request.input.id)
     }
     func receive(_ input: AgentInput) async throws {
@@ -199,10 +204,10 @@ actor ObservationRecorder: Agent {
             let payload = try JSONDecoder().decode([String: String].self, from: signal.data)
             _ = try await ownedExecutions.beginRequest(
                 delegateID: signal.scope.id, workspaceID: payload["workspaceID"],
-                goal: payload["goal"] ?? signal.goal ?? payload["request"] ?? "",
                 input: signal.scope.executor == .writer
-                    ? payload["request"] ?? "" : String(decoding: signal.data, as: UTF8.self),
-                sourceDialog: nil, agent: signal.scope.executor.rawValue)
+                    ? payload["request"] ?? payload["goal"] ?? signal.goal ?? ""
+                    : String(decoding: signal.data, as: UTF8.self),
+                agent: signal.scope.executor.rawValue)
         }
         inputs.append(input)
     }
@@ -493,8 +498,7 @@ extension LiveRuntimeTests {
     #expect(policy.sendChannel(for: NewConversationRequest.contract, from: .applicationControl) == "conversation.new")
     #expect(policy.sendChannel(for: UserTextInput.contract, from: .applicationControl) == nil)
     #expect(policy.sendChannel(for: ListeningPolicyChange.contract, from: .speechPerception) == nil)
-    #expect(Set(assistant.requests) == [NewConversationRequest.contract, AgentTaskQuestion.contract])
-    #expect(policy.sendChannel(for: AgentTaskQuestion.contract, from: .writer) == "agent.task.ask")
+    #expect(Set(assistant.requests) == [NewConversationRequest.contract])
     #expect(
         try AgentConfigurations.load(named: "Assistant").restrictingCommunication(to: [], contracts: policy.contracts)
             .executionFeedback == [

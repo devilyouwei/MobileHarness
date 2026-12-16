@@ -9,8 +9,6 @@ import StorageCore
 import StorageTasks
 import UI
 
-import struct Actions.ForegroundTaskJournal
-
 struct AssistantChatRoundFailure: Error, CustomStringConvertible {
     let cause: any Error
     let cleanup: String
@@ -25,8 +23,6 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
 
     public nonisolated let descriptor: AgentDescriptor
     public nonisolated let outputs: AsyncStream<OutputEnvelope>
-    public nonisolated let taskUpdates: AsyncStream<ForegroundTaskJournal>
-    let taskContinuation: AsyncStream<ForegroundTaskJournal>.Continuation
 
     private(set) var speechOutput: (any AssistantSpeechProducing)?
     public func bindSpeechOutput(_ value: any AssistantSpeechProducing) throws {
@@ -34,7 +30,6 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         speechOutput = value
     }
 
-    let taskRecords: (any AssistantTaskRepository)?
     let communications: (any AgentMessageRepository)?
     func requireCommunications() throws -> any AgentMessageRepository {
         guard let communications else { throw RecordStorageError.notReady }
@@ -42,9 +37,16 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     }
     var taskControlInProgress = false
     var triggerWorkActive = false
-    lazy var invocationPorts = AssistantInvocationPorts(self)
+    var taskSessions: Set<String> = []
+    var invocationPorts: AssistantInvocationPorts<State>?
+    func ports(for session: String) -> AssistantInvocationPorts<State> {
+        if let invocationPorts, invocationPorts.session == session { return invocationPorts }
+        let ports = AssistantInvocationPorts(self, session: session)
+        invocationPorts = ports
+        return ports
+    }
     let speakingPolicyChanges: ActionStateChanges?
-    let foregroundTaskChanges: ActionStateChanges?
+    let taskPublication: AgentTaskPublication?
     let inputAdmission = AgentAdmissionGate(capacity: 32)
     let contextRepository: AgentContextRepository<State>
     let contextBuilder = AssistantChatRequestBuilder<State>()
@@ -319,18 +321,14 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var cancelledAdmissions: Set<String> = []
     struct ContinuationRound: Sendable {
         let request: ChatRequest
-        let ordinal: Int
         let budget: AgentTaskBudget
         let protectedSuffixCount: Int
-        let readyAt: Date
+        var joinedIDs: [String] = []
         let capability: any ChatCapability
-        let requestTaskID: String?
-        let nativeResults: [ChatMessage]
         let actionObservations: String?
         let language: String
     }
     var continuationRounds: [String: ContinuationRound] = [:]
-    var currentOrdinal = 0
 
     var processed = 0
     let capacity: Int
@@ -373,9 +371,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         let userIntent: String
         let chat: any ChatCapability
         let generationError: (any Error)?
-        let ordinal: Int
         let budget: AgentTaskBudget?
-        let requestTaskID: String?
         let catalog: CapabilityRegistry
         var calls: [RoundCall]
         var receipt: ExecutionEnd?
@@ -396,7 +392,6 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var openingRound: AsyncThrowingStream<Void, any Error>.Continuation?
     var collectingRound: Task<String, any Error>?
     var generationCalls = 0
-    var roundSuffixCount = 1
     var budget: AgentTaskBudget?
     var resultBytes = 0
     var feedbackFailure: String?
@@ -405,16 +400,13 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var foregroundInteraction: String?
     let presentsReply: Bool
     var replyInputs: Set<String> = []
-    var inputInteractions: [String: [AgentTaskView]] = [:]
+    var inputInteractions: [String: [AssistantPeerReceipt]] = [:]
     var immediateInputs: Set<String> = []
     var routingWorkers: [String: Task<Void, Never>] = [:]
     var routingSessions: [String: String] = [:]
     struct PeerTaskNotice {
         let input: AgentInput
-        let scopeID: String
         let originDialog: String
-        let kind: AgentTaskEvent.Kind?
-        let interactionID: String?
         let text: String
     }
     var peerNotices: [PeerTaskNotice] = []
@@ -422,18 +414,11 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
 
     // Beginning the model-generated reply must be scheduled before its captions on the Avatar channel.
     static var beginReply: InternalAction { InternalAction(Nodes.Avatar.Members.beginReplyTurn) }
-    var activeReplyWaitingID: String?
-    var replyPresentation: (@Sendable (Bool) async -> Void)?
-    /// Generic request-latency facts. The role owns content and calls its own presentation tools.
-    var deliverWaitingTool: (@Sendable (OutputEnvelope) async -> Void)?
-    func bindReplyWaiting(
-        deliver: (@Sendable (OutputEnvelope) async -> Void)? = nil,
-        _ callback: @escaping @Sendable (Bool) async -> Void
-    ) {
-        deliverWaitingTool = deliver
-        replyPresentation = callback
+    var inferenceIndicatorID: String?
+    var inferenceActivity: (@Sendable (Bool) async -> Void)?
+    func bindInferenceActivity(_ callback: @escaping @Sendable (Bool) async -> Void) {
+        inferenceActivity = callback
     }
-    static var replyWaiting: InternalTool { InternalTool(Nodes.Expression.Members.setReplyWaiting) }
     static var playback: InternalAction { InternalAction(Speech.Playback.Members.speak, required: ["audioID"]) }
     static var wakePlayback: InternalTool {
         InternalTool(Speech.Playback.Members.speak, required: ["fileID"], optional: [])
@@ -475,13 +460,13 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         modelName: @escaping @Sendable () async throws -> String = { "Unspecified model" },
         context: AgentContextRepository<State>,
         speakingPolicyChanges: ActionStateChanges? = nil,
-        foregroundTaskChanges: ActionStateChanges? = nil,
+        taskPublication: AgentTaskPublication? = nil,
         capabilities: CapabilityRegistry? = nil,
         language: @escaping @Sendable () -> String = { "en" }
     ) throws {
         self.inputQueueStatus = inputQueueStatus
         self.speakingPolicyChanges = speakingPolicyChanges
-        self.foregroundTaskChanges = foregroundTaskChanges
+        self.taskPublication = taskPublication
         self.fullDuplex = fullDuplex
         self.inputDecision = inputDecision
         self.decisionLog = decisionLog
@@ -496,9 +481,6 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         guard (1...8191).contains(capacity), (1...8192).contains(outputCapacity) else {
             throw CommunicationError.invalidPayload
         }
-        let taskStream = AsyncStream<ForegroundTaskJournal>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        taskUpdates = taskStream.stream
-        taskContinuation = taskStream.continuation
         self.promptRegistry = promptRegistry
         self.presentsReply = presentsReply
         queue = try SignalInbox(capacity: capacity + 1)
@@ -530,7 +512,6 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
                 throw RecordStorageError.invalidRecord
             }
         }
-        taskRecords = promptRegistry != nil ? conversations.tasks : nil
         self.communicationPolicy = configuration.communication
         let labels = try InterruptionKeywordPolicy.load()
         self.allowsInterruptionKeyword = allowsInterruptionKeyword ?? { label, _ in labels.contains(label) }
@@ -568,7 +549,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
                     !model.internalActions.contains { $0.path == grant.path }
                 },
             internalTools: [
-                wakePlayback, playbackVolume, replyWaiting,
+                wakePlayback, playbackVolume,
                 InternalTool(Speech.Playback.Members.speak, required: ["audioID"], optional: []),
                 InternalTool(Nodes.Avatar.Members.beginReplyTurn), InternalTool(Nodes.Avatar.Members.print),
             ].filter { grant in

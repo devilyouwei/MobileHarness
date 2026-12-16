@@ -99,12 +99,11 @@ import Testing
 }
 
 @Test(.actionCatalog) func delegationToolUsesOnlyInstalledBusinessArguments() throws {
-    let registry = try AgentConfigurations.registry([.init(path: "Delegation.ask", alias: "ask")], root: .tool)
-    let parameters = DelegationActionApp.finishDeclaration.toolContext.parameters
-    #expect(parameters.properties["outcome"]?.enum == ["artifact", "explanation", "declined", "cancelled"])
+    let registry = try AgentConfigurations.registry([.init(path: "Task.update", alias: "ask")], root: .tool)
+    let parameters = TaskActionApp.finishDeclaration.toolContext.parameters
     #expect(parameters.required == ["summary"])
-    #expect(registry.tools.map(\.path) == ["Delegation.ask"])
-    #expect(registry.tools.first?.requiredParameters == ["question"])
+    #expect(registry.tools.map(\.path) == ["Task.update"])
+    #expect(registry.tools.first?.requiredParameters == ["text"])
     #expect(registry.tools.first?.optionalParameters.isEmpty == true)
     #expect(throws: AgentConfigurationError.self) {
         try AgentConfigurations.registry([.init(path: "Agent.Writer.ask", alias: "ask")], root: .tool)

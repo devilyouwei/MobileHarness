@@ -109,14 +109,12 @@ public actor VisionPerceptionAgent: Agent {
     public func pause() async throws {
         await stopUIInputs()
         guard lifecycle == .running else { throw HarnessError.invalidTransition }
-        await taskCoordinator.pause()
         lifecycle = .paused
     }
 
     public func resume() async throws {
         guard lifecycle == .paused else { throw HarnessError.invalidTransition }
         await stopUIInputs()
-        await taskCoordinator.resume()
         lifecycle = .running
         try await startUIInputs()
     }

@@ -74,9 +74,9 @@ extension AssistantChatWorker {
             .result, scope: scope, status: status ?? (result.isError ? .failed : .succeeded))
         try await contextRepository.update {
             try $0.tasks.report(signal, agent: State.agentID)
-            $0.state.taskViews?[scope.id]?.terminal = true
-            $0.state.taskViews?[scope.id]?.stage = .completed
-            $0.state.taskViews?[scope.id]?.text = content.text
+            $0.state.peerReceipts[scope.id]?.terminal = true
+            $0.state.peerReceipts[scope.id]?.stage = .completed
+            $0.state.peerReceipts[scope.id]?.text = content.text
         }
         let report = try await communicate(signal.message(), parent: input, to: scope.requester)
         guard report.publicationAccepted == true, report.failure == nil else {
@@ -94,8 +94,7 @@ extension AssistantChatWorker {
         let content: AgentTaskContent
         if signal.kind == .cancel {
             content = try AgentTaskContent(
-                text: (try AgentPrompts.text("Assistant/CommunicationContext", "stopped")),
-                stage: signal.kind == .result ? .completed : .running)
+                text: (try AgentPrompts.text("Assistant/CommunicationContext", "stopped")), stage: .running)
         } else if signal.scope.execution == .background && signal.businessContract != AgentTaskContent.contract {
             guard signal.kind == .progress || signal.kind == .result else {
                 throw CommunicationError.unsupportedContract
@@ -110,7 +109,7 @@ extension AssistantChatWorker {
         } else {
             content = try AgentTaskContent.decode(signal)
         }
-        let prior = (try await contextRepository.snapshot()).state.taskViews?[signal.scope.id]
+        let prior = (try await contextRepository.snapshot()).state.peerReceipts[signal.scope.id]
         if signal.kind == .input, signal.scope.execution == .foreground, prior?.stage == .waitingUser {
             guard content.interactionID == prior?.interactionID, content.artifactID == prior?.artifactID
             else { throw CommunicationError.scopeClosed }
@@ -120,14 +119,8 @@ extension AssistantChatWorker {
             consumed: true, retainingLast: 4096
         ) { context in
             try context.tasks.accept(signal, input: input, agent: State.agentID)
-            var views = context.state.taskViews ?? [:]
-            views[signal.scope.id] = AgentTaskView(
-                scope: signal.scope, content: content, terminal: signal.kind == .result)
-            if signal.scope.execution == .background {
-                views[signal.scope.id]?.goal = prior?.goal ?? signal.goal
-                views[signal.scope.id]?.createdAt = prior?.createdAt
-            }
-            context.state.taskViews = views
+            try context.state.recordPeerReceipt(
+                AssistantPeerReceipt(scope: signal.scope, content: content, terminal: signal.kind == .result))
         }
         if signal.scope.execution == .background {
             if fullDuplex, signal.kind == .progress || signal.kind == .result {
@@ -234,7 +227,7 @@ extension AssistantChatWorker {
 
     func activateNextInteraction(parent: AgentInput) async throws {
         guard foregroundInteraction == nil, let id = pendingInteractions.first,
-            let view = (try await contextRepository.snapshot()).state.taskViews?[id], !view.terminal
+            let view = (try await contextRepository.snapshot()).state.peerReceipts[id], !view.terminal
         else { return }
         foregroundInteraction = id
         let content = try AgentTaskContent(
@@ -251,8 +244,8 @@ extension AssistantChatWorker {
     func completeTaskDecision(_ input: AgentInput) async throws {
         guard let scope = input.taskScope else { return }
         let snapshot = try await contextRepository.snapshot()
-        if snapshot.state.taskViews?[scope.id]?.stage == .waitingUser
-            || snapshot.state.taskViews?[scope.id]?.terminal == true
+        if snapshot.state.peerReceipts[scope.id]?.stage == .waitingUser
+            || snapshot.state.peerReceipts[scope.id]?.terminal == true
         {
             return
         }
@@ -268,7 +261,7 @@ extension AssistantChatWorker {
 
     func releaseDelegations(parent: AgentInput) async throws {
         let snapshot = try await contextRepository.snapshot()
-        for view in (snapshot.state.taskViews ?? [:]).values
+        for view in snapshot.state.peerReceipts.values
         where view.scope.parentID == parent.id && !view.terminal
             && State.commitDependentTargets.contains(view.scope.executor)
             && !snapshot.records.contains(where: { $0.taskID == view.scope.id && $0.kind == "delegation.released" })
@@ -289,7 +282,7 @@ extension AssistantChatWorker {
     func forwardDirectedInput(_ intent: AgentTaskInputIntent, input: AgentInput) async throws {
         guard lifecycle == .running, input.metadata.origin == .local, input.metadata.source == "user",
             input.metadata.incarnation == nil,
-            let view = (try await contextRepository.snapshot()).state.taskViews?[intent.taskID],
+            let view = (try await contextRepository.snapshot()).state.peerReceipts[intent.taskID],
             !view.terminal, view.scope.sessionID == input.sessionID, view.stage == .waitingUser,
             view.interactionID == intent.interactionID, view.artifactID == intent.artifactID,
             routingWorkers.count < 32

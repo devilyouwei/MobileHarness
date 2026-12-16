@@ -6,7 +6,7 @@ This directory owns [ExpressionTypes](ExpressionTypes.swift). These public contr
 
 ## Responsibility and interfaces
 
-ExpressionActionApp is the root Node and runtime owner for express, setExpression, setReplyWaiting and setLoading. Its canonical paths are Expression.express and its peer commands. It declares no startup or resident defaults; Agent configuration selects loading.
+ExpressionActionApp exposes two Actions, `Expression.express` for a temporary reaction and `Expression.setExpression` for the persistent base. Agents choose when to include the Node in a prompt.
 
 ```mermaid
 flowchart LR
@@ -30,9 +30,9 @@ flowchart TD
 
 The class in [ExpressionActionApp.swift](ExpressionActionApp.swift) co-locates annotated Actions and private lifecycle helpers. The bounded owner map permits nested overlays without sharing a mutable current value across channels. Failed opening clears its value and joins restoration. Primary and cleanup failures remain separate evidence.
 
-[ExpressionCapabilities](ExpressionCapabilities.swift) defines the expression and loading ports. [ExpressionPresentation](ExpressionPresentation.swift) applies updates to the renderer using the [native eye expression mapping](EyeExpression.swift). Request-wait ordering and loading revisions belong to this app. Both commands report acceptance of Island feedback independently of eye animation completion. Caption/voice/gaze presentation belongs to Avatar; the expression app has no dependency on its implementation. Composition supplies an existing voice presentation connection and the native expression renderer.
+[ExpressionCapabilities](ExpressionCapabilities.swift) defines the expression port. [ExpressionPresentation](ExpressionPresentation.swift) forwards effects through the current voice connection. The [native mapping](EyeExpression.swift) translates the semantic eye expressions. Avatar owns captions, voice feedback and gaze. Progress indicators belong to [Island](../../../UI/Components/Island/README.md).
 
-[Resources](Resources) owns bilingual atomic documentation. [Instructions](Resources/Instructions.en.md) teaches transient, persistent and paired use. State reads and loading have no rendering side effect.
+[Resources](Resources) owns bilingual documentation. [Instructions](Resources/Instructions.en.md) teaches transient, persistent and paired use. Both Actions derive their allowed values from the same emotion enum. Only the persistent Action accepts `clear`. When both Actions are visible, its parameter refers to the choices printed for `express`.
 
 ## Public State observations
 

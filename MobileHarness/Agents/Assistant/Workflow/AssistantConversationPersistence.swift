@@ -7,13 +7,11 @@ import StorageCore
 import StorageTasks
 import UI
 
-import struct Actions.ForegroundTaskJournal
-
 /// Live Agent state stays in memory; normalized SQLite rows are the durable business facts.
 public enum AssistantConversationStorage {
     public static func store(
         repository: AgentContextRepository<AssistantContextState>, messages: any AssistantMessageRepository,
-        tasks: any AssistantTaskRepository & AssistantTaskSummaryRepository,
+        tasks: any AgentTaskRepository,
         conversations: any AssistantConversationRepository, logs: any ModelRequestLogRepository
     ) throws
         -> AssistantHistoryStore
@@ -22,11 +20,6 @@ public enum AssistantConversationStorage {
             repository: messages, tasks: tasks, conversations: conversations, logs: logs)
         return AssistantHistoryStore(
             contextIdentity: repository.scopeID, records: records,
-            canArchive: {
-                guard try await repository.snapshot().state.taskState?.activeTaskID == nil else {
-                    throw CommunicationError.scopeClosed
-                }
-            },
             restore: { history in
                 try await repository.update { $0.state.history = history }
             },
@@ -60,41 +53,11 @@ extension AssistantChatWorker {
             expecting: history.token, model: name)
     }
 
-    func finishLocalDecision(
-        input: AgentInput, finishRequested: Bool = true, interrupted: Bool = false, taskBoundaryOnly: Bool = false
-    ) async throws {
-        guard taskRecords != nil else { return }
-        let completed = try await contextRepository.transaction { context -> ForegroundTaskJournal.TaskRecord? in
-            guard var tasks = context.state.taskState,
-                tasks.activeTaskID == nil || tasks.taskID(for: input.id) == tasks.activeTaskID
-            else {
-                return nil
-            }
-            let activeTaskID = tasks.activeTaskID
-            if interrupted {
-                try tasks.settleTask(finishRequested: false)
-            } else if taskBoundaryOnly {
-                try tasks.settleTask()
-            } else {
-                try tasks.settleTask(finishRequested: finishRequested)
-            }
-            context.state.taskState = tasks
-            context.state.reconcileTaskCompressions()
-            return tasks.tasks.first { $0.id == activeTaskID && $0.status == "completed" }
-        }
-        if let completed {
-            try await taskRecords?.endTask(
-                completed.id, status: "completed", failure: nil, finishedAt: completed.updatedAt ?? Date())
-        }
-        if let tasks = try await contextRepository.snapshot().state.taskState {
-            await publishTaskState(tasks)
-        }
-    }
-    func decisionMetadata(tasks: ForegroundTaskJournal?, states: [String]? = nil)
+    func decisionMetadata(states: [String]? = nil)
         throws
         -> AssistantDecisionMetadata?
     {
-        guard let tasks else { return nil }
+        guard promptRegistry != nil else { return nil }
         guard let registry = requestCatalog else { throw HarnessError.invalidTransition }
         let catalog: [String: Any] = [
             "actions": registry.actions.map {
@@ -115,12 +78,9 @@ extension AssistantChatWorker {
             },
         ]
         var metadata = AssistantDecisionMetadata(
-            taskID: tasks.activeTaskID,
-            mode: tasks.mode,
+            mode: "default",
             catalogJSON: String(
-                decoding: try JSONSerialization.data(withJSONObject: catalog, options: [.sortedKeys]), as: UTF8.self),
-            taskGoal: tasks.tasks.first(where: { $0.id == tasks.activeTaskID })?.goal,
-            execution: tasks.activeTaskID == nil ? nil : "foreground")
+                decoding: try JSONSerialization.data(withJSONObject: catalog, options: [.sortedKeys]), as: UTF8.self))
         metadata.states = states
         return metadata
     }

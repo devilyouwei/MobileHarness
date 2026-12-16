@@ -7,13 +7,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Set expressions and loading feedback."
+            "value": "Show temporary or persistent eye expressions."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "设置表情和加载反馈。"
+            "value": "显示临时或持续表情。"
           }
         }
       }
@@ -120,40 +120,6 @@
         }
       }
     },
-    "express.parameters.emotion.constraints": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exactly one of: closed, smile, happy, laugh, thinking, confused, surprised, sad, love, angry, scared, playful. clear is invalid; use setExpression for persistent state or clearing."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "可选 closed、smile、happy、laugh、thinking、confused、surprised、sad、love、angry、scared、playful。设置或清除持久表情请使用 setExpression。"
-          }
-        }
-      }
-    },
-    "express.parameters.emotion.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The emotion expressed by the two animated blue eyes; closed smoothly closes both eyelids. No emoji or text glyphs."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前目录支持的表情。"
-          }
-        }
-      }
-    },
     "express.title": {
       "extractionState": "manual",
       "localizations": {
@@ -194,13 +160,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Set the persistent base eye expression until replaced, cleared or reset on new user speech. Completes on state acceptance, not animation completion. Repeating the same emotion is idempotent."
+            "value": "Set the base expression until replaced, cleared or reset by new user speech. Returns when accepted."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "设置持续表情或清除为当前中性姿态。"
+            "value": "设置持续表情，直到被替换、清除或用户再次说话。设置生效即返回。"
           }
         }
       }
@@ -211,30 +177,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exactly one of: clear, closed, smile, happy, laugh, thinking, confused, surprised, sad, love, angry, scared, playful. clear resets the base to neutral."
+            "value": "Same as `Expression.express`, plus `clear` to reset to neutral."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "可选 clear、closed、smile、happy、laugh、thinking、confused、surprised、sad、love、angry、scared、playful。clear 将基础表情恢复为中性。"
-          }
-        }
-      }
-    },
-    "setExpression.parameters.emotion.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The emotion expressed by the two animated blue eyes; closed smoothly closes both eyelids. No emoji or text glyphs."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前目录支持的表情。"
+            "value": "与 `Expression.express` 相同，另可用 `clear` 恢复中性表情。"
           }
         }
       }
@@ -252,108 +201,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "设置持久表情"
-          }
-        }
-      }
-    },
-    "setLoading.completion": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Island loading state is accepted without waiting for model preparation."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已接受灵动岛加载状态，无需等待模型准备完成。"
-          }
-        }
-      }
-    },
-    "setLoading.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show or clear the Island loading indicator while resources are being prepared (enabled and a positive revision)."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "按 enabled 和正整数 revision，在资源准备期间显示或清除灵动岛加载指示器。"
-          }
-        }
-      }
-    },
-    "setLoading.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Island loading"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "灵动岛加载"
-          }
-        }
-      }
-    },
-    "setReplyWaiting.completion": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Request waiting state is accepted; the animation loop is not joined."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已接受请求等待状态，动画循环可继续。"
-          }
-        }
-      }
-    },
-    "setReplyWaiting.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show or clear the Island waiting indicator for one request while its reply is pending (enabled and requestID)."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "按 enabled 和 requestID，在等待该请求的回复期间显示或清除灵动岛等待指示器。"
-          }
-        }
-      }
-    },
-    "setReplyWaiting.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Request wait"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "等待请求"
           }
         }
       }

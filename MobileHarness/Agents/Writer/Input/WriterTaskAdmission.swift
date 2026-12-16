@@ -15,8 +15,8 @@ extension WriterAgent {
                 active.metadata.incarnation == input.metadata.incarnation || waiting[scope.id] != nil,
                 let request = requests[scope.id]
             else { throw WriterToolFailure("Writer is working on another assignment.") }
-            guard !cancelling.contains(scope.id), cancellationAdmissions[scope.id] == nil,
-                !finalizing.contains(scope.id)
+            guard cancellationReasons[scope.id] == nil, cancellationAdmissions[scope.id] == nil,
+                finalizing[scope.id] == nil
             else { throw WriterToolFailure("Writer is finishing the current assignment. Wait for cleanup.") }
             let question = waiting[scope.id]
             if let replyTo = content.replyTo {
@@ -40,11 +40,8 @@ extension WriterAgent {
             }
             try Task.checkCancellation()
             guard lifecycle == .running else { throw CancellationError() }
-            guard inputs[scope.id]?.taskScope == scope, waiting[scope.id] == question, !finalizing.contains(scope.id)
+            guard inputs[scope.id]?.taskScope == scope, waiting[scope.id] == question, finalizing[scope.id] == nil
             else { throw WriterToolFailure("The assignment or question changed. Send the message again.") }
-            if direction == .followUp, question != nil, content.replyTo != nil, content.interactionID != question {
-                throw WriterToolFailure("Wait for Writer’s question before answering.")
-            }
             try await communications.associateAgentMessage(content.id, receiver: "writer", replyTo: scope.id)
             if direction == .stop {
                 try await acceptCancellation(content.id, scope: scope, reason: content.text)
@@ -80,12 +77,12 @@ extension WriterAgent {
 
     private func acceptInput(_ content: AgentTaskContent, messageID: String, scope: AgentTaskScope) async throws {
         let id = scope.id
-        guard !finalizing.contains(id) else { throw CommunicationError.scopeClosed }
+        guard finalizing[id] == nil else { throw CommunicationError.scopeClosed }
         guard content.interactionID == waiting[id] else { throw CommunicationError.invalidPayload }
-        guard requests[id] != nil, !cancelling.contains(id), cancellationAdmissions[id] == nil,
+        guard requests[id] != nil, cancellationReasons[id] == nil, cancellationAdmissions[id] == nil,
             (pendingRevisions[id]?.count ?? 0) < 8
         else { throw WriterFailure.capacity }
-        if let interaction = waiting[id] {
+        if waiting[id] != nil {
             guard var request = requests[id], let original = inputs[id] else {
                 throw CommunicationError.invalidPayload
             }
@@ -94,22 +91,14 @@ extension WriterAgent {
             guard request.text.utf8.count <= WriterBudget.request else { throw WriterFailure.capacity }
             guard
                 try await executions.acceptWriterInput(
-                    messageID, requestID: id, questionID: interaction)
+                    messageID, requestID: id)
             else { throw CommunicationError.scopeClosed }
-            questionDelivery?.task.cancel()
             requests[id] = request
             waiting.removeValue(forKey: id)
             taskPhases[id] = "running"
             if lifecycle == .running, workers[id] == nil {
                 launchWorker(request, input: original, scope: scope, userInitiated: true)
             }
-            let event = AgentTaskEvent(
-                sequence: (eventSequences[id] ?? 0) + 1, kind: .inputAccepted)
-            eventSequences[id] = event.sequence
-            enqueueReport(
-                try AgentTaskContent(
-                    text: presentationCopy.text("Got your update. Continuing the project."), event: event),
-                scope: scope, input: original, kind: .inputAccepted)
             await island.update(delegateID: id, phase: .running, step: "Got your update. Continuing the project.")
         } else {
             let pendingBytes = pendingRevisions[id, default: []].reduce(0) { $0 + $1.utf8.count + 32 }
@@ -120,7 +109,7 @@ extension WriterAgent {
                 throw WriterFailure.capacity
             }
             guard
-                try await executions.acceptWriterInput(messageID, requestID: id, questionID: nil)
+                try await executions.acceptWriterInput(messageID, requestID: id)
             else { return }
             pendingRevisions[id, default: []].append(content.text)
             await island.update(
@@ -137,9 +126,8 @@ extension WriterAgent {
         guard request.goal.utf8.count <= WriterBudget.request,
             !request.goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { throw WriterFailure.capacity }
-        let goal = request.goal
         let delegation = try await executions.beginRequest(
-            delegateID: id, workspaceID: nil, goal: goal, input: goal, sourceDialog: nil, agent: "writer")
+            delegateID: id, workspaceID: nil, input: request.goal, agent: "writer")
         guard delegation.status == "running" else { throw WriterFailure.unavailable }
         delegations[id] = .init()
         requests[id] = request

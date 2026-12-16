@@ -2,7 +2,7 @@
 
 Each dispatched model request creates an Assistant message. A batch shares one row and a follow-up request gets a new row linked to its cause. The input key enforces idempotency and position determines order. Prepared or discarded inputs remain outside durable message history.
 
-AssistantHistoryStore serializes history mutations. AssistantRecordStore uses separate conversation, message, task-summary and request-log ports. Preparing an admitted input checks the original conversation and input identity under the write gate. Writes can initialize the diagnostic log, consume the source communication or update a summary revision in the same transaction.
+AssistantHistoryStore serializes history mutation. AssistantRecordStore uses separate conversation, message and model log ports. Indexed history orders original model requests by dispatch order. Request previews retain the dispatch session in producer metadata alongside action observations. AssistantHistoryStore.taskBoundaries reads indexed task previews for the native history reader. This query leaves message persistence and the conversation snapshot independent of task history.
 
 The SQLite writer trims leading and trailing whitespace and newlines from the assembled Assistant reply. Interior whitespace is preserved across streamed fragments. When trimming changes the body, the original generation remains available for interruption byte ranges.
 

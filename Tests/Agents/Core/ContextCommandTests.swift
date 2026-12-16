@@ -44,24 +44,6 @@ import Testing
     #expect(paired.calls.map(\.actionPath.description) == ["wait", "wait"])
 }
 
-@Test func taskAppSelectsReplacementAndDeferredCompletionBeforeHostPersistence() throws {
-    #expect(
-        try ForegroundTaskTransition.plan(
-            active: true, goal: "New goal", summary: "Prior goal done", canCompleteImmediately: true
-        ) == .complete(summary: "Prior goal done", replacement: "New goal"))
-    #expect(
-        try ForegroundTaskTransition.plan(
-            active: true, goal: nil, summary: "Done", canCompleteImmediately: false
-        ) == .requestFinish(summary: "Done"))
-    #expect(throws: ActionArguments.ValidationError.missing("previousSummary")) {
-        try ForegroundTaskTransition.plan(active: true, goal: "New goal", summary: nil, canCompleteImmediately: true)
-    }
-    #expect(throws: ForegroundTaskTransition.Failure.replacementRequiresSettlement) {
-        try ForegroundTaskTransition.plan(
-            active: true, goal: "New goal", summary: "Prior goal done", canCompleteImmediately: false)
-    }
-}
-
 @Test func speechAppValidatesWakeConditionsAndProjectsQuietPolicy() throws {
     #expect(try SpeakingPolicyTransition.wakeCondition(" literal:continue ", enabled: false) == "literal:continue")
     #expect(throws: ActionArguments.ValidationError.invalidValue("wakeCondition")) {

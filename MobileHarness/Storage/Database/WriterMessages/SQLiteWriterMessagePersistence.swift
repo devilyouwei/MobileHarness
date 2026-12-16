@@ -37,7 +37,7 @@ extension SQLiteWriterMessageRepository {
         guard owner.request else { throw RecordStorageError.invalidRecord }
         guard
             let root = try Row.fetchOne(
-                db, sql: "SELECT * FROM writer_executions WHERE id=?", arguments: [owner.key])
+                db, sql: "SELECT * FROM writer_request_scopes WHERE id=?", arguments: [owner.key])
         else { throw RecordStorageError.missingRecord }
         let key = try SQLiteRecordCoding.allocateMessage(db)
         let cause = try Int64.fetchOne(
@@ -137,7 +137,24 @@ extension SQLiteWriterMessageRepository {
                     value.state == "generating" ? nil : now, key,
                 ])
 
-            decision["targetPath"] = (detail["producerMetadata"] as? [String: Any])?["path"]
+            let metadata = detail["producerMetadata"] as? [String: Any]
+            // Selection alone does not make a management turn part of the work. Keep the
+            // opening call's key while the declaration is being committed by the tool.
+            if let domain = metadata?["controlDomain"] as? String, value.state != "generating",
+                domain == "workspaceEntry" || domain.hasPrefix("ready:")
+            {
+                let calls = tools as? [[String: Any]] ?? []
+                let declaring = calls.contains {
+                    $0["name"] as? String == "update"
+                        && ["received", "completed"].contains($0["state"] as? String ?? "")
+                }
+                if !declaring {
+                    try db.execute(
+                        sql: "UPDATE writer_messages SET workspace_id=NULL WHERE id=? AND workspace_id IS NOT NULL",
+                        arguments: [key])
+                }
+            }
+            decision["targetPath"] = metadata?["path"]
             try saveWriterDetails(decision, message: key, db: db)
 
         }

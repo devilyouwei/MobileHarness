@@ -119,9 +119,9 @@ public actor WriterHistory {
         -> String
     {
         let ownerID = try await store.readCurrent().current.id
-        let workspaceID = domain.flatMap { value in
-            value.hasPrefix("editing:")
-                ? WorkspaceID(rawValue: String(value.dropFirst("editing:".count).prefix { $0 != "#" })) : nil
+        let workspaceID = domain.flatMap { value -> WorkspaceID? in
+            guard let prefix = ["editing:", "amendment:"].first(where: { value.hasPrefix($0) }) else { return nil }
+            return WorkspaceID(rawValue: String(value.dropFirst(prefix.count).prefix { $0 != "#" }))
         }?.rawValue
         let id = UUID().uuidString
         let label = "\(phase) · \(workspaceID ?? ownerID)\n" + String(goal.prefix(600))

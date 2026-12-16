@@ -2,7 +2,7 @@
 
 DatabaseStorage publishes repository ports after opening the shared SQLite pool, preparing its schema and recovering interrupted work. Table owners define records, queries and writes. The root assembles these operations into transactions on the same connection.
 
-[Assistant conversations](AssistantConversations/README.md), [messages](AssistantMessages/README.md) and [foreground tasks](AssistantTasks/README.md) own the Assistant history. [Writer messages and executions](WriterMessages/README.md) refer to [workspaces](WriterWorkspaces/README.md). Both roles use [communication records](AgentMessages/README.md) and [request logs](ModelRequestLog/README.md). [Listening dialogs](ListeningDialogs/README.md) record quiet-mode decisions. [Media files](MediaFiles/README.md) own the collected media index.
+[Assistant conversations](AssistantConversations/README.md), [messages](AssistantMessages/README.md) own Assistant history. [Agent tasks](AgentTasks/README.md) store work across roles independently of chat messages. [Writer messages and executions](WriterMessages/README.md) refer to [workspaces](WriterWorkspaces/README.md). Both roles use [communication records](AgentMessages/README.md) and [request logs](ModelRequestLog/README.md). [Listening dialogs](ListeningDialogs/README.md) record quiet-mode decisions. [Media files](MediaFiles/README.md) own the collected media index.
 
 ## Devices
 
@@ -22,9 +22,7 @@ DatabaseStorage publishes repository ports after opening the shared SQLite pool,
 
 ```mermaid
 erDiagram
-    assistant_conversations ||--o{ assistant_tasks : owns
     assistant_conversations ||--o{ assistant_messages : owns
-    assistant_tasks o|--o{ assistant_messages : scope
     assistant_messages o|--o{ assistant_messages : causes
     assistant_conversations {
         INTEGER id PK
@@ -33,23 +31,23 @@ erDiagram
         REAL archived_at "nullable"
         INTEGER revision
     }
-    assistant_tasks {
+    agent_tasks {
         INTEGER id PK
-        INTEGER conversation_id FK
-        TEXT description
-        TEXT state "single active"
-        TEXT end_reason
-        REAL started_at
-        REAL ended_at
+        TEXT session_id
+        TEXT agent_id
+        TEXT requirements_json
+        TEXT status
         TEXT summary
-        INTEGER source_revision
-        INTEGER summary_revision
-        TEXT failure_json
+        TEXT reason
+        TEXT start_request_id "nullable"
+        TEXT end_request_id "nullable"
+        REAL created_at
+        REAL updated_at
+        REAL finished_at
     }
     assistant_messages {
         INTEGER id PK
         INTEGER conversation_id FK
-        INTEGER task_id FK "nullable"
         TEXT source_agent_message_id FK "nullable"
         TEXT input_key "unique per conversation"
         TEXT root_input_key
@@ -77,8 +75,8 @@ erDiagram
 ```mermaid
 erDiagram
     writer_workspaces o|--o{ writer_messages : owns
-    writer_workspaces o|--o{ writer_executions : selected
-    writer_executions ||--o{ writer_messages : requests
+    writer_workspaces o|--o{ writer_request_scopes : selected
+    writer_request_scopes ||--o{ writer_messages : requests
     writer_workspaces ||--o{ workspace_files : indexes
     writer_messages o|--o{ writer_messages : causes
     writer_workspaces {
@@ -96,20 +94,16 @@ erDiagram
         INTEGER index_needs_recovery
         REAL deleted_at
     }
-    writer_executions {
+    writer_request_scopes {
         INTEGER id PK
         TEXT request_message_id FK
         INTEGER selected_workspace_id FK
         TEXT user_input_json
-        TEXT request_goal
-        TEXT task_state
+        TEXT run_state
         INTEGER completion_recorded
         TEXT retirement
         INTEGER request_revision
-        TEXT pending_question_id FK
-        TEXT pending_question_json
-        TEXT result_json
-        TEXT failure_json
+        TEXT runtime_failure_json
         TEXT runtime_results_json
         REAL created_at
         REAL updated_at
@@ -118,7 +112,7 @@ erDiagram
     writer_messages {
         INTEGER id PK
         INTEGER delegation_id FK
-        INTEGER workspace_id FK "immutable, nullable before selection"
+        INTEGER workspace_id FK "null for management and refused pre-task edits"
         TEXT request_message_id FK
         TEXT input_key UK
         TEXT root_input_key
@@ -154,7 +148,7 @@ erDiagram
     agent_messages o|--o{ agent_messages : replies
     agent_messages o|--o{ assistant_messages : input_source
     agent_messages o|--o{ writer_messages : request_source
-    agent_messages ||--o{ writer_executions : request_or_question
+    agent_messages ||--o{ writer_request_scopes : request
     assistant_messages o|--o{ model_request_log : captures
     writer_messages o|--o{ model_request_log : captures
     assistant_conversations o|--o{ model_request_log : auxiliary_title
@@ -207,7 +201,7 @@ erDiagram
 
 Startup prepares the schema and recovers interrupted work before exposing repositories. Shutdown closes admission and joins in-flight operations. Recovery marks unfinished generation and business operations interrupted and preserves committed history.
 
-[SQLiteSchema.swift](SQLiteSchema.swift) opens version 20261201 directly. It upgrades 20261123 in place by removing legacy interruption marker strings from Assistant message rows while preserving logs and other data. Other versions are rebuilt with the current tables and any explicitly supplied Writer file root is cleared. Reads and writes use `agent.task.v1` and `agent.task.events.v1`.
+[SQLiteSchema.swift](SQLiteSchema.swift) opens version 20261217. The 20261215 and 20261216 upgrades rebuild only agent_tasks, preserving all identities and history. New rows can record opening and closing request IDs. Pre-existing tasks retain their known facts without inferred links. The 20261210 and 20261123 upgrades discard legacy task data, remove message membership and retain chat and file ownership. Recovery fails running tasks with an interruption reason and releases stale execution grants. Unknown versions use the development reset path.
 
 ## Signal evidence tables
 

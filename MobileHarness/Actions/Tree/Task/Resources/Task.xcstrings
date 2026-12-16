@@ -7,81 +7,64 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Track the active goal, its lifecycle and task progress."
+            "value": "Track active requirements and record the outcome of your own work."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "管理当前目标、任务生命周期和进度呈现。"
+            "value": "记录自己的任务要求和完成结果。"
           }
         }
       }
     },
-    "begin.doc": {
+    "update.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Begin a foreground goal and associate this interaction with it."
+            "value": "Start your own task or append a new requirement."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "开始一个前台目标，并将当前交互关联到该目标。"
+            "value": "登记自己的任务或追加要求。"
           }
         }
       }
     },
-    "begin.parameters.previousSummary.doc": {
+    "update.parameters.text.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Summary of the previous goal when replacing an unfinished task; omit when there is no active task."
+            "value": "New requirement or revision."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "替换未完成任务时提供前一个目标的总结；当前没有活跃任务时省略。"
+            "value": "新增要求或修订。"
           }
         }
       }
     },
-    "current.doc": {
+    "list.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The current foreground task, if one exists."
+            "value": "Active tasks in this session, with owner and ordered requirements."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当前前台任务；没有任务时为空。"
-          }
-        }
-      }
-    },
-    "current.fields.status.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lifecycle status of the task."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "任务的生命周期状态。"
+            "value": "当前会话所有进行中的任务、所属 Agent 和按顺序追加的要求。"
           }
         }
       }
@@ -92,13 +75,64 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finish the active foreground task with a concise summary."
+            "value": "Complete your own task and record the result."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "使用简要总结结束当前前台任务。"
+            "value": "结束自己的任务并记录结果。"
+          }
+        }
+      }
+    },
+    "finish.parameters.summary.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verified outcome of the task."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已核实的执行结果。"
+          }
+        }
+      }
+    },
+    "cancel.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel your active task and record why."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消自己的进行中任务并记录原因。"
+          }
+        }
+      }
+    },
+    "cancel.parameters.reason.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reason for stopping."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止任务的原因。"
           }
         }
       }

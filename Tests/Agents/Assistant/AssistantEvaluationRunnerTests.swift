@@ -121,7 +121,7 @@ func assistantRoutesWorkspaceCreationRequestsToWriter() async throws {
                 AgentConfigurations.promptConfiguration(named: "Assistant").startup)
             let registry = try fixtureAssistantRegistry()
             let system = try AssistantContextState.systemPrompt(
-                registry, tasks: nil, communication: configuration.communication,
+                registry, communication: configuration.communication,
                 displayName: nil, tree: directory.markdown(selection, language: "zh-Hans"))
             for goal in ["帮我开发一个个人作品集网站", "给我做一个能玩的贪吃蛇游戏", "帮我画一张从下单到收货的流程图", "给我开发一个可以记账的小软件"] {
                 let request = try ChatRequest(messages: [
@@ -189,7 +189,7 @@ private func liveSchedule(_ requestText: String, loading nodes: [String]) async 
                 AgentConfigurations.promptConfiguration(named: "Assistant").startup + nodes)
             let registry = try fixtureAssistantRegistry(loading: nodes)
             let system = try AssistantContextState.systemPrompt(
-                registry, tasks: nil, communication: config.communication,
+                registry, communication: config.communication,
                 displayName: nil, tree: directory.markdown(selection, language: "zh-Hans"))
             let request = try ChatRequest(messages: [
                 .init(role: .system, content: system),

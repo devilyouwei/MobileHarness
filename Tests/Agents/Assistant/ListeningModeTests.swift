@@ -640,8 +640,8 @@ func writerReportWakesAnIdleConversationOnce(fullDuplex: Bool) async throws {
         let scope = AgentTaskScope(
             id: request.id, requester: .assistant, executor: .writer, sessionID: session, execution: .background)
         let content = try AgentTaskContent(
-            text: summary, stage: .completed, event: .init(sequence: 1, kind: .completed))
-        let result = try AgentTaskResponse(content.signal(.result, scope: scope, status: .succeeded))
+            text: summary, event: .init(sequence: 1, kind: .message))
+        let result = try AgentTaskResponse(content.signal(.progress, scope: scope))
         let payload = InputPayload.observation(result.message)
         return AgentInput(
             id: try #require(content.event?.eventID), sessionID: session, payload: payload,

@@ -6,32 +6,19 @@ import StorageCore
 import StorageTasks
 
 import struct Actions.ActionShellPrompt
-import struct Actions.ForegroundTaskJournal
 import enum FunctionContracts.ActionCallLimits
 
 extension AssistantContextState {
-    public static func buildChatMessages(system: String, user: String, conversation: AssistantConversation)
-        throws -> [ChatMessage]
-    {
-        try AssistantHistoryProjection.request(
-            system: system, user: user, conversation: conversation, nativeHistory: true,
-            templates: AgentPrompts.load(named: configurationName))
-    }
-
     public static func systemPrompt(_ capabilities: CapabilityRegistry) throws -> String {
-        try systemPrompt(capabilities, tasks: nil)
-    }
-    public static func systemPrompt(_ capabilities: CapabilityRegistry, tasks: ForegroundTaskJournal?) throws -> String
-    {
         try systemPrompt(
-            capabilities, tasks: tasks,
+            capabilities,
             communication: AgentConfigurations.load(named: configurationName).communication, displayName: nil,
             tree: "")
     }
     /// Order: role, input, output, Actions Shell guide, Actions tree, peer Agents. The display name is the
-    /// user-given name as raw text; it is quoted as data in the role section. State media and peer facts follow.
+    /// user-given name as raw text; it is quoted as data in the role section. Live State follows history in a separate message.
     public static func systemPrompt(
-        _ capabilities: CapabilityRegistry, tasks: ForegroundTaskJournal?, communication: CommunicationDeclaration,
+        _ capabilities: CapabilityRegistry, communication: CommunicationDeclaration,
         displayName: String?, tree: String
     ) throws -> String {
         var name = ""

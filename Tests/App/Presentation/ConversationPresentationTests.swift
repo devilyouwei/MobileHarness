@@ -172,31 +172,3 @@ func uiExpressionCancellationJoinsWaitAndPreservesRendererFailure() async throws
     #expect(state.presentNotice("current", revision: state.revision))
     #expect(state.modelCatalogs.isEmpty && state.notice == "current")
 }
-
-@Test @MainActor func requestWaitAcceptsOrderedUpdatesWithoutVoiceOrCaptions() async throws {
-    let root = UIContainer()
-    try root.start()
-    let state = root.home.conversation
-    let endpoint = RuntimePresentation(
-        rootSessionID: "root", effects: root.home.effects, expressions: root.home.expressions,
-        homeBluetooth: state)
-    func update(_ enabled: Bool, _ request: String, _ sequence: UInt64) async throws {
-        let call = FunctionInvocation(
-            call: Nodes.Expression.setReplyWaiting(enabled: enabled, requestID: request).call,
-            context: .init(source: "assistant", sessionID: "root", inputID: request, sequence: sequence),
-            executionID: request)
-        try await endpoint.setReplyWaiting(enabled, requestID: request, invocation: call)
-    }
-    try await update(true, "first", 1)
-    state.beginUserCaption(turnID: "turn")
-    state.beginReplyCaption(turnID: "turn")
-    state.appendReply("partial")
-    #expect(state.displayedExpression == .closed && state.isWaiting)
-    try await update(true, "second", 3)
-    try await update(false, "first", 2)
-    #expect(state.replyWaitingRequest == "second")
-    try await update(false, "second", 4)
-    try await update(true, "second", 3)
-    #expect(state.displayedExpression == .closed && state.assistantReply == "partial")
-    await root.stop()
-}

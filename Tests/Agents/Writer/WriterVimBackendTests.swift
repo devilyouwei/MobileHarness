@@ -59,13 +59,23 @@ actor VimWriterScript: ChatCapability {
     /// The most stall advisories one request carried.
     private(set) var stallAdvisories = 0
     private var position = 0
+    private var pending: [(String, [String: String])] = []
+    private var rendered = false
+    private func emit(_ name: String, _ arguments: [String: String]) throws -> InferenceSession<ChatEvent> {
+        let pair = InferenceSession<ChatEvent>.make(limits: try .init(), estimatedBytes: { $0.estimatedBytes })
+        let json = String(decoding: try JSONEncoder().encode(arguments), as: UTF8.self)
+        try pair.emitter.yield(.toolCall(.init(id: UUID().uuidString, name: name, argumentsJSON: json)))
+        try pair.emitter.yield(.finished(.toolCalls))
+        pair.emitter.finish()
+        return pair.session
+    }
 
     init(steps: [VimWriterStep], sources: [String: String]) {
         self.steps = steps
         self.sources = sources
     }
 
-    static let contextPrefix = "Current editor context."
+    static let contextPrefix = "Vim.context"
 
     func chat(_ request: ChatRequest) async throws -> InferenceSession<ChatEvent> {
         try await request.onDispatch?()
@@ -87,6 +97,14 @@ actor VimWriterScript: ChatCapability {
             try pair.emitter.yield(.finished(.stop))
             pair.emitter.finish()
             return pair.session
+        }
+        if Set(request.tools.map(\.name)) == ["update", "send", "workspace.close"] {
+            let requirement = try #require(request.messages.last { $0.role == .user }?.content)
+            return try emit("update", ["text": requirement])
+        }
+        if !pending.isEmpty {
+            let (name, args) = pending.removeFirst()
+            return try emit(name, args)
         }
         let names = Set(request.tools.map(\.name))
         // Advisories are runtime notices that reach exactly the request after the threshold, never the history.
@@ -128,6 +146,16 @@ actor VimWriterScript: ChatCapability {
         }
         let step = try steps[position](turn)
         position += 1
+        if step.name == "finish" {
+            let summary = try #require(step.arguments["summary"] as? String)
+            if rendered { pending.append(("publishWorkspace", ["summary": summary])) }
+            rendered = false
+            pending.append(("send", ["agent_id": "assistant", "text": summary]))
+            pending.append(("finish", ["summary": summary]))
+            let (name, args) = pending.removeFirst()
+            return try emit(name, args)
+        }
+        if step.name == "render" { rendered = true }
         if !names.contains(step.name) { failures.append("tool \(step.name) not offered") }
         let arguments = String(decoding: try JSONSerialization.data(withJSONObject: step.arguments), as: UTF8.self)
         try pair.emitter.yield(.toolCall(.init(id: UUID().uuidString, name: step.name, argumentsJSON: arguments)))
@@ -143,13 +171,6 @@ private actor VimWriterRequesterAgent: Agent {
         category: .cognition, id: .assistant, name: "Assistant fixture", inputs: [.observation],
         outputs: [.communication])
     nonisolated let outputs = AsyncStream<OutputEnvelope> { $0.finish() }
-    func receiveRequest(_ request: AgentProtocolRequest) async throws -> AgentRequestReply {
-        guard case .custom(let message) = request.body, let question = message.content(as: AgentTaskQuestion.self)
-        else {
-            throw CommunicationError.unsupportedContract
-        }
-        return .init(requestID: request.input.id, reference: question.scope.id, state: "received")
-    }
     func start() {}
     func pause() {}
     func resume() {}
@@ -190,11 +211,12 @@ final class VimWriterHost: @unchecked Sendable {
         let island = await IslandPresentationService(state: islandState)
         let renderer = await VimRenderFake(workspace: workspace, log: renders)
         self.renderer = renderer
-        let assembly = try BehaviorAssembly(capabilityModules: [
-            DelegationActionApp(), WorkspaceActionApp(editor: artifacts, vim: vim, renderer: renderer),
-            EditorActionApp(workspace: artifacts), VimActionApp(service: vim), WebActionApp(workspaces: renderer),
-            UIIsland(activities: IslandActivities(island: island)),
-        ])
+        let assembly = try BehaviorAssembly(
+            capabilityModules: [
+                TaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: vim, renderer: renderer),
+                EditorActionApp(workspace: artifacts), VimActionApp(service: vim), WebActionApp(workspaces: renderer),
+                UIIsland(activities: IslandActivities(island: island)),
+            ], rootFunctions: SystemActionApp.functions)
         let actions = await ActionsContainer()
         try await actions.configure(assembly)
         try await actions.configureExecution(resources: [])
@@ -206,7 +228,8 @@ final class VimWriterHost: @unchecked Sendable {
             streaming: vim,
             history: WriterHistoryStore(
                 records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs)),
-            executions: records.writerExecutions, communications: records.agentMessages, editingBackend: .vim)
+            executions: records.writerExecutions, communications: records.agentMessages, editingBackend: .vim,
+            tasks: records.agentTasks)
         let requester = VimWriterRequesterAgent()
         let manager = AgentManager()
         try await manager.register(requester, sessionID: session)
@@ -236,18 +259,23 @@ final class VimWriterHost: @unchecked Sendable {
         self.writer = writer
     }
 
-    /// Send a goal and wait until Writer records a terminal status.
+    /// A new request can only be admitted once Writer retires the previous grant.
     func run(_ goal: String, seconds: Int = 30) async throws -> String {
         let message = AgentTaskRequest(text: goal)
         let report = try await messaging!.sendResult(
             message.message, parent: .init(id: UUID().uuidString, sessionID: session, payload: .text(message.text)),
             to: .writer)
-        #expect(report.rejected.isEmpty)
+        try #require(report.rejected.isEmpty, "Writer rejected the request: \(report.rejected)")
         let deadline = ContinuousClock.now + .seconds(seconds)
         while true {
             let status = try await records.writerExecutions.requestStatus(message.id, agent: "writer")
-            if let status, ["completed", "failed", "cancelled", "waiting"].contains(status) { return status }
-            guard ContinuousClock.now < deadline else { return status ?? "missing" }
+            if status == "waiting" { return "waiting" }
+            if let status, ["completed", "failed", "cancelled"].contains(status) {
+                let execution = try await records.writerExecutions.request(message.id, agent: "writer")
+                if execution.retirement == "done" { return status }
+                if execution.retirement == "failed" { return "retirement failed" }
+            }
+            guard ContinuousClock.now < deadline else { return "timeout: " + (status ?? "missing") }
             try await Task.sleep(for: .milliseconds(20))
         }
     }
@@ -773,13 +801,13 @@ private func runAfterCounter(_ steps: [VimWriterStep], goal: String, host: VimWr
         #expect(earlier < goal && projection.role == .assistant)
         #expect(
             projection.content.hasPrefix("[该工作区的历史委托结果]") || projection.content.hasPrefix("[Earlier delegation result"))
-        #expect(projection.content.contains("计数器已完成"))
+        #expect(projection.content.contains("3 completed file edits") || projection.content.contains("3 次"))
         #expect(!messages[..<goal].contains { $0.role == .tool || !$0.toolCalls.isEmpty })
         // Shared workflows are projected against the registered aliases in the actual editing request.
         let policy = try #require(messages.first).content
         let system = try #require(messages.last).content
         #expect(!policy.contains("Vim editing guide") && !policy.contains("看一下计数器"))
-        #expect(system.contains("看一下计数器"))
+        #expect(system.contains("Task.list") && system.contains("看一下计数器"))
         #expect(system.contains("Vim editing guide") && !system.contains("```xml") && !system.contains("<Vim."))
         #expect(system.contains("read(path=\"game.js\", line=1, count=40)") && system.contains("For replace use"))
         #expect(

@@ -19,7 +19,7 @@ public final class ConversationHistoryWorkflow: ConversationHistoryControlling {
     private let summarizeArchive: @MainActor (String) async throws -> Void
     private let readConversation: @MainActor (String) async throws -> HistoryConversation
     private let readMessage: @MainActor (String) async throws -> HistoryConversation
-    private let readPage: @MainActor (String, UInt64, String?) async throws -> HistoryConversation
+    private let readPage: @MainActor (String, UInt64) async throws -> HistoryConversation
     private let readArchives: @MainActor (Int64) async throws -> [HistoryConversation]
     private var detailTurns: [String: HistoryTurn] = [:]
     private var loaded = false
@@ -42,7 +42,7 @@ public final class ConversationHistoryWorkflow: ConversationHistoryControlling {
         readMessage: @escaping @MainActor (String) async throws -> HistoryConversation = { _ in
             throw HistoryDetailError.unavailable
         },
-        readPage: @escaping @MainActor (String, UInt64, String?) async throws -> HistoryConversation = { _, _, _ in
+        readPage: @escaping @MainActor (String, UInt64) async throws -> HistoryConversation = { _, _ in
             throw HistoryDetailError.unavailable
         },
         readArchives: @escaping @MainActor (Int64) async throws -> [HistoryConversation] = { _ in
@@ -107,8 +107,8 @@ public final class ConversationHistoryWorkflow: ConversationHistoryControlling {
         detailTurns.removeAll()
         return selected
     }
-    public func loadConversation(_ id: String, after: UInt64, taskID: String?) async throws -> HistoryConversation {
-        try await readPage(id, after, taskID)
+    public func loadConversation(_ id: String, after: UInt64) async throws -> HistoryConversation {
+        try await readPage(id, after)
     }
     public func loadMessage(_ turn: HistoryTurn) async throws -> HistoryTurn {
         guard let id = turn.messageID else { return turn }

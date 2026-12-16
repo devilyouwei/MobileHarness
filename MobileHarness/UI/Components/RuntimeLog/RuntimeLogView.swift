@@ -112,12 +112,16 @@ import Foundation
                         }.pickerStyle(.segmented).padding(.horizontal).padding(.bottom, 8)
                         List { logRows }
                             .task(id: state.selectedTab == .state && state.showsExecutionHistory) {
-                                guard state.selectedTab == .state else { return }
+                                guard state.selectedTab == .state, state.showsExecutionHistory else {
+                                    state.clearStateVariables()
+                                    return
+                                }
                                 while !Task.isCancelled {
                                     await state.refreshStateVariables()
                                     try? await Task.sleep(for: .seconds(2))
                                 }
                             }
+                            .onDisappear { state.clearStateVariables() }
                     }
                     .navigationTitle(appCopy.text("Execution Log"))
                     .navigationBarTitleDisplayMode(.inline)
@@ -239,28 +243,59 @@ import Foundation
                 ForEach(state.stateVariables) { stateVariableRow($0) }
             }
         }
-        @ViewBuilder private func stateVariableRow(_ variable: StateVariableItem) -> some View {
-            if let value = variable.value {
-                DisclosureGroup {
-                    Text(value).font(.callout.monospaced()).textSelection(.enabled)
-                    if let writtenAt = variable.writtenAt {
-                        Text(writtenAt, format: .dateTime.month().day().hour().minute().second())
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                } label: {
-                    stateVariableLabel(variable)
+        private func stateVariableRow(_ variable: StateVariableItem) -> some View {
+            DisclosureGroup {
+                ForEach(variable.images.indices, id: \.self) { index in
+                    StateImage(data: variable.images[index], failure: appCopy.text("Could not open image"))
                 }
-                .accessibilityIdentifier("runtimeLog.variable." + variable.path)
-            } else {
-                stateVariableLabel(variable).foregroundStyle(.tertiary)
-                    .accessibilityIdentifier("runtimeLog.variable." + variable.path)
+                Text(verbatim: variable.value).font(.callout.monospaced()).textSelection(.enabled)
+                if let writtenAt = variable.writtenAt {
+                    Text(writtenAt, format: .dateTime.month().day().hour().minute().second())
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } label: {
+                stateVariableLabel(variable)
+            }
+            .accessibilityIdentifier("runtimeLog.variable." + variable.path)
+        }
+
+        private struct StateImage: View {
+            let data: Data
+            let failure: String
+            @State private var preview: UIImage?
+            @State private var failed = false
+
+            var body: some View {
+                VStack {
+                    if let preview {
+                        Image(uiImage: preview).resizable().scaledToFit()
+                    } else if failed {
+                        Label(failure, systemImage: "exclamationmark.triangle")
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .task(id: data) {
+                    preview = nil
+                    failed = false
+                    let image = await UIImage(data: data)?.byPreparingThumbnail(
+                        ofSize: CGSize(width: 1600, height: 1600))
+                    guard !Task.isCancelled else { return }
+                    preview = image
+                    failed = image == nil
+                }
             }
         }
+
         private func stateVariableLabel(_ variable: StateVariableItem) -> some View {
             HStack {
                 Text(variable.path).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
                 Spacer()
-                Text(appCopy.text(variable.category.rawValue)).font(.caption).foregroundStyle(.secondary)
+                if variable.isFailure {
+                    Text(appCopy.text("Failed")).font(.caption).foregroundStyle(.red)
+                } else {
+                    Text(appCopy.text(variable.category.rawValue)).font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
         private func emptyRow(_ title: String) -> some View { Text(title).foregroundStyle(.secondary) }

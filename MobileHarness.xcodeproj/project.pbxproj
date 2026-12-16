@@ -233,7 +233,10 @@
 		2BFB0AD732FBA598CF60EC12 /* MobileHarness/ModelKit/Support/Core/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/ModelKit/Support/Core/README.md; sourceTree = SOURCE_ROOT; };
 		2C2BA7F554CF2F1E5E47AE26 /* MobileHarness/Agents/SpeechPerception/SpeechPerceptionContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/SpeechPerception/SpeechPerceptionContainer.swift; sourceTree = SOURCE_ROOT; };
 		2CFC5702120108203BE26341 /* MobileHarness/Agents/Support/Context/AgentPromptRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Support/Context/AgentPromptRegistry.swift; sourceTree = SOURCE_ROOT; };
-		08D5B5D655D95DEB578891A0 /* MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection.swift; sourceTree = SOURCE_ROOT; };
+		AB8016C22C0F4AA8A3F26D41 /* MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/NodeReplacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/NodeReplacement.swift; sourceTree = SOURCE_ROOT; };
+		AB8016C22C0F4AA8A3F26D42 /* MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/NodeResidency.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/NodeResidency.swift; sourceTree = SOURCE_ROOT; };
+		08D5B5D655D95DEB578891A0 /* MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/PromptSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/PromptSelection.swift; sourceTree = SOURCE_ROOT; };
+		AB8016C22C0F4AA8A3F26D43 /* MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/README.md; sourceTree = SOURCE_ROOT; };
 		F5EDF69DA185122D25DCE0E1 /* MobileHarness/Agents/Assistant/Input/ListeningControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Assistant/Input/ListeningControl.swift; sourceTree = SOURCE_ROOT; };
 		2D157138DC68F243760F03B1 /* Tests/Gateway/Input/DeviceInputTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/Gateway/Input/DeviceInputTests.swift; sourceTree = SOURCE_ROOT; };
 		2D612E2D3847E08BCE391694 /* MobileHarness/Agents/VisionPerception/Input/VisionPerceptionUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/VisionPerception/Input/VisionPerceptionUI.swift; sourceTree = SOURCE_ROOT; };
@@ -1265,7 +1268,7 @@
 		6B1862D58F4A5092AD081CFA /* MobileHarness/Agents/VisionPerception/Resources/VisionPerception.bundle/Description.zh-Hans.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Agents/VisionPerception/Resources/VisionPerception.bundle/Description.zh-Hans.md; sourceTree = SOURCE_ROOT; };
 		4A0CEBAA2C075D7C9669EE29 /* MobileHarness/Agents/Writer/Resources/Writer.bundle/Description.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Agents/Writer/Resources/Writer.bundle/Description.md; sourceTree = SOURCE_ROOT; };
 		60F85097D7C55942A03E0097 /* MobileHarness/Agents/Writer/Resources/Writer.bundle/Description.zh-Hans.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Agents/Writer/Resources/Writer.bundle/Description.zh-Hans.md; sourceTree = SOURCE_ROOT; };
-		3E67F7148879CD6F85E12B50 /* MobileHarness/Agents/Assistant/Workflow/ForegroundTaskLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Assistant/Workflow/ForegroundTaskLifecycle.swift; sourceTree = SOURCE_ROOT; };
+		3E67F7148879CD6F85E12B50 /* MobileHarness/Agents/Assistant/Workflow/AssistantTaskActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Assistant/Workflow/AssistantTaskActions.swift; sourceTree = SOURCE_ROOT; };
 		EDB0EB9154F4D186613FAF77 /* MobileHarness/ModelKit/Vision/FaceCapability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/FaceCapability.swift; sourceTree = SOURCE_ROOT; };
 		2AFA3071DED4FAE66B6304A2 /* MobileHarness/ModelKit/Vision/HandCapability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/HandCapability.swift; sourceTree = SOURCE_ROOT; };
 		BC69E41462A1F67F86A989BD /* MobileHarness/ModelKit/Vision/VisionImageSampling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/VisionImageSampling.swift; sourceTree = SOURCE_ROOT; };
@@ -2356,11 +2359,22 @@
 			name = Management;
 			sourceTree = "<group>";
 		};
+		AB8016C22C0F4AA8A3F26D44 /* PromptSelection */ = {
+			isa = PBXGroup;
+			children = (
+				AB8016C22C0F4AA8A3F26D41 /* MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/NodeReplacement.swift */,
+				AB8016C22C0F4AA8A3F26D42 /* MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/NodeResidency.swift */,
+				08D5B5D655D95DEB578891A0 /* MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/PromptSelection.swift */,
+				AB8016C22C0F4AA8A3F26D43 /* MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/README.md */,
+			);
+			name = PromptSelection;
+			sourceTree = "<group>";
+		};
 		1D717B787B79431BB873894E /* CapabilityTree */ = {
 			isa = PBXGroup;
 			children = (
 				AD3CEE20428EA76858B419CF /* MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCapabilityNode.swift */,
-				08D5B5D655D95DEB578891A0 /* MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection.swift */,
+				AB8016C22C0F4AA8A3F26D44 /* PromptSelection */,
 				F646CA8CC30B9DAA01FA8C76 /* MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCapabilitySnapshot.swift */,
 				AC7100000000000000000001 /* MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCapabilityDirectory.swift */,
 				21086B21E5FF3DF4B4D0E1E3 /* MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCallManifest.swift */,
@@ -3812,7 +3826,7 @@
 			isa = PBXGroup;
 			children = (
 				C6E1D2B3C9EF5B1BB8605C98 /* MobileHarness/Agents/Assistant/Workflow/AssistantModelContext.swift */,
-				3E67F7148879CD6F85E12B50 /* MobileHarness/Agents/Assistant/Workflow/ForegroundTaskLifecycle.swift */,
+				3E67F7148879CD6F85E12B50 /* MobileHarness/Agents/Assistant/Workflow/AssistantTaskActions.swift */,
 				CD3AF0EFEC035FDA9B379995 /* MobileHarness/Agents/Assistant/Workflow/AssistantChatRoundFeedback.swift */,
 				80859422D4795F9EA31494AF /* MobileHarness/Agents/Assistant/Workflow/AssistantConversationPersistence.swift */,
 				61A68D4D3E268A61A0C9AD76 /* MobileHarness/Agents/Assistant/Workflow/README.md */,

@@ -9,8 +9,7 @@ import StorageTasks
 extension WriterAgent {
     static let historyDelegations = 5
     static let historyBytes = 6 * 1024
-    static let historyGoalCharacters = 500
-    static let historySummaryCharacters = 800
+    static let historyInputCharacters = 500
 
     func workspaceHistory(_ workspaceID: String, current delegateID: String) async throws -> [ChatMessage] {
         let records = try await executions.workspaceHistory(
@@ -18,10 +17,10 @@ extension WriterAgent {
             editTools: WriterToolGroup.historyEdits)
         var pairs: [(user: ChatMessage, assistant: ChatMessage)] = []
         for record in records {
-            guard let projection = try Self.projection(of: record) else { continue }
+            let projection = try Self.projection(of: record)
             pairs.append(
                 (
-                    .init(role: .user, content: String(record.request.goal.prefix(Self.historyGoalCharacters))),
+                    .init(role: .user, content: String(record.request.input.prefix(Self.historyInputCharacters))),
                     .init(role: .assistant, content: projection)
                 ))
         }
@@ -34,8 +33,8 @@ extension WriterAgent {
         pairs.reduce(0) { $0 + $1.user.content.utf8.count + $1.assistant.content.utf8.count }
     }
 
-    /// The labelled assistant text of one record, or nil when a completed record carries no summary.
-    static func projection(of record: WriterWorkspaceHistoryRecord) throws -> String? {
+    /// Label prior execution and edit evidence independently of the task summary.
+    static func projection(of record: WriterWorkspaceHistoryRecord) throws -> String {
         let request = record.request
         let edits =
             record.editCalls > 0
@@ -43,10 +42,7 @@ extension WriterAgent {
             : try AgentPrompts.text("Writer/Prompts", "historyNoEdits")
         switch request.status {
         case "completed":
-            guard let summary = deliveredSummary(request) else { return nil }
-            return try AgentPrompts.text(
-                "Writer/Prompts", "historyCompleted",
-                ["summary": String(summary.prefix(historySummaryCharacters))])
+            return try AgentPrompts.text("Writer/Prompts", "historyCompleted", ["summary": edits])
         case "failed":
             return try AgentPrompts.text(
                 "Writer/Prompts", "historyFailed",
@@ -59,15 +55,6 @@ extension WriterAgent {
         default:
             return try AgentPrompts.text("Writer/Prompts", "historyInterrupted", ["edits": edits])
         }
-    }
-
-    private static func deliveredSummary(_ request: WriterRequestRecord) -> String? {
-        guard let raw = request.result,
-            let response = try? JSONDecoder().decode(AgentTaskResponse.self, from: Data(raw.utf8)),
-            let text = try? AgentTaskContent.decode(response.signal).text
-        else { return nil }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
     }
 
     /// The first line of the recorded failure message.

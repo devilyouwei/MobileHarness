@@ -91,7 +91,7 @@ The native presentation suite lacked a final summary despite the successful proc
 | [Contracts/CapabilityTree/ActionCapabilityNode.swift](../../MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCapabilityNode.swift) | Keep immutable descriptors and bound module construction. |
 | [Contracts/CapabilityTree/ActionCapabilitySnapshot.swift](../../MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCapabilitySnapshot.swift) | Keep frozen samples, subtree rendering and measurement. |
 | [Contracts/CapabilityTree/ActionTreePrompt.swift](../../MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionTreePrompt.swift) | Keep Markdown, media and manifest generation aligned. |
-| [Contracts/CapabilityTree/PromptSelection.swift](../../MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection.swift) | Reuse loaded footprints, drop redundant work at unload and reuse the selection during eviction. |
+| [Contracts/CapabilityTree/PromptSelection/PromptSelection.swift](../../MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/PromptSelection.swift) | Reuse loaded footprints, drop redundant work at unload and reuse the selection during eviction. |
 | [Contracts/ChannelBindings.swift](../../MobileHarness/Actions/Support/Contracts/ChannelBindings.swift) | Revoke directory and injected ports together. |
 | [Contracts/Config.swift](../../MobileHarness/Actions/Support/Contracts/Config.swift) | Name the existing Channel, round and waiter bounds. |
 | [Contracts/ExecutionOwner.swift](../../MobileHarness/Actions/Support/Contracts/ExecutionOwner.swift) | Keep endpoint incarnation and session identity for routing and revocation. |
@@ -1041,7 +1041,7 @@ The [Support layout change](../requirements/technical/Actions-Directory-Cleanup.
 | `AgentActionSessions.swift` | 388 | AgentActionSessions, Configuration, SessionError | generated, State key, Action token, bound State, mapping | In scope |
 | [AgentContextRepository.swift](../../MobileHarness/Agents/Support/Context/AgentContextRepository.swift) | 188 | AgentContextRepository, OutgoingMessageEvidence, SignalEvidence | — | Supporting code |
 | [AgentFixedTaskCoordinator.swift](../../MobileHarness/Agents/Support/Context/AgentFixedTaskCoordinator.swift) | 74 | AgentFixedTaskCoordinator, AgentTaskContextState | — | Supporting code |
-| AgentPromptSelection.swift (now [PromptSelection.swift](../../MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection.swift)) | 260 | AgentPromptSelection, PressureTieBreak, SelectionError | mapping | In scope |
+| AgentPromptSelection.swift (now [PromptSelection.swift](../../MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/PromptSelection.swift)) | 260 | AgentPromptSelection, PressureTieBreak, SelectionError | mapping | In scope |
 
 ### Agents/Support/Core
 

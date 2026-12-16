@@ -1,6 +1,7 @@
 {
   "version": 1,
   "templates": {
+    "latest": "## Latest State\n{{values}}",
     "images": "\n## CURRENT STATE IMAGES\n{{manifest}}",
     "audio": "\n## CURRENT STATE AUDIO\n{{manifest}}"
   }

@@ -80,12 +80,28 @@ public final class AgentPromptRegistry: Sendable {
         return try await tree.snapshot(of: publication, agent: agent)
     }
 
+    /// Travel with the original XML output so earlier System commands have already committed.
+    struct ModelAccess: Sendable {
+        weak var registry: AgentPromptRegistry?
+        let publicationID: UUID
+        let action: ActionIdentifier
+
+        func apply(owner: ExecutionOwner, grants: CapabilityRegistry) throws {
+            guard let registry else { throw PromptTree.SessionError.closed }
+            let tree = try registry.existing(owner.sessionID, owner.endpoint)
+            try tree.modelAccess(action, publicationID: publicationID) { view in
+                _ = try CapabilityRegistry(view: view, grants: grants)
+            }
+        }
+    }
+
     @discardableResult
     public func recordUse(of call: ActionCall, manifest: ActionCallManifest, publication: PromptTree.Publication)
         -> Bool
     {
         let request = call.functionRequest
-        guard call.scope != .end, (try? manifest.verify(request, scope: call.scope)) != nil,
+        guard call.scope != .end, manifest.action(at: request.actionPath) != nil,
+            (try? manifest.verify(request, scope: call.scope)) != nil,
             let tree = try? existing(publication.session, publication.role)
         else { return false }
         return tree.record(request.actionPath, publication: publication)
