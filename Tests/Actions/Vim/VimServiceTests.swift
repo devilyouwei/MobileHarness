@@ -83,6 +83,43 @@ private struct VimServiceFixture {
     try await fixture.close()
 }
 
+@Test @MainActor func vimPublicationUpdatesSavedSourceAndVisibleDirtyMarkers() async throws {
+    let fixture = try VimServiceFixture()
+    try await fixture.start()
+    let key = try #require(await fixture.vim.surfaceKeys.first)
+    let model = VimSurfaceModel(key: key, service: fixture.vim)
+    try await fixture.call(
+        "Vim.insert", ["reference": try await fixture.reference(), "entry": "i", "text": "<svg/>"])
+    await model.wake()
+    #expect(model.snapshot?.status.contains("[+]") == true)
+    try await confirmation("Publication refreshes the open Vim window") { changed in
+        let observer = await fixture.vim.observe { surface, change in
+            if surface == key, case .changed = change { changed() }
+        }
+        try await fixture.call("Vim.publishWorkspace", ["summary": "Drawing"])
+        await fixture.vim.stopObserving(observer)
+    }
+    let saved = try #require(try await fixture.workspace.list().first)
+    #expect(saved.files["index.html"] == "<svg/>\n")
+    await model.wake()
+    let clean = try #require(model.snapshot)
+    #expect(!clean.status.contains("[+]"))
+    #expect(clean.panes.values.first?.dirty == false)
+    #expect((try await fixture.context()["buffer"] as? [String: Any])?["dirty"] as? Bool == false)
+
+    // A competing write invalidates the revision. Failed publication must keep the new edit dirty.
+    try await fixture.call("Vim.keys", ["reference": try await fixture.reference(), "keys": "gg0x"])
+    _ = try await fixture.workspace.publish(
+        id: saved.id, expecting: saved.revision, title: "Other", draft: ArtifactDraft(files: saved.files))
+    await #expect(throws: ArtifactWorkspaceError.conflict) {
+        try await fixture.call("Vim.publishWorkspace", ["summary": "Conflict"])
+    }
+    await model.wake()
+    #expect(model.snapshot?.panes.values.first?.dirty == true)
+    #expect(model.snapshot?.status.contains("[+]") == true)
+    try await fixture.close()
+}
+
 @Test func vimRejectsStaleReferencesAndReconcilesEditorChanges() async throws {
     let fixture = try VimServiceFixture()
     try await fixture.start()

@@ -89,7 +89,7 @@ VimPresentation keeps one Home window per open workspace, keyed by editor identi
 
 Before each operation, the service reads the caller's draft. When the draft generation has advanced because another client changed it, for example Editor tools, a native save or a savepoint restore, the session reloads changed buffers, unloads buffers of deleted files and keeps windows and cursors within bounds. Reloaded buffers lose their undo history; a resumed session whose files did not change keeps it.
 
-A command runs on a copy of the session state. If it changes text files, the service commits the complete text-file set with the generation it read. A conflict maps to `staleReference`. `:w`, `writeBuffer` and `saveWorkspace` save the whole draft. A buffer is dirty while its text differs from the text last loaded or saved in the session. Closing a workspace keeps an unsaved draft recoverable.
+A command runs on a copy of the session state. If it changes text files, the service commits the complete text-file set with the generation it read. A conflict maps to `staleReference`. `:w`, `writeBuffer`, `saveWorkspace` and `publishWorkspace` save the whole draft. On success Vim updates every open buffer’s saved text and notifies the surface to clear the pane and status line markers. Previewing a draft or failing to publish leaves those markers unchanged. A buffer is dirty while its text differs from the text last loaded or saved in the session. Closing a workspace keeps an unsaved draft recoverable.
 
 ## References, receipts and context
 

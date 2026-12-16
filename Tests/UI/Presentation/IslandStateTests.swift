@@ -381,7 +381,9 @@ private func islandTestImage() throws -> Data {
     #expect(abs(pair.compact.height - 110.0 / 3) < 0.001)
     #expect(single.compact.minY == housing.minY && pair.compact.minY == housing.minY)
     #expect(single.compact.height == housing.height && pair.compact.height == housing.height)
-    #expect(single.corner == housing.height / 2 && pair.corner == housing.height / 2)
+    for placement in [single, pair] {
+        #expect(IslandPlacement.cornerRadius(for: placement.background.size) == housing.height / 2)
+    }
     #expect(abs(pair.leadingSlot.maxX - housing.minX) < 0.001)
     #expect(abs(try #require(pair.trailingSlot).minX - housing.maxX) < 0.001)
     #expect(pair.leadingSlot.midY == housing.midY && pair.trailingSlot?.midY == housing.midY)
@@ -414,12 +416,12 @@ private func islandTestImage() throws -> Data {
         #expect(state.detail == nil && state.detailActivity?.content.detail == content.detail)
         #expect(
             IslandInteraction.contains(
-                CGPoint(x: x, y: placement.compact.midY), frame: placement.frame, corner: placement.corner))
+                CGPoint(x: x, y: placement.compact.midY), frame: placement.frame))
         try state.setExpanded(true)
         #expect(state.detail == content.detail)
     }
-    #expect(!IslandInteraction.contains(placement.frame.origin, frame: placement.frame, corner: placement.corner))
-    #expect(!IslandInteraction.contains(CGPoint(x: 0, y: 100), frame: placement.frame, corner: placement.corner))
+    #expect(!IslandInteraction.contains(placement.frame.origin, frame: placement.frame))
+    #expect(!IslandInteraction.contains(CGPoint(x: 0, y: 100), frame: placement.frame))
 }
 
 @Test func islandTimerAddsWidthWithoutChangingHeightOrHousingAlignment() throws {
@@ -445,6 +447,10 @@ private func islandTestImage() throws -> Data {
         shell: shell, occupied: CGRect(x: 110, y: 14, width: 160, height: 37), row: row)
     #expect(normal.time?.minX == 32)
     #expect(normal.battery?.maxX == 370)
+    let expanded = IslandStatusBarLayout.resolve(
+        shell: CGRect(x: 16, y: 14, width: 370, height: 101),
+        occupied: CGRect(x: 110, y: 14, width: 160, height: 37), row: row)
+    #expect(expanded.time == nil && expanded.network == nil && expanded.battery == nil)
     let compressed = IslandStatusBarLayout.resolve(
         shell: shell, occupied: CGRect(x: 80, y: 14, width: 240, height: 37), row: row)
     #expect(compressed.time?.minX == 26)
@@ -527,23 +533,28 @@ func islandSystemStatusesNeverOverlapBusinessOrLeaveViewport(_ width: CGFloat) {
     }
 }
 
-@Test func islandSystemAndBusinessShareOneShellAndCenterline() throws {
+@Test func islandSystemStatusesReturnOnCompactCenterline() throws {
     let viewport = CGSize(width: 402, height: 874)
-    for expanded in [false, true] {
+    for expanded in [false, true, false] {
         let placement = IslandPlacement.resolve(
             viewport: viewport, safeTop: 62, safeBottom: 34, expanded: expanded, detailHeight: 80,
             secondaryWidth: 44)
         let occupied = placement.header
         let status = IslandStatusBarLayout.resolve(shell: placement.frame, occupied: occupied, row: placement.header)
-        let time = try #require(status.time)
-        let battery = try #require(status.battery)
-        let network = try #require(status.network)
-        for frame in [time, battery, network, placement.leadingSlot] {
-            #expect(placement.frame.contains(frame))
-            #expect(abs(frame.midY - placement.header.midY) < 0.001)
+        #expect(placement.isExpanded == expanded)
+        if expanded {
+            #expect(status.time == nil && status.network == nil && status.battery == nil)
+        } else {
+            let time = try #require(status.time)
+            let battery = try #require(status.battery)
+            let network = try #require(status.network)
+            for frame in [time, battery, network, placement.leadingSlot] {
+                #expect(placement.frame.contains(frame))
+                #expect(abs(frame.midY - placement.header.midY) < 0.001)
+            }
+            #expect(abs(time.minX - placement.frame.minX - (placement.frame.maxX - battery.maxX)) < 0.001)
+            #expect(battery.size == CGSize(width: 28, height: 14))
         }
-        #expect(abs(time.minX - placement.frame.minX - (placement.frame.maxX - battery.maxX)) < 0.001)
-        #expect(battery.size == CGSize(width: 28, height: 14))
         #expect(placement.frame.width == 370)
         if !expanded { #expect(placement.frame.height == IslandCompactMetrics.height) }
         let source = try #require(placement.protected)
@@ -573,7 +584,7 @@ func islandSystemStatusesNeverOverlapBusinessOrLeaveViewport(_ width: CGFloat) {
     #expect(IslandBatteryGeometry.resolve(size: size, level: .nan).fill.width == 0)
 }
 
-@Test func islandExpandedHeaderMovesTogetherAndDetailClosesTheGap() throws {
+@Test func islandExpandedHeaderStaysAnchoredAsTheCapsuleGrows() throws {
     for width in [390.0, 402, 430] {
         let compact = IslandPlacement.resolve(
             viewport: .init(width: width, height: 874), safeTop: 62, safeBottom: 34,
@@ -584,15 +595,15 @@ func islandSystemStatusesNeverOverlapBusinessOrLeaveViewport(_ width: CGFloat) {
         #expect(expanded.protected == compact.protected)
         #expect(expanded.header.minX == compact.header.minX)
         #expect(expanded.header.width == compact.header.width)
-        #expect(abs(expanded.header.midY - compact.header.midY - 6) < 0.001)
-        #expect(abs(expanded.frame.minY + expanded.contentTop - expanded.header.maxY - 4) < 0.001)
-        #expect(abs(expanded.frame.height - expanded.contentTop - 44 - 18) < 0.001)
+        #expect(expanded.header.midY == compact.header.midY)
+        let radius = IslandPlacement.cornerRadius(for: expanded.background.size)
+        #expect(radius == 50)
+        #expect(expanded.frame.minY == compact.frame.minY)
+        #expect(abs(expanded.frame.minY + expanded.contentTop - expanded.header.maxY) < 0.001)
+        #expect(abs(expanded.frame.height - expanded.contentTop - 44 - 28) < 0.001)
         let status = IslandStatusBarLayout.resolve(
             shell: expanded.frame, occupied: expanded.header, row: expanded.header)
-        for rect in [status.time, status.network, status.battery].compactMap({ $0 }) {
-            #expect(!rect.intersects(expanded.header))
-            #expect(abs(rect.midY - expanded.leadingSlot.midY) < 0.001)
-        }
+        #expect(status.time == nil && status.network == nil && status.battery == nil)
     }
 }
 
@@ -670,11 +681,11 @@ func islandSystemStatusesNeverOverlapBusinessOrLeaveViewport(_ width: CGFloat) {
     #expect(compact.frame.contains(time) && compact.frame.contains(battery))
     #expect(
         !IslandInteraction.contains(
-            CGPoint(x: time.midX, y: time.midY), frame: compact.background, corner: compact.corner))
+            CGPoint(x: time.midX, y: time.midY), frame: compact.background))
     #expect(
         IslandInteraction.contains(
             CGPoint(x: compact.compact.midX, y: compact.compact.midY),
-            frame: compact.background, corner: compact.corner))
+            frame: compact.background))
 }
 
 @Test func islandHeaderCanvasKeepsIndicatorsAnchoredAsContentWidthChanges() throws {
@@ -837,5 +848,23 @@ func islandSystemStatusesNeverOverlapBusinessOrLeaveViewport(_ width: CGFloat) {
         #expect(edge >= shield.maxY && edge >= placement.header.maxY)
         #expect(edge < placement.frame.maxY)
         #expect(IslandPlacement.opaqueHeight(for: placement.compact.height) == placement.compact.height)
+    }
+}
+
+@Test func islandExpandedCornersMatchAcrossDetailHeights() {
+    for height in [44.0, 110, 180] {
+        let placement = IslandPlacement.resolve(
+            viewport: CGSize(width: 402, height: 874), safeTop: 62, safeBottom: 34,
+            expanded: true, detailHeight: height)
+        let frame = placement.background
+        #expect(abs(placement.contentTop - Double(placement.header.height)) < 0.001)
+        #expect(abs(frame.height - placement.contentTop - height - IslandPlacement.detailBottom) < 0.001)
+        #expect(IslandPlacement.cornerRadius(for: frame.size) == 50)
+        for x in [frame.minX + 12, frame.maxX - 12] {
+            #expect(!IslandInteraction.contains(CGPoint(x: x, y: frame.minY + 8), frame: frame))
+            #expect(!IslandInteraction.contains(CGPoint(x: x, y: frame.maxY - 8), frame: frame))
+            #expect(IslandInteraction.contains(CGPoint(x: x, y: frame.minY + 20), frame: frame))
+            #expect(IslandInteraction.contains(CGPoint(x: x, y: frame.maxY - 20), frame: frame))
+        }
     }
 }

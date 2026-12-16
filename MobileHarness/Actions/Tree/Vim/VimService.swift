@@ -340,7 +340,7 @@ public actor VimService: ArtifactStreaming {
         case "closeWorkspace":
             if let id = target ?? sessions[editorID]?.workspaceID { close(.init(editorID: editorID, workspaceID: id)) }
             await prune(editorID)
-        case "saveWorkspace":
+        case "saveWorkspace", "publishWorkspace":
             if var session = sessions[editorID] {
                 markSaved(&session)
                 sessions[editorID] = session

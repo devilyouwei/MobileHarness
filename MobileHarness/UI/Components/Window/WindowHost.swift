@@ -361,7 +361,6 @@
             }
             .padding(.leading, contentInsets.left)
             .padding(.trailing, contentInsets.right)
-            .padding(.bottom, contentInsets.bottom)
             .foregroundStyle(item.mode == .minimized ? Color.black : Color.white)
             .background(item.mode == .minimized ? Color.clear : Color.black)
 

@@ -12,11 +12,13 @@ Tapping the compact Island expands available details. Tapping the expanded Islan
 
 IslandState.backgroundStyle defaults to `.gradientGlass`. Set it to `.black` for a solid local surface. Compact mode and Reduce Transparency always use black. Changing the preference updates the local renderer while leaving activity identities, expansion and system snapshots intact.
 
-IslandHost clips a dark system blur to the same continuous corners as the shell. The black band covers at least the expanded header and 35 percent of the height. Below it a black gradient fades to 10 percent over the material, exposing the underlying colors and a half-point rim. A solid cover moves between opaque and clear with the shell animator. Interrupted transitions resume from the visible opacity. Expanded handoffs keep the same blur view. Reduce Motion leaves the blur at full opacity and fades only foreground content and the cover.
+IslandHost places clear UIKit glass behind a black camera band. The opaque band covers the full header and at least 38 percent of the shell height. A vertical shade keeps the upper half dark and fades to 8 percent black at the lower edge. The system glass supplies the rim and refraction. A black cover animates without fading the glass or its ancestors.
+
+The header stays at the same height as the sides and bottom expand. The detail row starts directly below the compact header (110/3 pt) and leaves 28 pt below it. IslandPlacement.detailBottom controls both measurement and rendering. The moving glass clips content throughout the transition. The shell, glass and hit area share a uniform 50-point radius capped at half the shorter side, preserving the compact capsule. A new detail opens over 460 ms. The text uses the final row width and comes into focus after a 100 ms delay. Collapse takes 260 ms. Compact arrivals grow directly to the compact pill. Expanded replacements retain the same glass and adjust their geometry over 220 ms. Interrupted transitions resume from the visible shell and cover. Reduce Motion skips the opening movement and focus effect.
 
 ## Default system status
 
-When active content leaves space for the default status, IslandStatusBar renders values supplied through the root's read-only system port. The UI owns refresh and layout. PlatformKit owns native sampling.
+The clock, network and battery disappear before expansion and stay hidden through detail replacements and interrupted collapses. They return when compact layout settles. The business header stays active throughout. When compact content leaves space, IslandStatusBar renders values supplied through the root's read-only system port. The UI owns refresh and layout. PlatformKit owns native sampling.
 
 ## System presentation
 

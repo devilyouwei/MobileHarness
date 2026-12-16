@@ -4,7 +4,7 @@ These tests cover window presentation, WebKit and native capture. State tests us
 
 | File | Level and entry point |
 | --- | --- |
-| [WindowStateTests.swift](WindowStateTests.swift) | Unit tests for window geometry, identity, modes and presentation receipts, including album singleton focus. |
+| [WindowStateTests.swift](WindowStateTests.swift) | Unit tests for window geometry, identity, modes and presentation receipts, including album singleton focus and full viewport coverage below the 4 pt Island gap in both orientations. The geometry tests cover the shell. Verify renderer coverage separately with a solid color in a maximized iOS window and compare the final screenshot row with the fill. |
 | [WebPageTests.swift](WebPageTests.swift) | Unit and integration tests for URL policy, native macOS WebKit pixels, screenshot-bound button activation and stale-target rejection, scroll displacement and boundaries, and previews. |
 | [WebSimulatorAcceptance.swift](WebSimulatorAcceptance.swift) | iOS WebKit integration fixture run by [test-webkit-simulator.sh](../../../scripts/simulator/test-webkit-simulator.sh). |
 | [WriterRecordsUITests.swift](WriterRecordsUITests.swift) | XCTest UI automation for the Settings menu, Album round trip, record navigation and idle workspace panel run by [test-writer-records-simulator.sh](../../../scripts/simulator/test-writer-records-simulator.sh) with the `WRITER_UI_ACCEPTANCE` flag. |

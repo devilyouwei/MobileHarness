@@ -10859,17 +10859,6 @@
         }
       }
     },
-    "Actions and Tools": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "动作与工具"
-          }
-        }
-      }
-    },
     "Active task ID at request": {
       "extractionState": "extracted",
       "localizations": {

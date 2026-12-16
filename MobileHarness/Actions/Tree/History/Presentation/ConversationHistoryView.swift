@@ -435,7 +435,7 @@ import Foundation
                 guard !requestNavigation.isPresented else { return }
                 messageLoader.open(read: { try await controls.loadMessage(turn) }) { requestNavigation.open($0) }
             } label: {
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
                     if showsIcon {
                         Image(systemName: turn.isReACT == true ? "arrow.clockwise" : "text.bubble")
                             .foregroundStyle(turn.isReACT == true ? Color.orange : Color.secondary).frame(width: 24)
@@ -459,7 +459,6 @@ import Foundation
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                        .padding(.top, 4)
                 }
                 .padding(.vertical, 8).contentShape(Rectangle())
             }
@@ -645,6 +644,7 @@ import Foundation
         @FeatureViewState private var catalogError: String?
         @FeatureViewState private var catalogSource: String?
         @FeatureViewState private var isClearingLog = false
+        @FeatureViewState private var statesExpanded = false
         @FeatureViewState private var catalogExpanded = false
         @FeatureViewState private var catalogRawExpanded = false
 
@@ -714,20 +714,10 @@ import Foundation
                         taskInformation
                     }
                     VStack(alignment: .leading, spacing: 12) {
-                        Label(appCopy.text("States"), systemImage: "square.stack.3d.down.right").foregroundStyle(
-                            .orange
-                        )
-                        .font(.subheadline.weight(.semibold))
                         statesInformation
                     }
                     VStack(alignment: .leading, spacing: 12) {
-                        Label(appCopy.text("Function Catalog"), systemImage: "function").foregroundStyle(.green)
-                            .font(.subheadline.weight(.semibold))
-                        if turn.decisionMetadata != nil {
-                            functionCatalog
-                        } else {
-                            Text(appCopy.text("Not recorded")).foregroundStyle(.secondary)
-                        }
+                        functionCatalog
                     }
                 }.accessibilityIdentifier("history.business.context")
                 if turn.logsCleared == true {
@@ -840,18 +830,27 @@ import Foundation
             .frame(maxWidth: .infinity, alignment: .leading)
         }
 
-        @ViewBuilder private var functionCatalog: some View {
-            HistoryCatalogToggle(isExpanded: $catalogExpanded) {
-                HStack {
-                    Text(appCopy.text("Actions and Tools"))
-                    Spacer()
-                    if let catalog {
-                        Text(appCopy.format("%ld Actions · %ld Tools", catalog.actions.count, catalog.tools.count))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
+        private func contextLabel(_ title: String, icon: String, color: Color) -> some View {
+            HStack(spacing: 10) {
+                Image(systemName: icon).frame(width: 24).accessibilityHidden(true)
+                Text(title)
             }
-            if catalogExpanded {
+            .font(.subheadline.weight(.semibold)).foregroundStyle(color)
+            .frame(minHeight: 28)
+        }
+
+        @ViewBuilder private var functionCatalog: some View {
+            let label = contextLabel(appCopy.text("Function Catalog"), icon: "function", color: .green)
+            if turn.decisionMetadata != nil {
+                let summary = catalog.map {
+                    appCopy.format("%ld Actions · %ld Tools", $0.actions.count, $0.tools.count)
+                }
+                HistoryCatalogToggle(isExpanded: $catalogExpanded, summary: summary) { label }
+            } else {
+                label
+                Text(appCopy.text("Not recorded")).foregroundStyle(.secondary)
+            }
+            if catalogExpanded, turn.decisionMetadata != nil {
                 if let catalog {
                     catalogGroup(appCopy.text("Actions"), entries: catalog.actions, color: .blue)
                     catalogGroup(appCopy.text("Tools"), entries: catalog.tools, color: .purple)
@@ -877,10 +876,10 @@ import Foundation
         }
 
         @ViewBuilder private var statesInformation: some View {
-            if let states = turn.decisionMetadata?.states {
-                if states.isEmpty {
-                    Text(appCopy.text("None")).foregroundStyle(.secondary)
-                } else {
+            let label = contextLabel(appCopy.text("States"), icon: "square.stack.3d.down.right", color: .orange)
+            if let states = turn.decisionMetadata?.states, !states.isEmpty {
+                HistoryCatalogToggle(isExpanded: $statesExpanded, summary: states.count.formatted()) { label }
+                if statesExpanded {
                     HistoryStateFlowLayout(spacing: 8) {
                         ForEach(states, id: \.self) { path in
                             Text(verbatim: path)
@@ -891,7 +890,9 @@ import Foundation
                     }
                 }
             } else {
-                Text(appCopy.text("Not recorded")).foregroundStyle(.secondary)
+                label
+                Text(appCopy.text(turn.decisionMetadata?.states == nil ? "Not recorded" : "None"))
+                    .foregroundStyle(.secondary)
             }
         }
 
@@ -911,6 +912,7 @@ import Foundation
         @Environment(\.locale) private var appCopyLocale
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         @Binding var isExpanded: Bool
+        var summary: String? = nil
         @ViewBuilder var label: () -> Label
 
         var body: some View {
@@ -920,8 +922,12 @@ import Foundation
                 HStack(spacing: 8) {
                     label()
                     Spacer(minLength: 0)
+                    if let summary {
+                        Text(verbatim: summary).font(.caption).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
+                    }
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                        .font(.caption.weight(.semibold)).foregroundStyle(.tertiary).frame(width: 12)
                         .accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

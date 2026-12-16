@@ -82,6 +82,7 @@ struct IslandStatusBarLayout: Equatable {
     let network: CGRect?
     let battery: CGRect?
     static func resolve(shell: CGRect, occupied: CGRect, row: CGRect, timeWidth: CGFloat = 48) -> Self {
+        guard shell.height <= row.height else { return .init(time: nil, network: nil, battery: nil) }
         let gap: CGFloat = 6
         let businessGap: CGFloat = 4
         let rightWidth = networkWidth + gap + batterySize.width
