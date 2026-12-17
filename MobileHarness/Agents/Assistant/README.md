@@ -52,7 +52,7 @@ The root keeps the Agent entry, container, execution session and processing asse
 | [AssistantChatEmission.swift](Output/AssistantChatEmission.swift) | Output collection, Action and native Tool emission, playback, failures and runtime events. |
 | [AssistantChatTaskCommunication.swift](Workflow/AssistantChatTaskCommunication.swift) | Directed task communication: receiving tasks and reports, delegation, `send` delivery and rejection. |
 | [AssistantChatPeerEvents.swift](Workflow/AssistantChatPeerEvents.swift) | Writer events, completion facts and the Writer notice queue and playback. |
-| [AssistantActionBindings.swift](AssistantActionBindings.swift) | Binds task persistence and interaction policy effects to a verified worker and session. AssistantDependencies supplies the prompt and peer sender. |
+| [AssistantActionBindings.swift](AssistantActionBindings.swift) | Binds task writes and interaction policy effects to a verified worker and session. Private reads use the worker’s type credential. AssistantDependencies supplies the session’s prompt and stable peer sender. Direct Island Tools use separate sessions and cannot replace the sender of a live conversation. |
 | [AssistantPromptBinding.swift](Output/AssistantPromptBinding.swift) | Builds the callable registry from the role's Actions selection, prepares publications, supplies the live Channel prompt and logs correlated command results. |
 | [AssistantChatContext.swift](Workflow/AssistantChatContext.swift) | AssistantChatState, workflow control intent, transactional AssistantHistoryContext, peer receipt validation and recovery. |
 | [AssistantHistoryProjection.swift](Workflow/AssistantHistoryProjection.swift) | Durable history reconstruction and private request selection. |
@@ -138,8 +138,8 @@ Beginning a model-generated reply, presenting its captions and playing its synth
 
 | Owner | Bound and failure policy |
 | --- | --- |
-| Input/output | 32 queued inputs plus reserved continuation/settlement admission; 512 output envelopes. Overflow rejects. Failed output yield marks the worker failed, clears inbox, cancels inference and closes output. |
-| Full-duplex semantic state | 32 pending inputs, 16 background candidates, 16 KiB per item, 512 KiB pending text, 32 sources and 64 active inputs. Expanded batch accounting prevents hidden overflow. |
+| Input/output | 32 queued inputs plus one temporary user slot for a [full retained batch](Input/README.md#retrying-input-before-dispatch) and separate continuation/settlement admission. 512 output envelopes. Other overflow rejects. Failed output yield marks the worker failed, clears inbox, cancels inference and closes output. |
+| Full-duplex semantic state | 32 pending inputs, 16 background candidates, 16 KiB per item, 512 KiB ordinary pending text plus at most 16 KiB for the retry slot, 32 sources and 64 active inputs. Expanded batch accounting prevents hidden overflow. |
 | Mounted context | Current Markdown, current user input and the bounded raw history share the Chat request budget. |
 | Pending rounds | 32 retained catalogs/request/call/result/resource snapshots. No admission from cancelled rounds. |
 | Round calls / observations | 256 calls including rejected/runtime reply-start work; 65,536 UTF-8 bytes of observation text. Reset each round, overflow fails without replay. |

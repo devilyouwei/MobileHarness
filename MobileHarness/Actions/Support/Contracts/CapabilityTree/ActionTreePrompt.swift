@@ -87,7 +87,7 @@ public struct ActionTreePrompt: Sendable {
         view: ActionCapabilityView,
         maximumBytes: Int = .max, options: Options = .init()
     ) async throws -> Self {
-        try await sampled(view: view, maximumBytes: maximumBytes, options: options, reader: nil)
+        try await sampled(view: view.sharedOnly(), maximumBytes: maximumBytes, options: options, reader: nil)
     }
 
     @MainActor static func sampled(

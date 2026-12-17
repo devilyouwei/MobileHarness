@@ -564,13 +564,9 @@ func sharedSpeechGatePreservesListeningAcrossSessions() async throws {
     try host.start()
     let shell = try host.shell
     let first = try await shell.register(
-        credential: host.owners.issue(
-            for:
-                .init(endpoint: "assistant", incarnation: "one", sessionID: "root")))
+        owner: .init(endpoint: "assistant", incarnation: "one", sessionID: "root"))
     let second = try await shell.register(
-        credential: host.owners.issue(
-            for:
-                .init(endpoint: "writer", incarnation: "two", sessionID: "other")))
+        owner: .init(endpoint: "writer", incarnation: "two", sessionID: "other"))
     let node = try host.root.node(Speech.self)
     let listening = Speech.States.listening
     #expect(try await !second.read(listening).enabled)

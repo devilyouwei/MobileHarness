@@ -51,12 +51,19 @@ extension TaskMutation {
 }
 
 extension AgentTaskRepository {
-    func apply(_ change: TaskMutation, session: String, agent: String, requestID: String?) async throws {
+    @discardableResult func apply(_ change: TaskMutation, session: String, agent: String, requestID: String?)
+        async throws -> TaskReceipt
+    {
         if case .update(let text) = change {
-            try await update(session: session, agent: agent, text: text, requestID: requestID)
-        } else if let outcome = change.outcome {
-            try await settle(session: session, agent: agent, outcome: outcome, requestID: requestID)
+            let id = try await update(session: session, agent: agent, text: text, requestID: requestID)
+            guard let record = try await active(session: session).first(where: { $0.id == id && $0.agent == agent })
+            else { throw RecordStorageError.missingRecord }
+            return .active(.init(id: id, agent: agent, requirements: record.requirements))
         }
+        guard let outcome = change.outcome,
+            let id = try await settle(session: session, agent: agent, outcome: outcome, requestID: requestID)
+        else { throw RecordStorageError.missingRecord }
+        return .ended(id)
     }
 
     func list(session: String) async throws -> [ActiveAgentTask] {
@@ -64,13 +71,13 @@ extension AgentTaskRepository {
     }
     @discardableResult func settle(
         session: String, agent: String, outcome: AgentTaskOutcome, requestID: String? = nil, ifActive: Bool = false
-    ) async throws -> Bool {
+    ) async throws -> String? {
         guard let task = try await active(session: session).first(where: { $0.agent == agent }) else {
-            if ifActive { return false }
+            if ifActive { return nil }
             throw RecordStorageError.missingRecord
         }
         try await end(session: session, agent: agent, id: task.id, outcome: outcome, requestID: requestID)
-        return true
+        return task.id
     }
 }
 

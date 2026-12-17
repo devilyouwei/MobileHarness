@@ -240,7 +240,7 @@ func directExecutionAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: B
     let execution = harness.execution
     let owners = OwnerRegistry()
     let shell = ActionShell(engine: execution, revision: UUID(), owners: owners)
-    let channel = try await shell.register(credential: owners.issue(for: owner))
+    let channel = try await shell.register(owner: owner)
     let handle = try await channel.start(
         roundID: round, context: action.envelope.context, batchID: ExecutionScope.batchID(forRound: round))
     try await AssistantGenerationTransport.consume(stream.stream, publicationChannels: [:]) { envelope in
@@ -338,7 +338,7 @@ func directCallCanOutliveAnActionRoundWithoutJoiningItsLedger() async throws {
     let context = job.envelope.context
     let owners = OwnerRegistry()
     let shell = ActionShell(engine: harness.execution, revision: UUID(), owners: owners)
-    let channel = try await shell.register(credential: owners.issue(for: owner))
+    let channel = try await shell.register(owner: owner)
     let round = try await channel.start(roundID: "correlation")
     let call = NodeInvocation(id: "native", fixturePath: gatewayPath.description)
     let execution = harness.execution
@@ -578,24 +578,21 @@ func visionSessionCallsPresentationToolsAfterCameraRequestReturns() async throws
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
-func ownerStateRejectsStopDuringPersistenceLookupWithoutShell() async throws {
+func ownerStateRevokesTheBoundCredentialOnStopWithoutShell() async throws {
     actor Consumer: Agent, OwnerStateConsumer {
         nonisolated let descriptor = AgentDescriptor(
             category: .cognition, id: .writer, name: "Owner fixture", inputs: [], outputs: [])
         nonisolated let outputs = AsyncStream<OutputEnvelope> { $0.finish() }
-        private(set) var access: OwnerStateAccess?
-        var duringLookup: (@Sendable () async -> Void)?
-
-        func bindStateAccess(_ access: OwnerStateAccess) { self.access = access }
-        func stopOnLookup(_ manager: AgentManager) { duringLookup = { await manager.stopAll() } }
-        func persistence(session: String) async -> OwnerPersistence {
-            await duringLookup?()
-            return .init()
-        }
+        private(set) var access: OwnerCredential?
+        private(set) var validDuringStop = false
+        func bindStateCredential(_ credential: OwnerCredential) { access = credential }
         func start() {}
         func pause() {}
         func resume() {}
-        func stop() { duringLookup = nil }
+        func stop() async {
+            await Task.yield()
+            if let access { validDuringStop = (try? access.check()) != nil }
+        }
         func status() -> AgentStatus { .init(lifecycle: .running, queuedInputs: 0, processedInputs: 0) }
         func receive(_ input: AgentInput) throws { throw HarnessError.unsupportedInput }
     }
@@ -609,10 +606,10 @@ func ownerStateRejectsStopDuringPersistenceLookupWithoutShell() async throws {
         manager: manager, requests: AgentPeerTransport(manager: manager),
         actions: try AgentActionPorts(harness.actions, scheduling: false), sink: { _ in })
     _ = try await router.bindExecution(for: consumer)
-    let access = try #require(await consumer.access)
-    let original = try await access.credential("writer")
-    await consumer.stopOnLookup(manager)
-    await #expect(throws: CommunicationError.staleIncarnation) { try await access.credential("writer") }
+    let original = try #require(await consumer.access)
+    #expect(try harness.actions.registerOwner(consumer) === original)
+    await manager.stopAll()
+    #expect(await consumer.validDuringStop)
     #expect(throws: NodeError.self) { try original.check() }
     await router.shutdown()
     try await harness.stop()

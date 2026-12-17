@@ -128,6 +128,7 @@ extension AssistantChatWorker {
         _ input: AgentInput, cancelled: Bool = false, interrupted: Bool = false, failure: String? = nil
     ) async throws {
         defer { interruptedInputs.remove(input.id) }
+        if preparingBatchID == input.id { preparingBatchID = nil }
         let members = batchMembers.removeValue(forKey: input.id) ?? [input]
         batchTexts[input.id] = nil
         for member in members {
@@ -246,7 +247,7 @@ extension AssistantChatWorker {
 
     /// Terminal bookkeeping for a generation that failed or was cancelled. Each persistence failure is appended to
     /// the reported description instead of hiding the original error.
-    private func finishFailedGeneration(
+    func finishFailedGeneration(
         _ error: any Error, input: AgentInput, recorded: Bool, cancelledParkedRound: Bool
     ) async {
         await speechOutput?.cancel(input: input)
@@ -303,7 +304,7 @@ extension AssistantChatWorker {
     ) async throws -> (messages: [ChatMessage], statePaths: [String]) {
         guard let promptRegistry else { throw CommunicationError.invalidPayload }
         let tree = try await AgentChatContextBuilder.actionTreeProjection(
-            from: promptRegistry.snapshot(of: publication, credential: stateAccess?.credential(input.sessionID)),
+            from: promptRegistry.snapshot(of: publication, credential: stateCredential),
             messages: messages, hasCurrentInput: hasCurrentInput, hasObservations: hasObservations,
             mediaTemplates: AgentPrompts.load(role: State.configurationName, asset: "StateMedia.json"),
             supportsImages: await chat.supportsImages, supportsAudioInput: await chat.supportsAudioInput)

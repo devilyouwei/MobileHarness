@@ -41,11 +41,18 @@ public actor ActionShell {
 
     /// A trusted router may already hold the manager-issued lease for this owner.
     package func install(
-        credential: OwnerCredential, id suppliedID: UUID? = nil, bindings: ChannelBindings
-    ) throws -> RootChannel {
-        let owner = credential.owner
-        try owners.validate(credential)
-        try credential.check(installation)
+        owner: ExecutionOwner, credential: OwnerCredential? = nil, id suppliedID: UUID? = nil, bindings: ChannelBindings
+    ) async throws -> RootChannel {
+        // A weakly held owner may disappear without an explicit unregister call.
+        for expired in channels.values.filter({ $0.bindings.credential?.isLive == false }) {
+            if channels[expired.owner] === expired { try await unregister(expired) }
+        }
+        if let credential {
+            try owners.validate(credential)
+            try credential.check(installation)
+        }
+        guard [owner.endpoint, owner.incarnation, owner.sessionID].allSatisfy({ !$0.isEmpty && $0.utf8.count <= 128 })
+        else { throw ActionExecutionError.invalidInvocation }
         try check(owner, prompt: bindings.prompt)
         guard channels[owner] != nil || channels.count < FunctionContractLimits.rootChannels else {
             throw NodeError.capacity
@@ -88,20 +95,32 @@ public actor ActionShell {
     }
 
     package func unregister(credential: OwnerCredential) async throws {
-        guard let channel = channels[credential.owner], channel.bindings.credential === credential else { return }
-        try await unregister(channel)
+        var failures: [any Error] = []
+        for channel in channels.values.filter({ $0.bindings.credential === credential }) {
+            do { try await unregister(channel) } catch { failures.append(error) }
+        }
+        if !failures.isEmpty { throw NativeCleanupFailure(errors: failures) }
     }
 
-    /// The execution host has already cancelled these owners. Leave replacement leases intact.
-    package func retire(_ credentials: [OwnerCredential]) async {
-        var removed: [RootChannel] = []
-        for credential in credentials {
-            guard let channel = channels[credential.owner], channel.bindings.credential === credential else { continue }
+    /// The execution host has already cancelled the selected leases.
+    package func retire(where matches: @Sendable (ExecutionOwner) -> Bool) async {
+        let removed = channels.values.filter { matches($0.owner) }
+        for channel in removed {
             channel.invalidate()
-            channels[credential.owner] = nil
-            removed.append(channel)
+            channels[channel.owner] = nil
         }
         for channel in removed { await channel.bindings.observations.cancelAll() }
+    }
+
+    package func nativeOwner(for credential: OwnerCredential?) -> ExecutionOwner {
+        if let credential,
+            let channel = channels.values.first(where: {
+                $0.bindings.credential === credential && $0.owner.endpoint == "native"
+            })
+        {
+            return channel.owner
+        }
+        return ExecutionOwner(endpoint: "native", incarnation: UUID().uuidString, sessionID: UUID().uuidString)
     }
 
     package func suspendObservers() async {
@@ -158,18 +177,16 @@ public final class RootChannel: Sendable {
     /// Validate both the installation identity and the live owner before delivering private data.
     package func stateValidator() throws -> @Sendable () throws -> Void {
         let validate = try lifetime()
-        try bindings.credential.check()
         try bindings.snapshot().prompt?.validate(owner)
         return { [bindings, owner] in
             try validate()
-            try bindings.credential.check()
             try bindings.snapshot().prompt?.validate(owner)
         }
     }
 
     @MainActor public func read<N, T>(_ key: StateKey<N, T>) async throws -> T {
         let validate = try stateValidator()
-        let value = try await bindings.credential.read(key, in: bindings.directory())
+        let value = try await bindings.directory().state(key.path).resolved(for: bindings.credential).value(for: key)
         try validate()
         return value
     }
@@ -200,7 +217,7 @@ public final class RootChannel: Sendable {
             guard let source = state.changeSource else { throw ActionStateObservationError.stateNotObservable(path) }
             sources[ObjectIdentifier(source)] = source
         }
-        let observation = try bindings.observations.observe(sources: sources)
+        let observation = try bindings.observations.observe(sources: sources, credential: bindings.credential)
         do { try validate() } catch {
             observation.cancel()
             throw error

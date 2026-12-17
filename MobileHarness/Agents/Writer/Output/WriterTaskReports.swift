@@ -76,7 +76,9 @@ extension WriterAgent {
                     : .failed(String((failure?.message ?? summary).prefix(512)))
                 let settled = try await tasks.settle(
                     session: scope.sessionID, agent: scope.executor.rawValue, outcome: outcome, ifActive: true)
-                if settled { await stateAccess?.invalidate(AgentTask.States.list, session: scope.sessionID) }
+                if let settled, let stateCredential {
+                    try await ActiveAgentTask.retire(settled, from: AgentTask.States.list, credential: stateCredential)
+                }
                 try await taskPublication?.publish(session: scope.sessionID, from: tasks)
             }
             let signal = try content.signal(.result, scope: scope, status: status)

@@ -19,6 +19,7 @@ public struct ActionCapabilitySnapshot: Sendable {
     let translations: [String: ActionTranslation]
     let options: ActionTreePrompt.Options
     let maximumBytes: Int
+    let includesOwner: Bool
 
     public var markdown: String { prompt.markdown }
     public var manifest: ActionCallManifest { prompt.manifest }
@@ -44,12 +45,8 @@ public struct ActionCapabilitySnapshot: Sendable {
         case .all:
             return [(view, 0)]
         case .selection(let selection):
-            return [
-                (
-                    try directory.project(
-                        selection, language: language, translations: translations), 0
-                )
-            ]
+            let projected = try directory.project(selection, language: language, translations: translations)
+            return [(includesOwner ? projected : projected.sharedOnly(), 0)]
         case .subtrees(let paths):
             var pending = Set(paths)
             var roots: [(ActionCapabilityView, Int)] = []
@@ -83,15 +80,22 @@ extension ActionCapabilityDirectory {
         _ selection: ActionCapabilitySelection, view: ActionCapabilityView, language: String,
         translations: [String: ActionTranslation] = [:],
         options: ActionTreePrompt.Options = .init(), maximumBytes: Int = .max,
-        reader: (@MainActor (BoundAppState) async throws -> MultimodalContextSnapshot)? = nil
+        credential: OwnerCredential? = nil
     ) async throws -> ActionCapabilitySnapshot {
+        let view = credential == nil ? view.sharedOnly() : view
+        let reader: (@MainActor (BoundAppState) async throws -> MultimodalContextSnapshot)?
+        if let credential {
+            reader = { state in try await credential.sample(state, in: self) }
+        } else {
+            reader = nil
+        }
         var options = options
         options.measureStateBytes = true
         let prompt = try await ActionTreePrompt.sampled(
             view: view, maximumBytes: maximumBytes, options: options, reader: reader)
         return ActionCapabilitySnapshot(
             directory: self, selection: selection, language: language, view: view, prompt: prompt,
-            translations: translations, options: options, maximumBytes: maximumBytes)
+            translations: translations, options: options, maximumBytes: maximumBytes, includesOwner: reader != nil)
     }
 
     /// Action call Markdown without State values; no State reader runs.

@@ -168,7 +168,7 @@ func fixtureAppContext(states: [BoundAppState]) throws -> AgentPromptRegistry {
 func fixtureCapabilityTree(_ directory: ActionCapabilityDirectory) -> CapabilityTree {
     let tree = CapabilityTree(
         directory: directory,
-        invoke: { request, output, _ in
+        invoke: { request, output, _, _ in
             try await fixtureSpeakingAction(request, in: directory, results: output)
         })
     tree.activate()

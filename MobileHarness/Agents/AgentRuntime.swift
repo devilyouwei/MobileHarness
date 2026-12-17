@@ -352,7 +352,7 @@ import StorageFiles
             assistantActions.bind(main)
             activity.bindActionsStateLog(
                 context: promptRegistry, role: .assistant,
-                credential: { session in try await main.stateAccess?.credential(session) },
+                credential: { await main.stateCredential },
                 session: { await main.actionsLogSession() })
             let interaction = AssistantExecutionSession(
                 agent: main, manager: manager, output: outputRouter, speech: speechOutput,

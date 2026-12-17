@@ -77,15 +77,6 @@ func fixtureExecutionPort(actions: [ActionBinding], tools: [ActionBinding] = [])
                 local.directTask = input.directTask
                 local.directCredential = input.directCredential
             }
-            if let original = input.channelLease?.credential ?? input.directCredential,
-                input.call.actionPath.domain == "AgentTask"
-            {
-                // The synthetic recorder is a distinct installation. Never redeem a foreign credential there.
-                var recorder = try original.persistence()
-                recorder.projection = nil
-                local.directCredential = try await root.owners.issue(for: original.owner, persistence: recorder)
-                local.channelLease = nil
-            }
             return try await port.prepare(local, callProtocol)
         },
         execute: { ticket in

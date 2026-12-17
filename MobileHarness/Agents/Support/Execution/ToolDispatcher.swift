@@ -29,7 +29,7 @@ struct ToolDispatcher: Sendable {
     func dispatch(
         _ call: NodeInvocation, envelope: OutputEnvelope, owner: ExecutionOwner, dependencies: ChannelBindings? = nil,
         credential: OwnerCredential? = nil,
-        task: (@Sendable (TaskMutation, any FunctionInput) async throws -> Void)? = nil
+        task: TaskCommit? = nil
     ) async throws -> ToolResponse? {
         let request = call.functionRequest
         let descriptor = catalog.descriptor(for: request.actionPath, route: .tool)

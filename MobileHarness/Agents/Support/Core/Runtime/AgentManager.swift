@@ -120,14 +120,19 @@ public actor AgentManager {
     private var identities: [AgentID: String] = [:]
     private var sessions: [AgentID: String] = [:]
     private var registry = AgentRegistry()
-    private var stopObservers: [String: @Sendable (AgentID, String, [String]) async -> Void] = [:]
+    private struct StopObserver: Sendable {
+        let cancel: @Sendable (AgentID, String, [String]) async -> Void
+        let finished: @Sendable (AgentID, String) async -> Void
+    }
+    private var stopObservers: [String: StopObserver] = [:]
 
     public func observeStops(
-        id: String, observer: @escaping @Sendable (AgentID, String, [String]) async -> Void
+        id: String, observer: @escaping @Sendable (AgentID, String, [String]) async -> Void,
+        finished: @escaping @Sendable (AgentID, String) async -> Void
     ) throws {
         if stopObservers[id] != nil { return }
         guard stopObservers.count < 4 else { throw CommunicationError.capacityExceeded }
-        stopObservers[id] = observer
+        stopObservers[id] = StopObserver(cancel: observer, finished: finished)
     }
 
     public func removeStopObserver(_ id: String) { stopObservers[id] = nil }
@@ -182,9 +187,10 @@ public actor AgentManager {
             await withTaskGroup(of: Void.self) { group in
                 if !(target is any AgentReportingOnStop) { group.addTask { await target.stop() } }
                 for observer in observers {
-                    group.addTask { await observer(id, identity, affected.map { $0.scope.id }) }
+                    group.addTask { await observer.cancel(id, identity, affected.map { $0.scope.id }) }
                 }
             }
+            for observer in observers { await observer.finished(id, identity) }
         }
         stopping[id] = cleanup
         await cleanup.value

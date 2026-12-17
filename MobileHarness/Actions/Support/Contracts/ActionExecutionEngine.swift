@@ -79,7 +79,7 @@ extension DirectNodeExecuting {
         _ request: FunctionRequest, output: NodeOutput, owner: ExecutionOwner, context: ActionExecutionContext,
         executionID: String, attachment: (any Sendable)?, roundID: String? = nil, dependencies: ChannelBindings? = nil,
         credential: OwnerCredential? = nil,
-        task: (@Sendable (TaskMutation, any FunctionInput) async throws -> Void)? = nil
+        task: TaskCommit? = nil
     ) async throws -> ActionCompletion {
         var input = FunctionInvocation(
             call: request, context: context, executionID: executionID, results: output, attachment: attachment,

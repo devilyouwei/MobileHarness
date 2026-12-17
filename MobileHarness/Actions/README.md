@@ -15,7 +15,7 @@ Ordinary Node operations require only the live installation. Native calls bypass
 ~~~swift
 let root = try actions.root
 let shell = try actions.shell
-let credential = try actions.owners.issue(for: owner)
+let credential = try actions.registerOwner(self)
 let prompt = try root.makePromptTree()
 try prompt.load(Speech.Playback.self)
 let playback = try root.node(Speech.Playback.self)
@@ -35,9 +35,9 @@ do {
 }
 ~~~
 
-The container creates its [OwnerRegistry](Support/Contracts/ManagedState.swift) alongside the installed tree, before execution configuration. The trusted router obtains an opaque OwnerCredential after checking endpoint, incarnation and session. The Shell validates the object against its registry. Pass that credential to register. For a host with additional services, pass `dependencies: .init(agent: agent, gateway: gateway)`. Registration reads each protocol property once. `@Inject(.agent.prompt)` gives a synchronous command a staged transaction. Scheduled and explicitly bound direct handlers request narrow business ports, including `.gateway.sender` and `.agent.workspace`. A plain direct call inherits no services. The generated requests and model schemas contain only business arguments. Missing dependencies fail the affected execution before resource acquisition.
+The container creates its [OwnerRegistry](Support/Contracts/ManagedState.swift) alongside the installed tree, before execution configuration. Register a Swift class or actor instance to obtain an opaque OwnerCredential. The Shell checks the grant by reference. Omit it for shared access. A native call can pass the same grant with `node.call(request, credential: credential)`. For a host with additional services, pass `dependencies: .init(agent: agent, gateway: gateway)`. Registration reads each protocol property once. `@Inject(.agent.prompt)` gives a synchronous command a staged transaction. Scheduled and explicitly bound direct handlers request narrow business ports, including `.gateway.sender` and `.agent.workspace`. A plain direct call inherits no services. The generated requests and model schemas contain only business arguments. Missing dependencies fail the affected execution before resource acquisition.
 
-Reuse the prompt and channel across inputs until the role closes. The trusted router validates the producer before and after obtaining its persistence configuration. It calls `owners.issue(for:persistence:)` without yielding after the final check. Channel closure ends that lease and its streams. A new Channel for the same live credential can resume reading the same private values. Retiring the credential ends that lifetime. Direct callers can use the same grant for a typed read or an authenticated Tool without registering a Channel. The registry revokes all grants on container shutdown, including those never used for scheduling.
+Registering the same instance reuses its credential. The registry keys private memory by the concrete Swift metatype, including module and generic arguments. A second live instance of that type cannot register concurrently. Keep the owner alive and call `try await actions.unregisterOwner(credential)` to revoke its grant and close all its Channels. A replacement after release or explicit revocation obtains a new grant for the same domain. Up to 64 type domains survive until installation shutdown. Closing a Channel ends its observations. Multiple execution sessions can use the same credential while retaining separate prompts, senders and cancellation scopes. Anonymous snapshots omit private fields. Anonymous private reads, observations and mutations fail.
 
 For a Channel whose prompt includes AgentTask, all three reads use the same owner domain.
 
@@ -208,7 +208,7 @@ The root contains the authoring and runtime interfaces.
 | [NexArm](Tree/NexArm/README.md) | Connection recovery, finite motion, manual control, person following from published pose observations, motor arbitration and actual feedback. |
 | [System root app](Tree/README.md) | Owns the shared GlobalState dictionary, its observable reader and its set/unset Actions. The Channel supplies the PromptContext transaction for load and unload. Wait runs on the source root Channel. `send` delivers peer messages through an injected port. The [execution Shell](Support/Shell/README.md) owns ordering, cancellation and settlement for scheduled Actions. |
 | [Speech](Tree/Speech/README.md) | Speaking policy, playback, listening, detection and native voice sessions. |
-| [AgentTask](Tree/AgentTask/README.md) | Session task list and authenticated requirement and result updates |
+| [AgentTask](Tree/AgentTask/README.md) | Type-owned active list and scoped task updates |
 | [UI](Tree/UI/README.md) | Callable presentation and interaction facades using UI-owned protocols. Generic GUI observations remain app-owned; feature observations live with their feature Apps. |
 | [Web](Tree/Web/README.md) | Remote navigation, observation and screenshot execution. |
 | [Editor](Tree/Editor/README.md) | Workspace catalog, open editing sessions and selection, files, streaming edits and source windows. |
@@ -236,9 +236,9 @@ flowchart TB
     Directory --> Context["Snapshot · sampled ActionTreePrompt, manifest and Tool contexts"]
     Context --> Caller
     Tree -->|one per installation| Registry["OwnerRegistry"]
-    Caller -->|verified identity| Registry
+    Caller -->|class or actor instance| Registry
     Registry -->|credential| Caller
-    Caller -->|register credential and optional providers| Shell["Shared ActionShell"]
+    Caller -->|optional credential and providers| Shell["Shared ActionShell"]
     Caller -->|authenticated Tool call| Direct
     Shell --> Channel["RootChannel"]
     Channel -->|bound prompt transaction| Prompt

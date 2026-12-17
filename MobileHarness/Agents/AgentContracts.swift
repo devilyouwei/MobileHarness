@@ -38,11 +38,12 @@ struct ListeningPolicyChange: Encodable, Sendable {
     static let clockOrigin = ContinuousClock.now
     let enabled: Bool
     let cancelsReply: Bool
+    var resumeSpeaking = false
     let elapsed: Duration
     var changedAt: ContinuousClock.Instant { Self.clockOrigin.advanced(by: elapsed) }
 
     func validate() throws {
-        guard !enabled || !cancelsReply else { throw CommunicationError.invalidPayload }
+        guard enabled ? !cancelsReply : !resumeSpeaking else { throw CommunicationError.invalidPayload }
     }
 
     func message() -> AgentMessage {

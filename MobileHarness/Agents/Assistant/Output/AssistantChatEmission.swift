@@ -64,6 +64,7 @@ extension AssistantChatWorker {
     func dispatchRequest(_ input: AgentInput, requestID: String, model: InferenceModelIdentity? = nil) async throws {
         try await conversations.markModelRequestDispatched(
             input.id, requestID: requestID, modelID: model?.modelID, displayName: model?.displayName)
+        if preparingBatchID == input.id { preparingBatchID = nil }
         try Task.checkCancellation()
         guard roundID == requestID else { throw CancellationError() }
         try beginReplyTurn(input)

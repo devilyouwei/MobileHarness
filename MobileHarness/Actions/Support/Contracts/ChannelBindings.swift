@@ -34,20 +34,22 @@ package enum DependencySlot: String, Sendable {
 package struct ChannelBindings: Sendable {
     package let prompt: ChannelPrompt?
     package let workspace: (any WorkspaceControlling)?
+    package let taskWriter: (any AgentTaskWriting)?
     package let sender: (any PeerMessageSending & AnyObject)?
 
     package init(
         prompt: ChannelPrompt? = nil, workspace: (any WorkspaceControlling)? = nil,
-        sender: (any PeerMessageSending & AnyObject)? = nil
+        taskWriter: (any AgentTaskWriting)? = nil, sender: (any PeerMessageSending & AnyObject)? = nil
     ) {
         self.prompt = prompt
         self.workspace = workspace
+        self.taskWriter = taskWriter
         self.sender = sender
     }
 
     func matches(_ other: Self) -> Bool {
         workspace === other.workspace && prompt?.identity == other.prompt?.identity
-            && sender === other.sender
+            && sender === other.sender && taskWriter === other.taskWriter
     }
 
     func contains(_ slot: DependencySlot) -> Bool {
@@ -66,17 +68,18 @@ package final class ChannelLease: Sendable {
         let directory: ActionCapabilityDirectory?
     }
     private let live: Mutex<Live?>
-    package let credential: OwnerCredential
+    package let credential: OwnerCredential?
     package let observations = ActionStateObservationRegistry()
     let promptID: ObjectIdentifier?
-    init(_ bindings: ChannelBindings, directory: ActionCapabilityDirectory?, credential: OwnerCredential) {
+    init(_ bindings: ChannelBindings, directory: ActionCapabilityDirectory?, credential: OwnerCredential?) {
         self.credential = credential
         live = Mutex(Live(bindings: bindings, directory: directory ?? bindings.prompt?.directory))
         self.promptID = bindings.prompt?.identity
     }
 
     private func current() throws -> Live {
-        try live.withLock {
+        try credential?.check()
+        return try live.withLock {
             guard let current = $0 else { throw NodeError.staleReference }
             return current
         }
@@ -94,7 +97,7 @@ package final class ChannelLease: Sendable {
 
     package func directory() throws -> ActionCapabilityDirectory {
         guard let directory = try current().directory else { throw NodeError.unavailable }
-        try credential.check(directory)
+        try credential?.check(directory)
         return directory
     }
 

@@ -75,9 +75,11 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     private let policyPublicationFailure: @Sendable (any Error) -> Void
     private var peerMessaging: AgentMessaging?
     public func bindMessaging(_ messaging: AgentMessaging) async { peerMessaging = messaging }
-    private func publishListeningPolicy(enabled: Bool, cancelsReply: Bool, parent: AgentInput) async {
+    private func publishListeningPolicy(
+        enabled: Bool, cancelsReply: Bool, resumeSpeaking: Bool = false, parent: AgentInput
+    ) async {
         let change = ListeningPolicyChange(
-            enabled: enabled, cancelsReply: cancelsReply,
+            enabled: enabled, cancelsReply: cancelsReply, resumeSpeaking: resumeSpeaking,
             elapsed: ListeningPolicyChange.clockOrigin.duration(to: .now))
         do {
             guard let peerMessaging else { throw CommunicationError.unavailableTarget }
@@ -255,7 +257,9 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         }
         await actions.authorize(enabled)
         guard listeningPolicy.revision == revision else { return }
-        await publishListeningPolicy(enabled: enabled, cancelsReply: !enabled, parent: parent)
+        await publishListeningPolicy(
+            enabled: enabled, cancelsReply: !enabled,
+            resumeSpeaking: enabled && parent.metadata.source == "user", parent: parent)
         guard listeningPolicy.revision == revision, lifecycle != .stopped else { return }
         let context = ProcessingContext(
             sessionID: interactionSessionID, generation: parent.context.generation, source: descriptor.id.rawValue,

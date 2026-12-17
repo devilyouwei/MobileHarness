@@ -109,7 +109,7 @@ public final class AgentRuntimeLogWorkflow: ExecutionFailureReporting {
 
     func bindActionsStateLog(
         context promptRegistry: AgentPromptRegistry, role: AgentID,
-        credential: @escaping @Sendable (String) async throws -> OwnerCredential? = { _ in nil },
+        credential: @escaping @Sendable () async -> OwnerCredential? = { nil },
         session currentSession: @escaping @Sendable () async -> String?
     ) {
         log?.provideStateVariables {
@@ -118,12 +118,11 @@ public final class AgentRuntimeLogWorkflow: ExecutionFailureReporting {
             else { return [] }
             let revision = tree.revision
             guard let view = try? tree.node() else { return [] }
-            let access = try? await credential(session)
-            if let access, access.owner.endpoint != role.rawValue || access.owner.sessionID != session { return [] }
+            let access = await credential()
             var states: [BoundAppState] = []
             func collect(_ node: ActionCapabilityView) {
                 guard node.visible else { return }
-                states.append(contentsOf: node.states)
+                states.append(contentsOf: node.states.filter { access != nil || $0.scope == .shared })
                 for child in node.children { collect(child) }
             }
             collect(view)

@@ -38,7 +38,7 @@ The manager-isolated registry admits at most 64 roles and rejects duplicates/ove
 
 Beginning termination atomically checks executor/scope, closes admission and returns the grant generation and registered executions. Bound ports validate incarnation before treating a missing grant as already retired. Retirement and cleanup recovery can be generation-scoped.
 
-Stop retires grants owned by the stopping executor. A requester departure preserves the executor’s grant. A reporting executor may publish an interruption during orderly stop while its endpoint is still valid. Delivery is best effort. Registration and new grants remain fenced during shutdown. Concurrent stops join the same cleanup; at most four stop observers exist. A stopped instance cannot restart: replacement requires removal and a new instance. Role pause semantics are independent. ProcessingContext is causality, not an inbound Signal or authorization.
+Stop retires grants owned by the stopping executor. A requester departure preserves the executor’s grant. A reporting executor may publish an interruption during orderly stop while its endpoint is still valid. Delivery is best effort. Registration and new grants remain fenced during shutdown. Concurrent stops join the same cleanup. Up to four stop observers cancel transport alongside role cleanup. Their completion callbacks run after both have joined so final task settlement precedes credential revocation. A stopped instance cannot restart: replacement requires removal and a new instance. Role pause semantics are independent. ProcessingContext is causality, not an inbound Signal or authorization.
 
 ## Context and transactions
 

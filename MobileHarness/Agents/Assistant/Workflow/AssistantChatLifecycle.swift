@@ -21,7 +21,7 @@ extension AssistantChatWorker {
     }
 
     public func status() -> AgentStatus {
-        AgentStatus(lifecycle: lifecycle, queuedInputs: queue.count, processedInputs: processed)
+        AgentStatus(lifecycle: lifecycle, queuedInputs: queuedInputCount, processedInputs: processed)
     }
 
     func contextSnapshot() async throws -> AgentContext<State> {
@@ -88,6 +88,7 @@ extension AssistantChatWorker {
         pendingRounds.removeAll()
         readyRoundSettlements.removeAll()
         settlementAdmissions.removeAll()
+        preparingBatchID = nil
         batchMembers.removeAll()
         batchTexts.removeAll()
         coordination.removeAll()
@@ -152,6 +153,7 @@ extension AssistantChatWorker {
         pendingRounds.removeAll()
         readyRoundSettlements.removeAll()
         settlementAdmissions.removeAll()
+        preparingBatchID = nil
         batchMembers.removeAll()
         batchTexts.removeAll()
         coordination.removeAll()

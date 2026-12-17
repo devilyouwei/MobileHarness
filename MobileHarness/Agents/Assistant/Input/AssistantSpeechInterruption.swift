@@ -215,30 +215,35 @@ extension AssistantChatWorker {
                             ? turn.id : nil
                     }
             }
-            let discarded = queue.inputs.filter {
-                cancelsReply && $0.sessionID == sessionID && $0.payload.speechRecognition != nil
-                    && continuationRounds[$0.id] == nil && batchMembers[$0.id] == nil
+            // A provider can fail while the decision queue and history are being cleared.
+            // Invalidate preparation before suspending so the old batch cannot requeue.
+            if cancelsReply, let target = interruptionState.replyAtListeningRevocation,
+                target == decisionTurn?.id, let preparingBatchID, preparingBatchID == activeInput?.id
+            {
+                self.preparingBatchID = nil
+                worker?.cancel()
             }
-            for input in discarded { queue.remove(id: input.id) }
-            if cancelsReply {
-                interruptionState.hasRevokedSpeech = true
-                if let generation = speechCaptureGeneration { retireSpeechGeneration(generation) }
+            listeningInputEpoch = UUID()
+            listening?.cancelJudgment()
+            interruptionState.hasRevokedSpeech = true
+            if let generation = speechCaptureGeneration { retireSpeechGeneration(generation) }
+            let pending = queue.inputs.filter {
+                $0.sessionID == sessionID && (cancelsReply || continuationRounds[$0.id] == nil)
             }
+            var discarded: [AgentInput] = []
+            for input in pending {
+                queue.remove(id: input.id)
+                continuationRounds[input.id] = nil
+                batchTexts[input.id] = nil
+                discarded += batchMembers.removeValue(forKey: input.id) ?? [input]
+            }
+            blockedSessions.remove(sessionID)
             cancelInterruptionWait()
             clearSpeechUtterances()
-            drain()
-            if !discarded.isEmpty { await decisionQueue.remove(inputs: Set(discarded.map(\.id))) }
-            for input in discarded {
-                inputInteractions[input.id] = nil
-                replyInputs.remove(input.id)
-                try await contextRepository.update { context in
-                    if context.work[input.id]?.state.terminal == false {
-                        try context.transitionWork(input.id, to: .cancelled)
-                    }
-                }
-                try await conversations.finish(input.id, state: .cancelled)
-                try await finishBatch(input, cancelled: true)
-            }
+            await decisionQueue.remove(sessionID: sessionID)
+            await publishInputQueue()
+            defer { drain() }
+            try await retireUndispatched(discarded)
         }
         return true
     }

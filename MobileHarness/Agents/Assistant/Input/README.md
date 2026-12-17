@@ -6,7 +6,15 @@ Directed interaction routing checks the Assistant peer receipt for the same sess
 
 While an execution round is parked, ordinary inputs accumulate. After settlement and in-flight admission, a ready continuation takes precedence and groups eligible same-session, same-task inputs without waiting for additional speech. Only new members contribute timeline text. Interruption cleanup and the speech window still gate dispatch.
 
-On UI listening revocation the Assistant removes undispatched speech finals, retires the capture and closes its continuation wait. After reopening, finals must match the current capture. Typed inputs remain eligible.
+A listening stop fences in-flight admissions for the interaction session, retires its capture, closes its speech wait, cancels pending interruption and quiet judgments, and discards queued text, final transcripts, peer inputs and retained retry batches. Each discarded member has its own terminal Work and history state. A user stop also interrupts the current reply through execution cleanup. A model stop can finish its originating reply. A fresh typed input remains eligible after stop. Reopening by user command restores speaking. Automatic microphone recovery preserves the prior speaking policy. Late transcripts must belong to the current capture.
+
+## Retrying input before dispatch
+
+Admission counts the original members of queued batches and reserves capacity during preparation. The status and home counters expose queued member counts. Ordinary overflow rejects. One same-session, same-task user message can join a failed batch at its 32-member limit. The temporary member may contribute up to another 16 KiB. Peer messages and other sessions cannot borrow the slot. Admission preserves the live-work and source bounds.
+
+On a retry, AssistantInputBatch renders the retained and new timelines separately. The localized divider explains that earlier requests failed before submission and the latest correction takes precedence. Adjacent ASR fragments cannot merge across it. It appears only in the current user message. Provider errors stay in diagnostics.
+
+Dispatch releases the reservation. Preparation failure reports the error, retains up to 32 original members and fails only the temporary member, if present. The worker then waits for user input, without automatic replay. Closing listening removes the retained batch and its retry block. Dispatched requests cannot take this retry path.
 
 Assistant owns input admission, batch text, quiet wake and interruption policy. Prompt resources are under [Resources/Assistant.bundle/Input](../Resources/Assistant.bundle/Input/).
 
@@ -17,7 +25,7 @@ The localized input protocol shows the reply interruption marker from Assistant'
 | [AssistantChatInput.swift](AssistantChatInput.swift) | Authenticated entry points, `receiveSignal` routing, input admission, queue drain and reply-turn start. |
 | [AssistantPeerObservations.swift](AssistantPeerObservations.swift) | Authentication of subscribed peer publications (interruption, speech activity, keyword) before their handlers run. |
 | [AssistantSpeechFinalInput.swift](AssistantSpeechFinalInput.swift) | Final-transcript handling: wake names, interruption keywords, empty results and quiet-mode intake. |
-| [AssistantHostSessionControl.swift](AssistantHostSessionControl.swift) | Direct reply interruption and session closure. Both join cancellation cleanup outside input admission. Only closure retires queued session work and closes its scheduled scope. |
+| [AssistantHostSessionControl.swift](AssistantHostSessionControl.swift) | Direct reply interruption and session closure. Both join cancellation cleanup outside input admission. Only session closure closes the scheduled scope. Listening stop separately retires undispatched inputs. |
 | [AssistantSignalPreprocessor.swift](AssistantSignalPreprocessor.swift) and [AssistantSignalAdmission.swift](AssistantSignalAdmission.swift) | Signal classification, then recording of each admitted signal and start of its work. |
 | [AssistantInputBatch.swift](AssistantInputBatch.swift) | Trusted source timeline, batch text, source-line markers and input prompt access. |
 | [AssistantInputDecision.swift](AssistantInputDecision.swift) | Settings-selected Decision provider, bounded inference and interruption queue. |
@@ -62,7 +70,7 @@ flowchart TD
     Consent -->|Yes| Observe["Retain existing onset and count actual VAD windows"]
     Consent -->|No| Stop["Speech observation skipped or cancelled"]
     Open --> Cleanup["Join previous generation and Action cleanup"]
-    Observe -->|Consent revoked| Stop
+    Observe -->|Consent revoked| Clear["Discard queued inputs"] --> Stop
     Observe --> Cut["Close onset admission after window 64"]
     Observe --> Settle["Qualifying onset clears or its ASR settles"]
     Cut --> Queue["Later onset leads to an ordinary queue entry"]
@@ -70,11 +78,11 @@ flowchart TD
     Settle --> Join
     Stop --> Join
     Cleanup --> Join
-    Join -->|Yes| Head["Dispatch the retained batch"]
+    Join -->|Yes| Head["Dispatch any remaining eligible input"]
     Join -->|Pending| Wait["Keep waiting"]
 ```
 
-For each onset, the VAD and ASR Signals carry the oldest capture time of its preceding 64 complete windows when available. Assistant compares that time with T0 to classify the onset even when the ASR final arrives on its channel first. The first released batch keeps late speech separate from retained input. Its user message contains the timestamped inputs admitted to that batch. The system marker in conversation history identifies the preceding interrupted reply. A capture replacement clears observation state and restarts counting. Revoking consent ends the observation and cancels its watchdog. Queued text remains eligible after any outstanding reply cleanup settles. See [the worker's recovery policy](../Workflow/README.md).
+For each onset, the VAD and ASR Signals carry the oldest capture time of its preceding 64 complete windows when available. Assistant compares that time with T0 to classify the onset even when the ASR final arrives on its channel first. The first released batch keeps late speech separate from retained input. Its user message contains the timestamped inputs admitted to that batch. The system marker in conversation history identifies the preceding interrupted reply. A capture replacement clears observation state and restarts counting. Revoking consent ends the observation and cancels its watchdog. Revocation clears queued inputs. New text received after revocation can run once outstanding reply cleanup settles. See [the worker's recovery policy](../Workflow/README.md).
 
 <a id="listening-and-quiet"></a>
 

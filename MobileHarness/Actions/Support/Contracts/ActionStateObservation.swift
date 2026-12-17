@@ -79,7 +79,9 @@ public enum ActionStateObservationError: Error, Equatable, Sendable {
         return try observe(sources: sources)
     }
 
-    package func observe(sources: [ObjectIdentifier: ActionStateChanges]) throws -> ActionStateObservation {
+    package func observe(sources: [ObjectIdentifier: ActionStateChanges], credential: OwnerCredential? = nil) throws
+        -> ActionStateObservation
+    {
         guard !sources.isEmpty else { throw ActionStateObservationError.emptyPaths }
         guard observations.count < 64 else { throw ActionStateObservationError.capacityExceeded }
         guard sources.values.allSatisfy(\.canAttach) else { throw ActionStateObservationError.capacityExceeded }
@@ -90,7 +92,9 @@ public enum ActionStateObservationError: Error, Equatable, Sendable {
         }
         observations[id] = observation
         for source in sources.values {
-            source.attach(id) { [weak observation] in observation?.invalidate() }
+            source.attach(id) { [weak observation] in
+                if credential?.isLive == false { observation?.cancel() } else { observation?.invalidate() }
+            }
         }
         return observation
     }

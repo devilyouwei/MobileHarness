@@ -72,18 +72,13 @@ final class WriterDependencies: AgentDependencies, GatewayDependencies, PeerMess
 }
 
 extension WriterAgent: DirectDependenciesProviding, OwnerStateConsumer {
-    func bindStateAccess(_ access: OwnerStateAccess) { stateAccess = access }
-    func persistence(session: String) -> OwnerPersistence {
-        var backing = OwnerPersistence(projection: capabilityTree.directory)
-        backing.persistTasks(AgentTask.States.list) { [tasks] session in
-            try await tasks.list(session: session)
-        }
-        return backing
-    }
+    func bindStateCredential(_ credential: OwnerCredential) { stateCredential = credential }
 
-    nonisolated func commitTask(_ change: TaskMutation, scope: AgentTaskScope, input: any FunctionInput) async throws {
+    nonisolated func commitTask(_ change: TaskMutation, scope: AgentTaskScope, input: any FunctionInput) async throws
+        -> TaskReceipt
+    {
         let binding = WriterInvocation(scope: scope, inputID: input.context.inputID, callID: input.executionID)
-        try await changeTask(change, binding: binding, input: input)
+        return try await changeTask(change, binding: binding, input: input)
     }
 
     nonisolated func directDependencies(for call: NodeInvocation, scope: AgentTaskScope, inputID: String)
@@ -97,7 +92,9 @@ extension WriterAgent: DirectDependenciesProviding, OwnerStateConsumer {
         return .init(agent: dependencies, gateway: dependencies)
     }
 
-    func changeTask(_ change: TaskMutation, binding: WriterInvocation, input: any FunctionInput) async throws {
+    @discardableResult func changeTask(_ change: TaskMutation, binding: WriterInvocation, input: any FunctionInput)
+        async throws -> TaskReceipt
+    {
         let requestID = try await history?.callingRequest(execution: binding.scope.id, callID: binding.callID)
         try await validateInteraction(binding, input: input)
         let scope = binding.scope
@@ -116,8 +113,9 @@ extension WriterAgent: DirectDependenciesProviding, OwnerStateConsumer {
         } else {
             try delegations[scope.id]?.beginRegistration(workspace: workspace, revision: revision)
         }
+        let receipt: TaskReceipt
         do {
-            try await tasks.apply(
+            receipt = try await tasks.apply(
                 change, session: scope.sessionID, agent: scope.executor.rawValue, requestID: requestID)
         } catch {
             if case .update = change {
@@ -131,6 +129,7 @@ extension WriterAgent: DirectDependenciesProviding, OwnerStateConsumer {
             delegations[scope.id]?.endRegistration(workspace: workspace, revision: revision, committed: true)
         }
         try await taskPublication?.publish(session: scope.sessionID, from: tasks)
+        return receipt
     }
 
     func send(_ text: String, to target: String, scope: AgentTaskScope) async throws {

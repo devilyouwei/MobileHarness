@@ -119,8 +119,7 @@ extension WriterAgent {
         var facts = sample.facts
         facts.append(("requester", try JSONEncoder().encode(input.taskScope?.requester.rawValue)))
         if layer.isEditing {
-            guard let stateAccess else { throw CommunicationError.unauthorized }
-            let access = try await stateAccess.credential(input.sessionID)
+            guard let access = stateCredential else { throw CommunicationError.unauthorized }
             let list = try await access.read(AgentTask.States.list, in: capabilityTree.directory)
             facts.append(
                 (

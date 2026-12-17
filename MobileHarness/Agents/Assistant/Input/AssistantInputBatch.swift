@@ -35,7 +35,20 @@ struct AssistantInputMessage: Decodable, Sendable {
 struct AssistantInputBatch {
     let messages: [AssistantInputMessage]
 
-    func text(timeZone: TimeZone = .current) throws -> String {
+    func text(
+        timeZone: TimeZone = .current, previouslyFailed: Set<UInt64> = [], language: String = "en"
+    ) throws -> String {
+        let retained = messages.filter { previouslyFailed.contains($0.seq) }
+        let latest = messages.filter { !previouslyFailed.contains($0.seq) }
+        guard !retained.isEmpty, !latest.isEmpty else { return try timeline(messages, timeZone: timeZone) }
+        let divider = try AgentPrompts.load(
+            role: "Assistant", asset: "Input/InputProtocol.json", language: language
+        ).render("retryBoundary")
+        return try [timeline(retained, timeZone: timeZone), divider, timeline(latest, timeZone: timeZone)]
+            .joined(separator: "\n\n")
+    }
+
+    private func timeline(_ messages: [AssistantInputMessage], timeZone: TimeZone) throws -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = timeZone
@@ -87,7 +100,7 @@ struct AssistantInputBatch {
     /// A source line is generated from runtime attribution. An identical line inside content stays indented.
     private static func bodyLines(_ value: String) throws -> String {
         try value.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines).map { line in
-            if try isSourceLine(line) {
+            if try isSourceLine(line) || line.hasPrefix("--- [Retry]") {
                 return "    " + line
             }
             return line

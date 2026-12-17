@@ -45,9 +45,10 @@ extension AssistantChatWorker {
             try policy.validate()
             if try await updateListeningConsent(
                 enabled: policy.enabled, cancelsReply: policy.cancelsReply,
-                sessionID: input.sessionID, changedAt: policy.changedAt), policy.cancelsReply
+                sessionID: input.sessionID, changedAt: policy.changedAt)
             {
-                try await interruptReplyAtListeningRevocation(sessionID: input.sessionID)
+                if policy.cancelsReply { try await interruptReplyAtListeningRevocation(sessionID: input.sessionID) }
+                if policy.resumeSpeaking, try await !allowsChat() { try await updateSpeakingFromHost(true) }
             }
         default: try await receive(input, awakened: false)
         }
@@ -109,6 +110,7 @@ extension AssistantChatWorker {
             }
             if !awakened, input.turn != nil, !noteSpeechTerminal(input) { return }
         }
+        let admissionEpoch = listeningInputEpoch
         let ordered: Bool
         if case .text = input.payload {
             ordered = true
@@ -128,6 +130,7 @@ extension AssistantChatWorker {
             let serial = ordered
             if serial { try await inputAdmission.acquire() }
             defer { if serial { inputAdmission.release() } }
+            guard input.sessionID != speechSessionID || admissionEpoch == listeningInputEpoch else { return }
             try await receiveSignal(input, awakened: awakened)
         } catch {
             if input.sessionID == speechSessionID, recognition?.kind == .final, let turn = input.turn {
@@ -151,6 +154,7 @@ extension AssistantChatWorker {
         _ input: AgentInput, semantic: AssistantInputMessage? = nil,
         awakened: Bool = false
     ) async throws {
+        let epoch = listeningInputEpoch
         guard acceptsSpeechAfterStop(input) else { return }
         if try await receivePeerObservation(input) { return }
         if let recognition = input.payload.speechRecognition, recognition.kind == .final,
@@ -218,6 +222,7 @@ extension AssistantChatWorker {
         }
         if case .event = input.payload { throw HarnessError.unsupportedInput }
         guard !input.metadata.expired else { throw CommunicationError.expired }
+        guard input.sessionID != speechSessionID || epoch == listeningInputEpoch else { return }
         try await admitInput(input, semantic: semantic, awakened: awakened, arrival: arrival)
     }
 
@@ -238,6 +243,7 @@ extension AssistantChatWorker {
             }
             _ = try observation.validatedSize()
         }
+        let epoch = listeningInputEpoch
         let isUser = semantic == nil && AssistantInputMessage.isUser(input)
         if isUser {
             let views = try await interactionViews(sessionID: input.sessionID)
@@ -253,7 +259,16 @@ extension AssistantChatWorker {
             hostCancellationSession != input.sessionID
                 || (preservingInterruptionSpeechAdmissions && trackedSpeechFinal)
         else { throw HarnessError.invalidTransition }
-        try await checkAdmissionCapacity(for: input, semantic: semantic)
+        do {
+            try await checkAdmissionCapacity(for: input, semantic: semantic)
+        } catch {
+            inputInteractions[input.id] = nil
+            throw error
+        }
+        guard input.sessionID != speechSessionID || epoch == listeningInputEpoch else {
+            inputInteractions[input.id] = nil
+            return
+        }
         if fullDuplex {
             guard semanticMessages[input.id] == nil else { throw CommunicationError.outOfOrder }
             guard semantic != nil || isUser else { throw CommunicationError.unauthorized }
@@ -330,7 +345,7 @@ extension AssistantChatWorker {
             inputInteractions[input.id] = nil
             throw HarnessError.notRunning
         }
-        if !acceptsSpeechAfterStop(input) {
+        if !acceptsSpeechAfterStop(input) || (input.sessionID == speechSessionID && epoch != listeningInputEpoch) {
             inputInteractions[input.id] = nil
             coordination[input.id] = nil
             try await contextRepository.update { context in
@@ -388,8 +403,15 @@ extension AssistantChatWorker {
                 || (continuationRounds[pending.id] == nil
                     && !pendingRounds.values.contains { $0.input.id == pending.id })
         }
-        let waitingMembers = ordinary.flatMap { batchMembers[$0.id] ?? [$0] }
-        guard waitingMembers.count + admitting < capacity else {
+        let preparing = preparingBatchID.flatMap { batchMembers[$0] } ?? []
+        let waitingMembers = ordinary.flatMap { batchMembers[$0.id] ?? [$0] } + preparing
+        // Only a failed, full batch can borrow one slot, and only for a user who can retry it.
+        let retry =
+            fullDuplex && semantic == nil && AssistantInputMessage.isUser(input)
+            && admitting == 0 && waitingMembers.count == capacity && ordinary.count == 1
+            && ordinary[0].sessionID == input.sessionID && ordinary[0].taskScope?.id == input.taskScope?.id
+            && batchMembers[ordinary[0].id]?.count == capacity && blockedSessions.contains(input.sessionID)
+        guard waitingMembers.count + admitting < capacity || retry else {
             throw HarnessError.queueFull
         }
         if fullDuplex {
@@ -399,7 +421,7 @@ extension AssistantChatWorker {
                 waitingMembers.reduce(
                     0,
                     { total, queued in total + (Self.inputText(queued)?.utf8.count ?? 0) })
-                    + (Self.inputText(input)?.utf8.count ?? 0) <= 524_288,
+                    + (Self.inputText(input)?.utf8.count ?? 0) <= 524_288 + (retry ? 16_384 : 0),
                 Set(waitingMembers.map { $0.metadata.source } + [input.metadata.source]).count <= 32,
                 semantic?.senderRole != .agent
                     || waitingMembers.filter({ semanticMessages[$0.id]?.senderRole == .agent }).count < 16
@@ -467,6 +489,7 @@ extension AssistantChatWorker {
                     binding = resumed.capability
                 } else {
                     binding = try await chatProvider()
+                    try Task.checkCancellation()
                 }
                 await self.generate(text, input: input, using: binding)
             } catch {
@@ -478,6 +501,15 @@ extension AssistantChatWorker {
                         return
                     }
                 } catch { emit(.control("agent.error: batch retention failed: \(error)"), for: input) }
+                if Task.isCancelled {
+                    await finishFailedGeneration(
+                        CancellationError(), input: input, recorded: true, cancelledParkedRound: false)
+                    activeInput = nil
+                    worker = nil
+                    finishHostCancellation(input)
+                    drain()
+                    return
+                }
                 emitFailure(error, for: input)
                 do { try await contextRepository.update { try $0.transitionWork(input.id, to: .failed) } } catch {
                     emit(.control("agent.error: context commit failed: \(error)"), for: input)
@@ -528,26 +560,37 @@ extension AssistantChatWorker {
 
     /// A prepared batch remains bounded in memory. Only a new admitted user input retries it.
     func retainPreparedBatch(_ input: AgentInput, error: any Error) async throws -> Bool {
-        guard fullDuplex, !Task.isCancelled, !(error is CancellationError),
+        guard fullDuplex, preparingBatchID == input.id, !Task.isCancelled, !(error is CancellationError),
             lifecycle == .running || lifecycle == .paused,
             !pendingRounds.values.contains(where: { $0.input.id == input.id }),
             semanticMessages[input.id] != nil
         else { return false }
-        let history = try await conversations.readCurrent()
-        let requests = history.current.turns.first(where: { $0.id == input.id })?.modelRequests ?? []
-        guard !requests.contains(where: { $0.awaitingDispatch != true }) else { return false }
-        // Close only the in-memory prepared invocation, so another preparation can replace it.
-        if requests.last?.state == .generating {
-            try await conversations.finishModelRequest(
-                input.id, reason: "preparationFailed", error: String(describing: error))
-        }
+        guard try await conversations.resetUndispatchedInput(input.id) else { return false }
         try await contextRepository.update { try $0.transitionWork(input.id, to: .queued) }
+        guard !Task.isCancelled, preparingBatchID == input.id else { return false }
         if !queue.inputs.contains(where: { $0.id == input.id }) {
             try queue.admit(input, disposition: .enqueue(priority: 0))
         }
-        blockedSessions.insert(input.sessionID)
-        await publishInputQueue()
+        preparingBatchID = nil
+        batchTexts[input.id] = nil
+        if !queue.inputs.contains(where: {
+            $0.id != input.id && $0.sessionID == input.sessionID && $0.taskScope?.id == input.taskScope?.id
+                && AssistantInputMessage.isUser($0)
+        }) {
+            blockedSessions.insert(input.sessionID)
+        }
         emitFailure(error, for: input)
+        if let members = batchMembers[input.id], members.count > capacity, let extra = members.last {
+            batchMembers[input.id] = Array(members.dropLast())
+            let reason = "input rejected: retry failed before dispatch, retained \(capacity) earlier inputs"
+            emit(.control("agent.error: \(reason)"), for: extra)
+            do {
+                try await retireUndispatched([extra], failure: reason)
+            } catch {
+                emit(.control("agent.historyError: \(error)"), for: extra)
+            }
+        }
+        await publishInputQueue()
         return true
     }
 
@@ -616,7 +659,11 @@ extension AssistantChatWorker {
                                 }
                                 return value
                             }
-                            text = try AssistantInputBatch(messages: values).text()
+                            let retained = Set(entries.flatMap { batchMembers[$0.id] ?? [] }.map(\.id))
+                            let failed = Set(
+                                zip(members, values).compactMap { retained.contains($0.id) ? $1.seq : nil })
+                            text = try AssistantInputBatch(messages: values).text(
+                                previouslyFailed: failed, language: AgentPrompts.normalizedLanguage(language()))
                         } else {
                             text = members.compactMap(Self.inputText).joined(separator: "\n")
                         }
@@ -630,6 +677,7 @@ extension AssistantChatWorker {
                             batchMembers[input.id, default: [input]] += members
                         } else {
                             batchMembers[input.id] = members
+                            if fullDuplex { preparingBatchID = input.id }
                         }
                         batchTexts[input.id] = text
                     }

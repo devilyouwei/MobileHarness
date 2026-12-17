@@ -23,7 +23,7 @@ final class AssistantActionBindings: Sendable {
 }
 
 /// Scope authenticated writes to this exact worker. Never look up a replacement by role name.
-final class AssistantInvocationPorts<State: AssistantChatState>: PeerMessageSending {
+final class AssistantInvocationPorts<State: AssistantChatState>: PeerMessageSending, AgentTaskWriting {
     private let worker: @Sendable () -> AssistantChatWorker<State>?
     let session: String
     init(_ worker: AssistantChatWorker<State>, session: String) {
@@ -31,17 +31,7 @@ final class AssistantInvocationPorts<State: AssistantChatState>: PeerMessageSend
         self.worker = { [weak worker] in worker }
     }
 
-    func persistence(projection: ActionCapabilityDirectory?) -> OwnerPersistence {
-        var backing = OwnerPersistence(projection: projection)
-        backing.persistTasks(AgentTask.States.list) { [self] session in
-            guard let assistant = worker() else { throw CommunicationError.unavailableTarget }
-            return try await assistant.conversations.tasks.list(session: session)
-        }
-        backing.changeTask = { [self] change, input in try await changeTask(change, input: input) }
-        return backing
-    }
-
-    func changeTask(_ change: TaskMutation, input: any FunctionInput) async throws {
+    func changeTask(_ change: TaskMutation, input: any FunctionInput) async throws -> TaskReceipt {
         try await perform(input) { assistant, sessionID, inputID, decisionID in
             try await assistant.changeTask(change, sessionID: sessionID, inputID: inputID, decisionID: decisionID)
         }
@@ -56,10 +46,10 @@ final class AssistantInvocationPorts<State: AssistantChatState>: PeerMessageSend
     }
 
     /// Forward the initiating identities unchanged for history association and peer replies.
-    private func perform(
+    private func perform<T: Sendable>(
         _ input: any FunctionInput,
-        operation: (AssistantChatWorker<State>, String, String, String?) async throws -> Void
-    ) async throws {
+        operation: (AssistantChatWorker<State>, String, String, String?) async throws -> T
+    ) async throws -> T {
         guard let assistant = worker() else { throw CommunicationError.unavailableTarget }
         let context = input.context
         guard session == context.sessionID else { throw CommunicationError.scopeClosed }
@@ -67,17 +57,19 @@ final class AssistantInvocationPorts<State: AssistantChatState>: PeerMessageSend
             owner.sessionID == context.sessionID, owner.endpoint == assistant.descriptor.id.rawValue,
             owner.endpoint == AgentID.assistant.rawValue
         else { throw CommunicationError.invalidPayload }
-        try await operation(assistant, owner.sessionID, context.inputID, context.replyRequestID)
+        return try await operation(assistant, owner.sessionID, context.inputID, context.replyRequestID)
     }
 
 }
 
-final class AssistantDependencies: AgentDependencies, GatewayDependencies {
+final class AssistantDependencies: AgentDependencies, GatewayDependencies, AgentTaskProviding {
+    let taskWriter: (any AgentTaskWriting)?
     let prompt: PromptTree?
     let sender: (any PeerMessageSending & AnyObject)?
 
     init<State>(prompt: PromptTree?, ports: AssistantInvocationPorts<State>?) {
         self.prompt = prompt
+        taskWriter = ports
         sender = ports
     }
 }

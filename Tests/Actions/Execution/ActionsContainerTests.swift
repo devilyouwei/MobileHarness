@@ -94,14 +94,14 @@ func actionsChannelCancellationPreservesObservationsAndSharedEventsUntilStop() a
     try host.start()
     let shell = try host.shell
     let owner = ExecutionOwner(endpoint: "fixture", incarnation: "one", sessionID: "test")
-    let channel = try await shell.register(credential: host.owners.issue(for: owner))
+    let channel = try await shell.register(owner: owner)
     let observation = try channel.observeState(paths: [Speech.States.speaking.path])
     let speech = try host.root.node(Speech.self)
     var events = try speech.listen(Speech.Events.speakingChanged).makeAsyncIterator()
     _ = try await channel.start(roundID: "cancel")
     try await channel.cancel()
     #expect(!observation.isCancelled)
-    let reused = try await shell.register(credential: host.owners.issue(for: owner))
+    let reused = try await shell.register(owner: owner)
     #expect(reused === channel)
     let round = try await reused.start(roundID: "next")
     try await round.push(Speech.setSpeaking(enabled: false)).wait()
@@ -501,11 +501,10 @@ private func engineJob(id: String = UUID().uuidString, parameters: [String: Stri
         #expect(invocation.context.inputID == "incoming")
     }
     let shell = try harness.root.shell
-    let owners = try harness.root.owners
     weak let directory: ActionCapabilityDirectory? = try harness.root.installedTree().directory
     let job = try engineJob(id: "incoming")
     let owner = try #require(job.owner)
-    let channel = try await shell.register(credential: owners.issue(for: owner))
+    let channel = try await shell.register(owner: owner)
     let round = try await channel.start(
         roundID: "business-round", context: job.envelope.context, batchID: UUID().uuidString)
     let request = try ScheduledAction(
@@ -521,7 +520,7 @@ private func engineJob(id: String = UUID().uuidString, parameters: [String: Stri
     #expect(directory == nil)
     #expect(try await settled.results().executions.map(\.executionID) == [request.executionID])
     await #expect(throws: NodeError.self) { try await channel.start(roundID: "after-stop") }
-    await #expect(throws: NodeError.self) { try await shell.register(credential: owners.issue(for: owner)) }
+    await #expect(throws: NodeError.self) { try await shell.register(owner: owner) }
 }
 
 @Test(.actionCatalog) @MainActor func directDispatcherChecksOwnerBeforePreparing() async throws {

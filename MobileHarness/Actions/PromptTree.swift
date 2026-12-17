@@ -155,10 +155,10 @@ public final class PromptTree: Sendable {
             measurement: current.measurement, credits: credits)
     }
 
-    @MainActor public func snapshot(language: String = "en") async throws
+    @MainActor public func snapshot(language: String = "en", credential: OwnerCredential? = nil) async throws
         -> ActionCapabilitySnapshot
     {
-        try await snapshot(of: prepare(language: language))
+        try await snapshot(of: prepare(language: language), credential: credential)
     }
 
     @MainActor package func snapshot(of publication: Publication, credential: OwnerCredential? = nil) async throws
@@ -166,16 +166,10 @@ public final class PromptTree: Sendable {
     {
         try access { guard $0.generation == publication.generation else { throw SessionError.closed } }
         let directory = tree.directory
-        if let credential {
-            try validate(owner: credential.owner)
-            try credential.check(directory)
-        }
+        try credential?.check(directory)
         let result = try await directory.snapshot(
             publication.selection, view: publication.view, language: publication.language,
-            reader: { state in
-                if let credential { return try await credential.sample(state, in: directory) }
-                return try await state.read()
-            })
+            credential: credential)
         try credential?.check(directory)
         try access { state in
             guard state.generation == publication.generation else { throw SessionError.closed }

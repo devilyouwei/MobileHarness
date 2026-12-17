@@ -23,13 +23,16 @@ package final class CapabilityTree: Sendable {
         }
     }
 
-    let invoke: @Sendable (FunctionRequest, NodeOutput, ChannelBindings?) async throws -> ActionCompletion
+    let invoke:
+        @Sendable (FunctionRequest, NodeOutput, ChannelBindings?, OwnerCredential?) async throws -> ActionCompletion
     let attach: @MainActor @Sendable (ActionIdentifier) throws -> ActionStateObservation
     package init(
         directory: ActionCapabilityDirectory,
-        invoke: @escaping @Sendable (FunctionRequest, NodeOutput, ChannelBindings?) async throws -> ActionCompletion = {
-            _, _, _ in throw NodeError.unsupported
-        },
+        invoke:
+            @escaping @Sendable (FunctionRequest, NodeOutput, ChannelBindings?, OwnerCredential?) async throws ->
+            ActionCompletion = {
+                _, _, _, _ in throw NodeError.unsupported
+            },
         attach: @escaping @MainActor @Sendable (ActionIdentifier) throws -> ActionStateObservation = {
             _ in throw NodeError.unsupported
         }
@@ -131,17 +134,21 @@ public final class Node<N: NodeNamespace>: AnyNode {
         try installation().directory.catalog(at: id, scope: scope, maximumBytes: 262144).instructions
     }
 
-    private func binding(_ dependencies: ChannelBindings? = nil) throws -> NodeClient<N> {
+    private func binding(_ dependencies: ChannelBindings? = nil, credential: OwnerCredential? = nil) throws
+        -> NodeClient<N>
+    {
         let tree = try installation()
         return try NodeClient(
             directory: tree.directory, validate: tree.validator(), attach: tree.attach,
             invoke: { request, output in
-                try await tree.invoke(request, output, dependencies)
+                try await tree.invoke(request, output, dependencies, credential)
             })
     }
 
-    public func call<T>(_ request: NodeRequest<N, T>, dependencies: ActionShell.Dependencies? = nil) async throws -> T {
-        try await binding(dependencies?.bindDirect()).call(request)
+    public func call<T>(
+        _ request: NodeRequest<N, T>, credential: OwnerCredential? = nil, dependencies: ActionShell.Dependencies? = nil
+    ) async throws -> T {
+        try await binding(dependencies?.bindDirect(), credential: credential).call(request)
     }
 
     @MainActor public func read<T>(_ key: StateKey<N, T>) async throws -> T {

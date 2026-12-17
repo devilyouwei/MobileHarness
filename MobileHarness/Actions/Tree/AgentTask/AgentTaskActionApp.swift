@@ -37,14 +37,15 @@ public final class AgentTaskActionApp: CapabilityModule, CompiledActionApp {
     }
 
     private func apply(_ change: TaskMutation, _ state: ActionStateContext) async throws {
-        _ = try await state.commit(Requests.States.list) { current, backing, input in
-            if let persist = input.directTask ?? backing.changeTask {
-                try await persist(change, input)
-                return current
+        let credential = try state.owner()
+        _ = try await state.commit(Requests.States.list) { current, input in
+            if let persist = input.directTask {
+                return try await persist(change, input).applying(to: current)
             }
-            guard !backing.isPersistent(Requests.States.list), let agent = input.executionOwner?.endpoint else {
-                throw NodeError.unavailable
+            if let writer = try input.invocationBindings()?.taskWriter {
+                return try await writer.changeTask(change, input: input).applying(to: current)
             }
+            let agent = input.executionOwner?.endpoint ?? credential.typeName
             switch change {
             case .update(let text):
                 let requirements = current.first?.requirements ?? []

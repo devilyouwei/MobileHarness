@@ -54,12 +54,22 @@ public struct ActionCapabilityView: Sendable {
     public let expanded: Bool
     public let visible: Bool
     public let actions: [ActionDeclaration]
-    public let states: [BoundAppState]
+    public private(set) var states: [BoundAppState]
     public let instructions: String?
     public let leafKind: ActionCapabilityNode.LeafKind?
     public internal(set) var children: [Self]
     public let actionCount: Int
     public let stateCount: Int
+
+    func sharedOnly() -> Self {
+        var result = self
+        result.states.removeAll { $0.scope == .owner }
+        result.children = children.compactMap { child in
+            let visible = child.sharedOnly()
+            return child.leafKind == .state && visible.states.isEmpty ? nil : visible
+        }
+        return result
+    }
 
     public enum Scope: Sendable { case current, children, subtree }
 

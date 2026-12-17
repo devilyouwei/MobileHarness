@@ -4,6 +4,32 @@ import ModelKit
 import StorageChat
 
 extension AssistantChatWorker {
+    /// Detach all members before awaiting storage so a subsequent admission cannot inherit them.
+    func retireUndispatched(_ inputs: [AgentInput], failure: String? = nil) async throws {
+        guard !inputs.isEmpty else { return }
+        for input in inputs {
+            inputInteractions[input.id] = nil
+            coordination[input.id] = nil
+            semanticMessages[input.id] = nil
+            immediateInputs.remove(input.id)
+            replyInputs.remove(input.id)
+            settlementAdmissions.remove(input.id)
+        }
+        try await contextRepository.update { context in
+            for input in inputs where context.work[input.id]?.state.terminal == false {
+                try context.transitionWork(input.id, to: failure == nil ? .cancelled : .failed)
+            }
+        }
+        var firstError: (any Error)?
+        for input in inputs {
+            do {
+                try await conversations.finish(
+                    input.id, state: failure == nil ? .cancelled : .failed, error: failure)
+            } catch AssistantHistoryError.missingTurn {} catch { firstError = firstError ?? error }
+        }
+        if let firstError { throw firstError }
+    }
+
     /// Host control bypasses ordinary admission, including when the queue is full or paused.
     func applySessionControl(
         _ control: AssistantSessionControl, sessionID: String, id: String = UUID().uuidString

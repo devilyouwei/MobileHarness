@@ -4,7 +4,7 @@ The resident role binds Home input. A press emits the typed Speech.prepare reque
 
 Resident input binds its acknowledged semantic handler before using Speech.Detection.start through a scoped client. The capture owner starts compatible recognition automatically. Nonresident diagnostics retain dedicated input admission. Stop and revocation join the capture owner even when listening consent is already gone.
 
-A committed listening change publishes speech.listening.policy.v1 on Gateway with its originating monotonic time. Capture applies the policy independently of subscribers and reports local publication failures.
+A committed listening change publishes speech.listening.policy.v1 on Gateway with its originating monotonic time. User activation requests speaking through the resumeSpeaking flag. A model-issued listening change leaves speaking independent and preserves the issuing reply. Capture applies the policy independently of subscribers and reports local publication failures.
 
 UI listening revocation fences the active recognition generation before policy publication and microphone cleanup. Late previews, completed ASR text and failure finals for that generation are discarded.
 

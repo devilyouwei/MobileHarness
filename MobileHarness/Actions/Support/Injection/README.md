@@ -10,7 +10,7 @@ try await round.push(System.load(path: "Camera"))
 let results = try await round.end().results()
 ```
 
-The trusted host obtains an OwnerCredential from the container’s registry after verifying the live producer and session. A provider cannot grant access to another owner’s values. [Dependencies](Dependencies.swift) groups AgentDependencies and GatewayDependencies with optional, default-nil services. A prompt-only host can pass its PromptTree as the agent provider. Reuse requires identical underlying references.
+The host registers its class or actor instance with ActionsContainer once. The optional credential selects the private State domain independently of provider references. A provider cannot grant access to another owner’s values. [Dependencies](Dependencies.swift) groups AgentDependencies and GatewayDependencies with optional, default-nil services. A prompt-only host can pass its PromptTree as the agent provider. Reuse requires identical underlying references, including the scoped task writer when supplied.
 
 [ChannelState](ChannelState.swift) connects a registered prompt to its lease. The [Shell](../Contracts/ActionShell.swift) resolves typed reads and observations through the credential. Call `channel.snapshot(prompt)` for prompt reflection. A verified host can sample before opening a round. [Managed State](../Contracts/ManagedState.swift) supplies the invocation context to generated handlers without an injection path. System set and unset use the shared domain even without a prompt.
 
@@ -24,6 +24,6 @@ The trusted host obtains an OwnerCredential from the container’s registry afte
 
 For example, `@Inject(.gateway.sender) _ gateway: any GatewayAccess` binds the original invocation to the sender. The caller provides only the recipient and message. Missing slots fail that execution before resource use. Direct Tools never inherit the Channel binding. A trusted caller may explicitly supply business ports for one call. The generated InvocationInjection adapter checks the selected source on every operation. Handler return invalidates its adapters. Lease retirement revokes the ports and ends private observations. Container suspension ends the current private subscriptions. After resume the same registered Channel can attach fresh observers.
 
-A native direct call has no owner credential. The trusted Tool dispatcher can carry its verified credential and scoped task operation separately from explicit workspace and messaging ports. Generated arguments never carry a provider, credential or task selector.
+A native direct call accepts an optional owner credential. The trusted Tool dispatcher can carry its verified credential and scoped task operation separately from explicit workspace and messaging ports. Generated arguments never carry a provider, credential or task selector.
 
 To add a capability, extend the provider protocol with a default nil slot, add its neutral binding and identifier, then define its typed path and adapter. Bind the port in the provider. Existing registration calls and unrelated providers stay unchanged.

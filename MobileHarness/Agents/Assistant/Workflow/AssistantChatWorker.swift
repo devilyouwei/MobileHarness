@@ -38,14 +38,20 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var taskControlInProgress = false
     var triggerWorkActive = false
     var taskSessions: Set<String> = []
-    var invocationPorts: AssistantInvocationPorts<State>?
+    // Credentials and Channel leases retain their ports. A direct Tool in a different
+    // session must not replace the sender installed for a live conversation.
+    private struct SessionPorts {
+        weak var ports: AssistantInvocationPorts<State>?
+    }
+    private var invocationPorts: [String: SessionPorts] = [:]
     func ports(for session: String) -> AssistantInvocationPorts<State> {
-        if let invocationPorts, invocationPorts.session == session { return invocationPorts }
+        if let ports = invocationPorts[session]?.ports { return ports }
+        invocationPorts = invocationPorts.filter { $0.value.ports != nil }
         let ports = AssistantInvocationPorts(self, session: session)
-        invocationPorts = ports
+        invocationPorts[session] = SessionPorts(ports: ports)
         return ports
     }
-    var stateAccess: OwnerStateAccess?
+    var stateCredential: OwnerCredential?
     let taskPublication: AgentTaskPublication?
     let inputAdmission = AgentAdmissionGate(capacity: 32)
     let contextRepository: AgentContextRepository<State>
@@ -197,7 +203,13 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         interruptionFeedback = callback
     }
     let inputQueueStatus: @Sendable (Int, Int) async -> Void
-    func publishInputQueue() async { await inputQueueStatus(queue.count, await decisionQueue.count) }
+    var queuedInputCount: Int {
+        queue.inputs.reduce(0) { $0 + (batchMembers[$1.id]?.count ?? 1) }
+    }
+    func publishInputQueue() async {
+        let deciding = await decisionQueue.count
+        await inputQueueStatus(queuedInputCount, deciding)
+    }
     let fullDuplex: Bool
     let inputDecision: AssistantInputDecision?
     let decisionLog: (@MainActor @Sendable (InputDecisionSnapshot, InputDecisionOutcome, Duration) -> Void)?
@@ -315,6 +327,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
 
     var lifecycle: AgentLifecycle = .registered
     var queue: SignalInbox
+    var listeningInputEpoch = UUID()
     var admitting = 0
     var admittingInputs: [String: String] = [:]
     var admittingSpeechFinals: Set<String> = []
@@ -384,6 +397,8 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var pendingRounds: [String: PendingRound] = [:]
     var readyRoundSettlements: [String] = []
     var settlementAdmissions: Set<String> = []
+    /// Reserve pending capacity until the provider acknowledges dispatch or preparation ends.
+    var preparingBatchID: String?
     var batchMembers: [String: [AgentInput]] = [:]
     var batchTexts: [String: String] = [:]
     var roundID: String?

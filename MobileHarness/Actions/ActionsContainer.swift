@@ -38,7 +38,11 @@ import Synchronization
         }
     }
 
-    package func revoke(_ credential: OwnerCredential) async throws {
+    public func registerOwner<Owner: AnyObject>(_ owner: Owner) throws -> OwnerCredential {
+        try owners.register(owner)
+    }
+
+    public func unregisterOwner(_ credential: OwnerCredential) async throws {
         try owners.revoke(credential)
         try await installedShell?.unregister(credential: credential)
     }
@@ -179,14 +183,14 @@ import Synchronization
             let installed = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))
             tree = CapabilityTree(
                 directory: installed,
-                invoke: { [weak self] request, output, dependencies in
+                invoke: { [weak self] request, output, dependencies, credential in
                     guard let self else { throw NodeError.staleReference }
                     if request.actionPath.domain.isEmpty, try installed.action(at: request.actionPath).route == .context
                     {
                         throw NodeError.unsupported
                     }
                     return try await self.engine().direct.invokeNative(
-                        request, output: output, dependencies: dependencies)
+                        request, output: output, dependencies: dependencies, credential: credential)
                 },
                 attach: { [weak self] path in
                     guard let self, self.state == .running else { throw ActionsContainerError.unavailable }

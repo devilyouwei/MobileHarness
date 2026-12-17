@@ -384,6 +384,30 @@ public actor AssistantHistoryStore {
             maximumOutputTokens: maximumOutputTokens, temperature: temperature, awaitingModel: awaitingModel)
     }
 
+    /// Release a transient preparation under the same write gate as provider dispatch.
+    /// Failure before input history was created is also safe to retry.
+    package func resetUndispatchedInput(_ id: String) async throws -> Bool {
+        try await acquireWrite()
+        defer { releaseWrite() }
+        try await load()
+        try await synchronizeCurrentLocked()
+        guard let index = value.current.turns.firstIndex(where: { $0.id == id }) else { return true }
+        let turn = value.current.turns[index]
+        guard turn.state == .generating,
+            (turn.modelRequests ?? []).allSatisfy({ $0.awaitingDispatch == true })
+        else { return false }
+        var next = value
+        next.current.turns[index].modelRequests = nil
+        next.current.turns[index].request = []
+        next.current.turns[index].toolDefinitions = nil
+        next.current.turns[index].awaitingModel = true
+        next.current.turns[index].coordination?.memberIDs = nil
+        next.current.turns[index].coordination?.members = nil
+        dirtyInputs.insert(id)
+        try await commit(next)
+        return true
+    }
+
     /// Prepares an already admitted input without fencing unrelated writes in the same dialog.
     public func prepareAdmittedInput(
         id: String, dialogID: String, user: String, request: [ModelMessage], model: String

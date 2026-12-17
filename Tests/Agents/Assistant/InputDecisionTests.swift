@@ -216,9 +216,13 @@ func multiSourceBatchQueuesIdleUsersWithoutDecisionAndPersistsAttribution() asyn
 private actor PreparationRetryModel: ChatCapability {
     var availability: CapabilityAvailability { .available }
     var attempts: [ChatRequest] = []
+    let failures: Int
+    init(failures: Int = 1) { self.failures = failures }
     func chat(_ request: ChatRequest) async throws -> InferenceSession<ChatEvent> {
         attempts.append(request)
-        if attempts.count == 1 { throw CapabilityError.invalidRequest("fixture: missing provider configuration") }
+        if attempts.count <= failures {
+            throw CapabilityError.invalidRequest("fixture: missing provider configuration")
+        }
         try await request.onDispatch?()
         let pair = InferenceSession<ChatEvent>.make(
             context: request.context, limits: try StreamLimits(), estimatedBytes: { $0.estimatedBytes })
@@ -238,7 +242,7 @@ func multiSourcePreparationFailureRetainsBatchWithoutCreatingMessageOrRetryLoop(
             conversations: database.assistantConversations, logs: database.logs))
     let model = PreparationRetryModel()
     let agent = try FixtureNativeAgent(
-        fullDuplex: true, chat: model, conversations: store,
+        speechOutput: SpeechRequestProbe(), fullDuplex: true, chat: model, conversations: store,
         context: try AgentContextRepository(
             agent: FixtureNativeChatState.agentID,
             scope: UUID().uuidString, state: FixtureNativeChatState()))
@@ -254,6 +258,8 @@ func multiSourcePreparationFailureRetainsBatchWithoutCreatingMessageOrRetryLoop(
     #expect(await model.attempts.count == 1)
     let dialog = try await store.readCurrent().current.id
     #expect(try await database.assistantMessages.messages(dialog: dialog).isEmpty)
+    let retained = try #require(try await store.readCurrent().current.turns.first { $0.id == "original" })
+    #expect(retained.awaitingModel && retained.request.isEmpty && retained.modelRequests == nil)
     try await agent.receive(.init(id: "retry", sessionID: "retry", payload: .text("配置已恢复，继续")))
     for _ in 0..<500 {
         if try database.database.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM assistant_messages") } == 1 {
@@ -265,10 +271,168 @@ func multiSourcePreparationFailureRetainsBatchWithoutCreatingMessageOrRetryLoop(
     let request = try #require(await model.attempts.last)
     let body = try #require(request.messages.last(where: { $0.role == .user })?.content)
     #expect(body.contains("原始输入不可丢失") && body.contains("配置已恢复，继续"))
+    #expect(body.contains("could not be submitted"))
     #expect(try database.database.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM assistant_messages") } == 1)
     #expect(!request.messages.contains { $0.content.contains("missing provider configuration") })
+    #expect(try await !store.resetUndispatchedInput("original"))
+    let sent = try #require(try await store.readCurrent().current.turns.first { $0.id == "original" })
+    #expect(sent.modelRequests?.count == 1)
+    #expect(sent.modelRequests?.first?.isObservation != true)
     await agent.stop()
     try await database.shutdown()
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true])
+func retainedBatchBorrowsOneUserSlotAndCanBeCleared(close: Bool) async throws {
+    let context = try AgentContextRepository(
+        agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState())
+    let model = PreparationRetryModel(failures: 2)
+    let probe = DecisionQueueProbe()
+    let agent = try FixtureNativeAgent(
+        speechOutput: SpeechRequestProbe(), fullDuplex: true,
+        inputQueueStatus: { ready, deciding in await probe.update(ready, deciding) },
+        speechSessionID: "s", chat: model, context: context, language: { "zh-Hans" })
+    let errors = Mutex<[String]>([])
+    let outputs = FixtureGenerationOutputs(
+        agent: agent,
+        observer: { envelope in
+            if ["voice-1", "voice-33"].contains(envelope.inputID),
+                case .control(let detail) = envelope.output, detail.hasPrefix("agent.error:")
+            {
+                errors.withLock { $0.append(detail) }
+            }
+        })
+    let pump = Task { for try await _ in outputs {} }
+    defer { pump.cancel() }
+    try await agent.start()
+    try await agent.pause()
+    func speech(_ index: Int, generation: String = "capture") -> AgentInput {
+        let id = "voice-\(index)"
+        let payload = InputPayload.observation(
+            SpeechRecognition(.final, text: "[line \(index)]", generation: generation).message())
+        return .init(
+            id: id, sessionID: "s", payload: payload,
+            metadata: .init(payload: payload, source: "speechPerception", origin: .agent, rootID: id),
+            turn: .init(id: "turn-\(index)", ordinal: UInt64(index)))
+    }
+    for index in 1...32 { try await agent.receive(speech(index)) }
+    await #expect(throws: HarnessError.queueFull) { try await agent.receive(speech(99)) }
+    try await agent.resume()
+    func waitForFailure(_ attempt: Int) async throws {
+        for _ in 0..<1000 {
+            if await model.attempts.count == attempt, await agent.worker == nil { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(await model.attempts.count == attempt)
+        #expect(await agent.status().queuedInputs == 32)
+        #expect(await probe.ready == 32)
+        #expect(await probe.classifying == 0)
+    }
+    try await waitForFailure(1)
+    await #expect(throws: HarnessError.queueFull) {
+        try await agent.receive(.init(id: "other", sessionID: "other", payload: .text("other session")))
+    }
+    try await agent.receive(speech(33))
+    try await waitForFailure(2)
+    for _ in 0..<500 where errors.withLock({ $0.count }) < 3 { try await Task.sleep(for: .milliseconds(2)) }
+    let reported = errors.withLock { $0 }
+    try #require(reported.count == 3)
+    #expect(reported[1].contains("missing provider configuration"))
+    #expect(reported[2].contains("input rejected"))
+    let retry = try #require(await model.attempts.last?.messages.last(where: { $0.role == .user })?.content)
+    let sections = retry.components(separatedBy: "--- [Retry]")
+    try #require(sections.count == 2)
+    for index in 1...32 { #expect(sections[0].contains("[line \(index)]")) }
+    #expect(!sections[0].contains("[line 33]"))
+    #expect(sections[1].contains("以下是最新请求") && sections[1].contains("[line 33]"))
+    #expect(try await context.snapshot().work["voice-33"]?.state == .failed)
+    if close {
+        try await agent.updateListeningConsent(enabled: false, cancelsReply: true, sessionID: "s", changedAt: .now)
+        #expect(await agent.status().queuedInputs == 0)
+        #expect(await probe.ready == 0)
+        let work = try await context.snapshot().work
+        for index in 1...32 { #expect(work["voice-\(index)"]?.state == .cancelled) }
+        try await agent.updateListeningConsent(enabled: true, cancelsReply: false, sessionID: "s", changedAt: .now)
+        try await agent.receive(speechSignal(SpeechActivity(.captureStarted, generation: "fresh")))
+        try await agent.receive(speech(35))
+        #expect(try await context.snapshot().work["voice-35"] == nil)
+    }
+    try await agent.receive(speech(34, generation: close ? "fresh" : "capture"))
+    for _ in 0..<1000 where try await context.snapshot().work["voice-34"]?.state != .completed {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    let completedWork = try await context.snapshot().work
+    #expect(completedWork["voice-34"]?.state == .completed)
+    if !close {
+        for index in 1...32 { #expect(completedWork["voice-\(index)"]?.state == .completed) }
+    }
+    try #require(await model.attempts.count == 3)
+    let final = try #require(await model.attempts.last?.messages.last(where: { $0.role == .user })?.content)
+    #expect(final.contains("[line 34]") && !final.contains("[line 33]"))
+    #expect(final.contains("--- [Retry]") == !close)
+    for index in 1...32 { #expect(final.contains("[line \(index)]") == !close) }
+    #expect(await probe.ready == 0)
+    await agent.stop()
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1)))
+func listeningStopFencesLateProviderFailureAndKeepsOtherSessions() async throws {
+    let gate = DecisionSettlementGate()
+    let started = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    let context = try AgentContextRepository(
+        agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState())
+    let agent = try FixtureNativeAgent(
+        fullDuplex: true, speechSessionID: "s",
+        chatProvider: {
+            started.continuation.yield(())
+            await gate.wait()
+            throw CapabilityError.unavailable("late provider failure")
+        }, context: context)
+    try await agent.start()
+    try await agent.receive(.init(id: "preparing", sessionID: "s", payload: .text("first")))
+    var iterator = started.stream.makeAsyncIterator()
+    _ = await iterator.next()
+    try await agent.receive(.init(id: "other", sessionID: "another", payload: .text("other dialog")))
+    try await agent.updateListeningConsent(enabled: false, cancelsReply: true, sessionID: "s", changedAt: .now)
+    try await agent.updateListeningConsent(enabled: true, cancelsReply: false, sessionID: "s", changedAt: .now)
+    await gate.release()
+    for _ in 0..<1000 where await agent.worker != nil { try await Task.sleep(for: .milliseconds(2)) }
+    let work = try await context.snapshot().work
+    #expect(work["preparing"]?.state == .cancelled)
+    #expect(work["other"]?.state == .queued)
+    #expect(await agent.status().queuedInputs == 1)
+    await agent.stop()
+}
+
+@Test(.actionCatalog) func manualListeningReopenRestoresSpeakingWithoutWakingOnRecovery() async throws {
+    let registry = try publicPromptRegistry()
+    let speech = try registry.capabilities.node(Speech.self)
+    let agent = try AssistantAgent(
+        promptRegistry: registry, fullDuplex: true, speechSessionID: "s",
+        context: try AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
+    )
+    try await agent.start()
+    try await speech.call(Speech.setSpeaking(enabled: false))
+    func publish(_ enabled: Bool, manual: Bool = false) async throws {
+        let policy = ListeningPolicyChange(
+            enabled: enabled, cancelsReply: !enabled, resumeSpeaking: manual,
+            elapsed: ListeningPolicyChange.clockOrigin.duration(to: .now))
+        let payload = InputPayload.observation(policy.message())
+        let id = UUID().uuidString
+        try await agent.receive(
+            AgentInput(
+                id: id, sessionID: "s", payload: payload,
+                metadata: .init(
+                    payload: payload, source: AgentID.speechPerception.rawValue, incarnation: "i",
+                    origin: .agent, rootID: id, topic: "speech.listening.policy")))
+    }
+    try await publish(false)
+    try await publish(true)
+    #expect(try await !agent.allowsChat())
+    try await publish(false)
+    try await publish(true, manual: true)
+    #expect(try await agent.allowsChat())
+    await agent.stop()
 }
 
 @Test func assistantBatchKeepsFullEventOrderAndIndentsSourceLinesInContent() throws {
@@ -1306,13 +1470,20 @@ func listeningConsentControlsInterruptionRecovery(scenario: String) async throws
         #expect(await agent.interruptionWait == nil)
         #expect(ui.home.notices.errorToast == nil)
     }
+    if scenario != "staleStop" {
+        #expect(try await context.snapshot().work["queued"]?.state == .cancelled)
+        #expect(await agent.status().queuedInputs == 0)
+        try await agent.receive(.init(id: "fresh", sessionID: "s", payload: .text("new text")))
+    }
     if scenario == "actionDuringReply" {
         try #require(await main.requests.count == 1)
         await main.release()
     }
     for _ in 0..<1000 where await main.requests.count < 2 { try await Task.sleep(for: .milliseconds(2)) }
     #expect(await main.requests.count == 2)
-    #expect(await main.requests.last?.messages.contains { $0.content.contains("queued text") } == true)
+    let last = try #require(await main.requests.last?.messages.last(where: { $0.role == .user })?.content)
+    #expect(last.contains("queued text") == (scenario == "staleStop"))
+    if scenario != "staleStop" { #expect(last.contains("new text")) }
     if scenario == "actionDuringReply" {
         #expect(try await context.snapshot().work["original"]?.state == .completed)
     }

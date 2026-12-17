@@ -6,6 +6,10 @@ public protocol AgentDependencies: AnyObject, Sendable {
     var workspace: (any WorkspaceControlling)? { get }
 }
 
+package protocol AgentTaskProviding {
+    var taskWriter: (any AgentTaskWriting)? { get }
+}
+
 extension AgentDependencies {
     public var prompt: PromptTree? { nil }
     public var workspace: (any WorkspaceControlling)? { nil }
@@ -40,12 +44,20 @@ extension ActionShell {
             ChannelBindings(
                 prompt: agent?.prompt?.binding(validateCandidate: validateCandidate),
                 workspace: agent?.workspace,
-                sender: gateway?.sender)
+                taskWriter: (agent as? any AgentTaskProviding)?.taskWriter, sender: gateway?.sender)
         }
     }
 
-    public func register(credential: OwnerCredential, dependencies: Dependencies = .init()) throws -> RootChannel {
-        try install(credential: credential, bindings: dependencies.bind())
+    public func register(credential: OwnerCredential? = nil, dependencies: Dependencies = .init()) async throws
+        -> RootChannel
+    {
+        try await register(owner: nativeOwner(for: credential), credential: credential, dependencies: dependencies)
+    }
+
+    package func register(
+        owner: ExecutionOwner, credential: OwnerCredential? = nil, dependencies: Dependencies = .init()
+    ) async throws -> RootChannel {
+        try await install(owner: owner, credential: credential, bindings: dependencies.bind())
     }
 }
 

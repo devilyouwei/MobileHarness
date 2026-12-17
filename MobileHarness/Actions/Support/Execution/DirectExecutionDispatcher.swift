@@ -38,13 +38,17 @@ public actor DirectExecutionDispatcher {
     }
 
     /// Local Nodes have no endpoint, inherited lease, feedback route or Agent workspace grant.
-    package func invokeNative(_ call: FunctionRequest, output: NodeOutput, dependencies: ChannelBindings? = nil)
+    package func invokeNative(
+        _ call: FunctionRequest, output: NodeOutput, dependencies: ChannelBindings? = nil,
+        credential: OwnerCredential? = nil
+    )
         async throws -> ActionCompletion
     {
         let id = UUID().uuidString
         var invocation = FunctionInvocation(
             call: call, context: .init(source: "", sessionID: "", inputID: id),
             executionID: id, results: output)
+        invocation.directCredential = credential
         invocation.directBindings = dependencies
         return try await dispatch(invocation, owner: nil)
     }

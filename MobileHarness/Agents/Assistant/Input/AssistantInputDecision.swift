@@ -637,11 +637,6 @@ actor AssistantDecisionQueue {
             requests: outcome?.requests ?? [], modelName: outcome?.modelName, inference: outcome?.inference)
     }
 
-    func remove(inputs: Set<String>) {
-        if let classifyingInputID, inputs.contains(classifyingInputID) { classification?.cancel() }
-        pending.removeAll { inputs.contains($0.snapshot.input.id) }
-    }
-
     func remove(sessionID: String) {
         if pending.contains(where: {
             $0.snapshot.input.sessionID == sessionID && $0.snapshot.input.id == classifyingInputID
