@@ -160,11 +160,11 @@ extension AssistantChatWorker {
             return
         }
         if !awakened, AssistantInputMessage.isUser(input), case .text(let text) = input.payload,
-            let listening, try await !allowsChat()
+            try await !allowsChat()
         {
             guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                listening.receiveQuiet(text, input)
+                listening?.receiveQuiet(text, input)
             }
             return
         }
@@ -675,7 +675,7 @@ extension AssistantChatWorker {
         if begunTurn == input.turn, begunSession == input.sessionID, begunRoundID == roundID, begunInputID == input.id {
             return
         }
-        let call = ActionCall(Nodes.Avatar.beginReplyTurn())
+        let call = ActionCall(Avatar.beginReplyTurn())
         if roundID != nil {
             guard generationCalls < ActionCallLimits.callsPerScope else { throw GenerationError.limitExceeded }
             generationCalls += 1

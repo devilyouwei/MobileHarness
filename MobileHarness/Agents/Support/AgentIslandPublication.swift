@@ -8,8 +8,8 @@ import UI
 /// One in-flight command and one replaceable latest command; end participates in the same revision fence.
 actor AgentIslandPublication {
     nonisolated static let permissions: [InternalTool] = [
-        .init(Nodes.UI.Island.Members.present, required: ["activityID", "revision", "content"], optional: []),
-        .init(Nodes.UI.Island.Members.end),
+        .init(System.UI.Island.Members.present, required: ["activityID", "revision", "content"], optional: []),
+        .init(System.UI.Island.Members.end),
     ]
     func bind(consumer: AgentExecutionPort, source: AgentID) {
         bind { call, session in
@@ -60,10 +60,10 @@ actor AgentIslandPublication {
             if let content {
                 try content.validate()
                 let json = String(decoding: try JSONEncoder().encode(content), as: UTF8.self)
-                call = Nodes.UI.Island.present(activityID: activityID, revision: String(next), content: json)
+                call = System.UI.Island.present(activityID: activityID, revision: String(next), content: json)
                     .identified()
             } else {
-                call = Nodes.UI.Island.end(activityID: activityID, revision: String(next)).identified()
+                call = System.UI.Island.end(activityID: activityID, revision: String(next)).identified()
             }
             revision = next
             self.content = content
@@ -107,7 +107,7 @@ actor AgentIslandPublication {
             revision += 1
             do {
                 try await sender(
-                    Nodes.UI.Island.end(activityID: activityID, revision: String(revision)).identified(), sessionID)
+                    System.UI.Island.end(activityID: activityID, revision: String(revision)).identified(), sessionID)
                 lastFailure = nil
             } catch { lastFailure = String(String(describing: error).prefix(512)) }
         }

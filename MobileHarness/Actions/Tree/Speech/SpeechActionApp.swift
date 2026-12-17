@@ -114,8 +114,8 @@ public final class SpeechActionApp: CapabilityModule, CompiledActionApp {
     func publish(_ status: SpeechStatus) { statusChanged.emit(status) }
     func applied(_ policy: SpeechActions.ListeningPolicy) { listeningChanged.emit(policy) }
     public var appEvents: [BoundNodeEvent] {
-        guard let events else { return [] }
-        return nodeEvents.filter { $0.path != Speech.Events.speakingChanged.path } + detection.nodeEvents
+        guard let events else { return nodeEvents.filter { $0.path == Speech.Events.speakingChanged.path } }
+        return nodeEvents + detection.nodeEvents
             + playback.nodeEvents + events.recognition.nodeEvents
             + events.synthesis.nodeEvents
     }
@@ -204,25 +204,35 @@ public final class SpeechActionApp: CapabilityModule, CompiledActionApp {
     }
 
     @State(
-        name: "speaking",
+        name: "speaking", scope: .shared,
         type: .object([
             .init(name: "enabled", doc: "", type: .boolean),
             .init(name: "wakeCondition", doc: "", type: .optional(.string)),
         ]))
-    public func speaking() async throws -> SpeakingPolicySnapshot {
-        throw DependencySlot.speaking.missing
-    }
+    public let speaking: StateField<SpeakingPolicySnapshot> = .init { .init(enabled: true, wakeCondition: nil) }
 
     @Action(name: "setSpeaking")
     public func setSpeaking(
-        @Inject(.agent.speaking) _ policy: any SpeakingAccess, enabled: Bool, wakeCondition: String?
+        _ state: ActionStateContext, enabled: Bool, wakeCondition: String?
     ) async throws {
         let condition = try SpeakingPolicyTransition.wakeCondition(wakeCondition, enabled: enabled)
-        try await policy.set(enabled: enabled, wakeCondition: condition)
+        try await applySpeaking(state, enabled: enabled, condition: condition)
+    }
+
+    @MainActor private func applySpeaking(_ state: ActionStateContext, enabled: Bool, condition: String?) async throws {
+        let input = try state.input()
+        let key = Requests.States.speaking
+        guard let directory = input.stateDirectory, let gate = try SpeechGate.installed(in: directory, key: key) else {
+            throw NodeError.unavailable
+        }
+        let changed = try await gate.change(state, key: key) { previous in
+            SpeakingPolicyTransition.project(enabled: enabled, condition: condition, previous: previous)
+        }
+        if let changed { speakingChanged.emit(changed) }
     }
 
     @State(
-        name: "listening",
+        name: "listening", scope: .shared,
         type: .object([
             .init(name: "enabled", doc: "", type: .boolean),
             .init(name: "paused", doc: "", type: .boolean),

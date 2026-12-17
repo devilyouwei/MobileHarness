@@ -18,7 +18,7 @@ extension VisionPerceptionAgent {
         defer { uiExecution.finish(context.requestID) }
         let request = ActionRequestSlot<AlbumInput, AlbumReply>(
             input: value, requestID: context.requestID, sessionID: sessionID)
-        let call = Nodes.Camera.performAlbum().identified()
+        let call = System.Camera.performAlbum().identified()
         let envelope = OutputEnvelope(
             source: descriptor.id, context: context, output: .nodeRequest(call), executionAttachment: request)
         let result = try await consumer.call(envelope)

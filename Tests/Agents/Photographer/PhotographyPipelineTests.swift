@@ -9,6 +9,7 @@ import Gateway
 import ModelKit
 import StorageCore
 import Testing
+import struct UI.PoseOverlay
 
 @testable import Agents
 @testable import PlatformKit
@@ -775,7 +776,7 @@ extension LiveRuntimeTests {
             return
         }
         let payload = try #require(call.arguments["payload"])
-        let presentation = try JSONDecoder().decode(UI.PoseOverlay.self, from: Data(payload.utf8))
+        let presentation = try JSONDecoder().decode(PoseOverlay.self, from: Data(payload.utf8))
         #expect(presentation.sequence == frame.sequence)
         #expect(presentation.rotation == frame.rotation)
         try await PoseDisplay(
@@ -798,7 +799,7 @@ extension LiveRuntimeTests {
 
 @Test(.actionCatalog) func poseStatisticsRemainOptionalAndRejectInvalidMeasurements() throws {
     let legacy = Data(#"{"sequence":1,"timestamp":0,"rotation":0,"people":[]}"#.utf8)
-    #expect(try JSONDecoder().decode(UI.PoseOverlay.self, from: legacy).statistics == nil)
+    #expect(try JSONDecoder().decode(PoseOverlay.self, from: legacy).statistics == nil)
     #expect(try JSONDecoder().decode(Actions.PoseOverlay.self, from: legacy).statistics == nil)
     let valid = Actions.PoseOverlay.Statistics(
         queueMilliseconds: 10, inferenceMilliseconds: 20, totalMilliseconds: 30,
@@ -922,9 +923,9 @@ private func cadencePose(
 }
 
 @Test(.actionCatalog) func poseAdaptiveIntervalStatisticsPreserveLegacyPayloadsAndBounds() throws {
-    let legacy = UI.PoseOverlay(
+    let legacy = PoseOverlay(
         sequence: 1, timestamp: 0, rotation: 0, people: [],
-        statistics: UI.PoseOverlay.Statistics(
+        statistics: PoseOverlay.Statistics(
             queueMilliseconds: 1, inferenceMilliseconds: 2, totalMilliseconds: 3,
             framesPerSecond: 10, replacements: 0))
     let decoded = try JSONDecoder().decode(Actions.PoseOverlay.self, from: JSONEncoder().encode(legacy))
@@ -936,12 +937,12 @@ private func cadencePose(
             queueMilliseconds: nil, inferenceMilliseconds: 1, totalMilliseconds: nil,
             framesPerSecond: nil, replacements: 0, detectionIntervalMilliseconds: 1001
         ).isValid)
-    let maximum = UI.PoseOverlay(
+    let maximum = PoseOverlay(
         sequence: UInt64.max, timestamp: 123456.789, rotation: 3,
         people: Array(
-            repeating: Array(repeating: UI.PoseOverlay.Joint(x: -10000, y: 20000, confidence: 1000), count: 17),
+            repeating: Array(repeating: PoseOverlay.Joint(x: -10000, y: 20000, confidence: 1000), count: 17),
             count: 6),
-        statistics: UI.PoseOverlay.Statistics(
+        statistics: PoseOverlay.Statistics(
             queueMilliseconds: 100, inferenceMilliseconds: 150, totalMilliseconds: 250,
             framesPerSecond: 6.666666666666667, replacements: Int.max, detectionIntervalMilliseconds: 250,
             imageMotion: 1))
@@ -1103,9 +1104,9 @@ extension LiveRuntimeTests {
             framesPerSecond: nil, replacements: 0, imageMotion: activity)
         #expect(!statistics.isValid)
     }
-    let overlay = UI.PoseOverlay(
+    let overlay = PoseOverlay(
         sequence: 1, timestamp: 0, rotation: 0, people: [],
-        statistics: UI.PoseOverlay.Statistics(
+        statistics: PoseOverlay.Statistics(
             queueMilliseconds: nil, inferenceMilliseconds: 1, totalMilliseconds: nil,
             framesPerSecond: nil, replacements: 0, imageMotion: 0.5))
     let decoded = try JSONDecoder().decode(Actions.PoseOverlay.self, from: JSONEncoder().encode(overlay))
@@ -1116,13 +1117,13 @@ extension LiveRuntimeTests {
 @Test(.actionCatalog) func poseSharedJointRejectsMalformedArraysWithoutAgentErrors() throws {
     let decoder = JSONDecoder()
     #expect(
-        try decoder.decode(UI.PoseOverlay.Joint.self, from: Data("[1,2,3]".utf8))
-            == UI.PoseOverlay.Joint(x: 1, y: 2, confidence: 3))
+        try decoder.decode(PoseOverlay.Joint.self, from: Data("[1,2,3]".utf8))
+            == PoseOverlay.Joint(x: 1, y: 2, confidence: 3))
     #expect(throws: DecodingError.self) {
-        try decoder.decode(UI.PoseOverlay.Joint.self, from: Data("[1,2,3,4]".utf8))
+        try decoder.decode(PoseOverlay.Joint.self, from: Data("[1,2,3,4]".utf8))
     }
     #expect(throws: DecodingError.self) {
-        try decoder.decode(UI.PoseOverlay.Joint.self, from: Data("[1,2]".utf8))
+        try decoder.decode(PoseOverlay.Joint.self, from: Data("[1,2]".utf8))
     }
 }
 

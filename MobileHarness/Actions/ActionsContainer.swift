@@ -26,10 +26,9 @@ import Synchronization
     #endif
     package let vision = VisionSession()
     private var definitions: [ActionIdentifier: [ActionBinding]] = [:]
-    private let system = SystemActions()
     private var tree: CapabilityTree?
     private var installedShell: ActionShell?
-    public var root: Node<Nodes.System> { get throws { try installedTree().node(Nodes.System.self) } }
+    public var root: Node<System> { get throws { try installedTree().node(System.self) } }
     public var shell: ActionShell {
         get throws {
             guard let installedShell, state == .configured || state == .running || state == .suspended else {
@@ -157,11 +156,11 @@ import Synchronization
             self.workers = workers
             self.nativeForeground = nativeForeground
             self.invalidateNative = invalidateNative
-            let grouped = try ActionBinding.grouped(assembly.installedBindings(system: system))
+            let grouped = try ActionBinding.grouped(assembly.bindings)
             guard grouped.count <= FunctionContractLimits.catalogFunctions else {
                 throw ActionsContainerError.capacityExceeded
             }
-            let installed = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly, system: system))
+            let installed = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))
             tree = CapabilityTree(
                 directory: installed,
                 invoke: { [weak self] request, output, dependencies in
@@ -282,7 +281,12 @@ import Synchronization
             }
             try Task.checkCancellation()
             guard self.state == .running || pending.closing else { throw ActionsContainerError.unavailable }
-            return try await FunctionExecutor.perform(pending.invocation, definition: pending.definition)
+            var invocation = pending.invocation
+            invocation.stateDirectory = self.tree?.directory
+            let context = ActionStateContext(invocation)
+            invocation.stateContext = context
+            defer { context.close() }
+            return try await FunctionExecutor.perform(invocation, definition: pending.definition)
         }
         active[ticket.id] = task
         if pending.closing { closingExecutions.insert(ticket.id) }
@@ -399,7 +403,7 @@ import Synchronization
 
     /// stop() replays its task result, so neither success nor failure needs the live installation.
     private func releaseInstallation() {
-        system.shutdown()
+        tree?.directory.discardState()
         definitions.removeAll()
         snapshot = nil
         tree = nil

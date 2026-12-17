@@ -77,7 +77,7 @@ struct WriterToolProjection {
         aliases["Task.finish"] = "finish"
         aliases["Task.cancel"] = "cancel"
         aliases[WriterWorkspaceActions.render] = "render"
-        if backend == .vim { aliases[Nodes.Vim.Members.prepareInsert.path.description] = "generateInsert" }
+        if backend == .vim { aliases[Vim.Members.prepareInsert.path.description] = "generateInsert" }
         return try .init(
             directory: directory, selections: [[backend.root, backend.files], ["Web"], ["Workspace"], ["Task"]],
             aliases: aliases,

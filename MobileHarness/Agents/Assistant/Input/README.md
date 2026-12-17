@@ -1,6 +1,6 @@
 # Assistant input
 
-Admission reads the installed Speech Node’s speaking policy independently of the role’s prompt selection.
+Admission reads the saved interaction policy independently of the role’s prompt selection.
 
 Directed interaction routing checks the Assistant peer receipt for the same session and scope. Assistant input admission groups eligible signals into batches and decides when to start, continue or interrupt a reply. Listening consent and quiet-mode exit have dedicated gates. Chat and signal admission open the bound Action session. The worker reads Speech.States.speaking from that session before generation. The sessionless provider fixture uses its listening controller when present. A received terminal task publication closes its matched delegation. A send-time admission error returns to the calling workflow, as do local execution callbacks.
 
@@ -21,7 +21,7 @@ The localized input protocol shows the reply interruption marker from Assistant'
 | [AssistantSignalPreprocessor.swift](AssistantSignalPreprocessor.swift) and [AssistantSignalAdmission.swift](AssistantSignalAdmission.swift) | Signal classification, then recording of each admitted signal and start of its work. |
 | [AssistantInputBatch.swift](AssistantInputBatch.swift) | Trusted source timeline, batch text, source-line markers and input prompt access. |
 | [AssistantInputDecision.swift](AssistantInputDecision.swift) | Settings-selected Decision provider, bounded inference and interruption queue. |
-| [AssistantSpeakingPolicy.swift](AssistantSpeakingPolicy.swift) | Reads the Assistant policy and applies the typed policy to listening and conversation persistence. |
+| [AssistantSpeakingPolicy.swift](AssistantSpeakingPolicy.swift) | Reads the shared Speech gate and coordinates wake behavior and restart persistence. |
 | [AssistantSpeechInterruption.swift](AssistantSpeechInterruption.swift) | Holds the worker's private speech-interruption data and handles VAD progress, playback feedback, watchdogs and cleanup settlement. |
 | [AssistantInterrupt.swift](AssistantInterrupt.swift) | Application and runtime interruption target, Signal and result. |
 | [ListeningControl.swift](ListeningControl.swift) and [ListeningCoordinator.swift](ListeningCoordinator.swift) | Private conversation gate, quiet episodes, judgment scheduling and release. |
@@ -80,7 +80,7 @@ For each onset, the VAD and ASR Signals carry the oldest capture time of its pre
 
 ### `speaking` and `quiet`
 
-Assistant reads its committed policy from the role repository. The same record supplies its Channel-scoped `Speech.speaking` State. Speech accepts model-directed changes through `Speech.setSpeaking`. PlatformKit and SpeechPerception own the physical duplex policy.
+Assistant reads the shared `Speech.speaking` State for normal Chat admission. The role repository stores a restart snapshot. On startup, Assistant restores a saved quiet episode only when the installation has no explicit policy yet. The host and model both call `Speech.setSpeaking`. The Assistant binds quiet-mode effects at startup and releases the binding on stop. Microphone consent remains independent. PlatformKit and SpeechPerception own the physical duplex policy.
 
 While the gate is false, the selected Decision handles nonempty final ASR and local text. The default prompt considers an invitation to speak. An explicit condition uses a JSON request with the condition and latest sentence. The exact phrase following `literal:` becomes a requirement in that request. A newer utterance or changed condition retires the previous judgment. A current positive result writes `true`, clears the condition and admits the same input once. Negative results and failures preserve quiet. Three consecutive failures are reported once. Judgment evidence goes to [listening_dialogs](../../../Storage/Database/ListeningDialogs/README.md).
 

@@ -11,11 +11,11 @@ struct MemoryHistoryWorkflow {
     }
     private enum Step { case list, deletion, archive, title }
     private var pending: (input: AgentInput, callID: String, step: Step)?
-    private static let archive = InternalTool(Nodes.History.Members.startNew)
-    private static let title = InternalTool(Nodes.History.Members.summarize)
-    private static let deletion = InternalTool(Nodes.History.Members.delete)
-    private static let clearLogs = InternalTool(Nodes.History.Members.clearLogs)
-    private static let list = InternalTool(Nodes.History.Members.list)
+    private static let archive = InternalTool(History.Members.startNew)
+    private static let title = InternalTool(History.Members.summarize)
+    private static let deletion = InternalTool(History.Members.delete)
+    private static let clearLogs = InternalTool(History.Members.clearLogs)
+    private static let list = InternalTool(History.Members.list)
     static func runtimeCapabilities() throws -> CapabilityRegistry {
         try CapabilityRegistry(internalTools: [
             list, deletion, archive, title, clearLogs,
@@ -98,7 +98,7 @@ struct MemoryHistoryWorkflow {
                 throw CommunicationError.invalidPayload
             }
             guard pending == nil else { throw CommunicationError.capacityExceeded }
-            let call = Nodes.History.list(offset: "0", limit: "5").identified()
+            let call = History.list(offset: "0", limit: "5").identified()
             pending = (input, call.id, .list)
             outputs.append(StepOutput(output: .nodeRequest(call), input: input))
         case .startNew:
@@ -106,7 +106,7 @@ struct MemoryHistoryWorkflow {
                 throw CommunicationError.invalidPayload
             }
             guard pending == nil else { throw CommunicationError.capacityExceeded }
-            let call = Nodes.History.startNew().identified()
+            let call = History.startNew().identified()
             pending = (input, call.id, .archive)
             outputs.append(StepOutput(output: .nodeRequest(call), input: input))
         case .summarize(let id):
@@ -114,12 +114,12 @@ struct MemoryHistoryWorkflow {
                 throw CommunicationError.invalidPayload
             }
             guard pending == nil else { throw CommunicationError.capacityExceeded }
-            let call = Nodes.History.summarize(id: id).identified()
+            let call = History.summarize(id: id).identified()
             pending = (input, call.id, .title)
             outputs.append(StepOutput(output: .nodeRequest(call), input: input))
         case .clearLogs(let id):
             guard fromUser, pending == nil else { throw CommunicationError.unauthorized }
-            let call = Nodes.History.clearLogs(requestID: id).identified()
+            let call = History.clearLogs(requestID: id).identified()
             pending = (input, call.id, .deletion)
             outputs.append(StepOutput(output: .nodeRequest(call), input: input))
         case .delete(let id):
@@ -127,7 +127,7 @@ struct MemoryHistoryWorkflow {
                 throw CommunicationError.invalidPayload
             }
             guard pending == nil else { throw CommunicationError.capacityExceeded }
-            let call = Nodes.History.delete(id: id).identified()
+            let call = History.delete(id: id).identified()
             pending = (input, call.id, .deletion)
             outputs.append(StepOutput(output: .nodeRequest(call), input: input))
         }

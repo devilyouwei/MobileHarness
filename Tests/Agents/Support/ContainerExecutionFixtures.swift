@@ -1,13 +1,13 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
 import Foundation
-import FunctionContracts
 import Testing
 
+@testable import Actions
 @testable import Agents
 @testable import ExecutionRuntime
+@testable import FunctionContracts
 @testable import Gateway
 
 extension ActionCall {
@@ -37,7 +37,7 @@ func fixtureExecutionPort(actions: [ActionBinding], tools: [ActionBinding] = [])
         + SystemActionApp.functions.filter { function in
             !actions.contains { $0.path == function.path }
         }.map { ActionBinding(function: $0) }
-    let instance = Task { @MainActor in
+    let instance = Task { @MainActor () throws -> ActionsContainer in
         var definitions: [ActionIdentifier: ActionFunction] = [:]
         for binding in actions + tools where definitions[binding.path] == nil {
             definitions[binding.path] = binding.function
@@ -45,9 +45,11 @@ func fixtureExecutionPort(actions: [ActionBinding], tools: [ActionBinding] = [])
         let assembly = try BehaviorAssembly(
             actionModules: [FixtureActionModule(definitions: actions)],
             toolModules: [FixtureToolModule(definitions: tools)],
-            functions: FunctionRegistry(definitions: Array(definitions.values)))
+            functions: FunctionRegistry(definitions: Array(definitions.values)),
+            appStates: TaskActionApp().appStates + SpeechActionApp().appStates)
         let root = ActionsContainer()
         try root.configure(assembly)
+        try root.configureExecution(resources: [])
         try root.start()
         return root
     }
@@ -62,13 +64,28 @@ func fixtureExecutionPort(actions: [ActionBinding], tools: [ActionBinding] = [])
             // These role fixtures author a synthetic prompt separately from their recording handlers.
             // Cross that test-only boundary by wire address. Real installed references are covered by
             // the container integration tests, including rejection across generations.
-            guard input.call.member != nil else { return try await port.prepare(input, callProtocol) }
-            let wire = FunctionRequest(actionPath: input.call.actionPath, scalarArguments: input.call.scalarArguments)
-            var local = FunctionInvocation(
-                call: wire, context: input.context, executionID: input.executionID,
-                results: input.results, attachment: input.attachment, executionOwner: input.executionOwner,
-                roundID: input.roundID)
-            local.channelLease = input.channelLease
+            var local = input
+            if input.call.member != nil {
+                let wire = FunctionRequest(
+                    actionPath: input.call.actionPath, scalarArguments: input.call.scalarArguments)
+                local = FunctionInvocation(
+                    call: wire, context: input.context, executionID: input.executionID,
+                    results: input.results, attachment: input.attachment, executionOwner: input.executionOwner,
+                    roundID: input.roundID)
+                local.channelLease = input.channelLease
+                local.directBindings = input.directBindings
+                local.directTask = input.directTask
+                local.directCredential = input.directCredential
+            }
+            if let original = input.channelLease?.credential ?? input.directCredential,
+                input.call.actionPath.domain == "Task"
+            {
+                // The synthetic recorder is a distinct installation. Never redeem a foreign credential there.
+                var recorder = try original.persistence()
+                recorder.projection = nil
+                local.directCredential = try await root.shell.issue(for: original.owner, persistence: recorder)
+                local.channelLease = nil
+            }
             return try await port.prepare(local, callProtocol)
         },
         execute: { ticket in

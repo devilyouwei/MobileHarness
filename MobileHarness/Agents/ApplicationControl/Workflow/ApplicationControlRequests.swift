@@ -77,7 +77,7 @@ extension ApplicationControlAgent {
         let preferenceFunction = preferenceCalls.remove(result.callID) != nil
         if preferenceFunction, !result.isError {
             let value = try ApplicationControlResourcePolicy.preferenceValue(result.value)
-            let call = Nodes.Settings.Models.configureSpeech(
+            let call = System.Settings.Models.configureSpeech(
                 recognition: value.useCustomRecognition, synthesis: value.useCustomSynthesis,
                 speechModels: try value.speechModels.map(Self.encodeSpeechModels),
                 synthesisVoice: value.synthesisVoice

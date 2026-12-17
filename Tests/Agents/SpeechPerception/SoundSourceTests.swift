@@ -968,7 +968,7 @@ extension LiveRuntimeTests {
     func microphoneSpectrumUpdatesWhileRecognitionIsBlocked() async throws {
         let microphone = DirectSoundMicrophone()
         let vad = NativePacketVAD()
-        let ui = UI.UIContainer()
+        let ui = UIContainer()
         try ui.start()
         let state = ui.home.conversation
         let session = UUID().uuidString

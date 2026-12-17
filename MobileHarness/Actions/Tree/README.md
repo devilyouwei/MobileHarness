@@ -4,7 +4,7 @@
 
 Each App has one AppActionApp.swift entry and one public root Node. Direct members use `App.member` addresses. A child Node adds its name to the member address. Loading an App exposes its direct bound members; declared child Nodes remain unexpanded until loaded; ordinary business files do not create an intermediate Module or require another load. System retains its bare root commands.
 
-System owns the permanent root of the capability directory. [Child apps](#app-capability-tree) own their business operations and state. Its localized Node summary is stored in System.xcstrings. Its child headings list installed app paths with their own localized summaries. Loading a shipped App reveals its direct Actions, States and Instructions. The common tree retains support for deeper Nodes when explicitly declared. Declare the root with `@Node(path: "", doc: "System")`. It publishes root commands with bare canonical names and a dynamic global-variable dictionary. System names the heading and resource catalog only; root Node prose uses summary and optional doc catalog keys. The model invokes their bare names, for example `<wait></wait>`, `<load path="Album"/>` or `<send agent_id="..." text="..."/>`.
+System owns the permanent root of the capability directory. [Child apps](#app-capability-tree) own their business operations and state. Its localized Node summary is stored in System.xcstrings. Its child headings list installed app paths with their own localized summaries. Loading a shipped App reveals its direct Actions, States and Instructions. The common tree retains support for deeper Nodes when explicitly declared. Declare the root with `@Node(path: "", doc: "System")`. It publishes root commands with bare canonical names and a dynamic global-variable dictionary. System names the Swift root, heading and resource catalog. Root Node prose uses summary and optional doc catalog keys. The model invokes their bare names, for example `<wait></wait>`, `<load path="Album"/>` or `<send agent_id="..." text="..."/>`.
 
 ## Root capability tree
 
@@ -34,7 +34,7 @@ System ("")
 
 The directory renders an explicit selection. The Markdown hierarchy represents expanded and available branches directly, without a duplicate tree State. A deep path retains ancestors as context.
 
-The root exposes `GlobalState` as an observable string dictionary. Native callers use `try await root.read(System.States.GlobalState)` and `try await root.observe(System.States.GlobalState)`. Prompt sampling and diagnostics use this same reader. Submit `System.set(key:value:)` or `System.unset(key:)` through a Round or a direct root call. The execution receipt confirms the commit. A later successful commit to the same key wins.
+The root exposes `GlobalState` as an observable shared StateField containing a string dictionary. Native callers use `try await root.read(System.States.GlobalState)` and `try await root.observe(System.States.GlobalState)`. Prompt sampling and diagnostics use this same reader. Submit `System.set(key:value:)` or `System.unset(key:)` through a Round or a direct root call. The execution receipt confirms the commit. A later successful commit to the same key wins.
 
 SystemActions validates keys of 1–64 UTF-8 bytes, values up to 1,024 UTF-8 bytes, a maximum of 32 keys and 4,096 encoded JSON bytes. The main actor serializes validation, commit and notification. Invalid writes preserve the previous map. Unchanged values and removal of absent keys produce no notification. The map starts empty and survives prompt reset, session closure and suspension. Shutdown clears it. Already sampled snapshots retain their own facts.
 
@@ -46,7 +46,16 @@ Use this Node as the root example: constructor-injected services, computed State
 
 ## App capability tree
 
-The generated Swift namespace follows the declared hierarchy. For example, `Speech.Playback.setVolume(volume: 0.8)` creates an inert typed request. Use `Nodes.Task` for the Task App and `System.wait(time: 0.5)` for a root command. The Swift namespace has no effect on XML addresses.
+The Swift namespace begins at `System`. The index attaches each App to that root and each child to its declared parent. `System.Speech.Playback` and `Speech.Playback` identify the same type. Only first-level Apps have short aliases. Always qualify `System.Task` to leave Swift concurrency’s `Task` available. Use `System.UI` when a module or local symbol could make the short name ambiguous.
+
+The root has an empty wire path. Swift qualification never changes XML, Tool names or State keys.
+
+| Swift | Canonical address |
+| --- | --- |
+| `System.wait(time: 0.5)` | `wait` |
+| `System.Speech.Playback.setVolume(volume: 0.8)` or `Speech.Playback.setVolume(volume: 0.8)` | `Speech.Playback.setVolume` |
+| `System.Task.update(text: "Review")` | `Task.update` |
+| `System.Task.States.list` | `Task.list` |
 
 Read each address from its App down to its leaf, for example `Editor.Files.viewLines`. The diagram follows the compiled App entries and their explicit child definitions. The permanent root also has its own [System members](#root-capability-tree).
 
@@ -423,7 +432,7 @@ Editor/
       Instructions.zh-Hans.md
 Task/
   TaskActionApp.swift
-  AgentTaskAccess.swift
+  TaskTypes.swift
   TaskPresentation.swift
   Resources/
     Task.xcstrings

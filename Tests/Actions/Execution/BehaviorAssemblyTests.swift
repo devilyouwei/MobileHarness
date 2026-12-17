@@ -551,6 +551,41 @@ private func endpointInvocation(source: String, session: String)
     }
 }
 
+@Test(.actionCatalog) @MainActor
+func sharedSpeechGatePreservesListeningAcrossSessions() async throws {
+    let endpoint = SpeechExecutionEndpoint(rootSessionID: "root")
+    let voice = EndpointVoiceFixture()
+    try endpoint.bind(voice)
+    defer { endpoint.unbind(voice) }
+    let host = ActionsContainer()
+    let app = SpeechActionApp(listener: SpeechListener(listening: endpoint))
+    try host.configure(BehaviorAssembly(capabilityModules: [app]))
+    try host.configureExecution(resources: [])
+    try host.start()
+    let shell = try host.shell
+    let first = try await shell.register(
+        credential: shell.issue(
+            for:
+                .init(endpoint: "assistant", incarnation: "one", sessionID: "root")))
+    let second = try await shell.register(
+        credential: shell.issue(
+            for:
+                .init(endpoint: "writer", incarnation: "two", sessionID: "other")))
+    let node = try host.root.node(Speech.self)
+    let listening = Speech.States.listening
+    #expect(try await !second.read(listening).enabled)
+    let round = try await first.start(roundID: "microphone")
+    try await round.push(Speech.setListening(enabled: true)).wait()
+    try await round.push(Speech.setSpeaking(enabled: false)).wait()
+    #expect(try await round.end().results().status == .succeeded)
+    #expect(try await !second.read(Speech.States.speaking).enabled)
+    #expect(try await first.read(listening).enabled)
+    #expect(try await second.read(listening).enabled)
+    #expect(try await node.read(listening).revision == 1)
+    #expect(voice.listening == [true])
+    try await host.stop()
+}
+
 @Test(.actionCatalog) func listeningCatalogUsesStartupBindingsAndFailsWithoutCapability() async throws {
     let registry = try fixtureAssistantRegistry()
     #expect(!registry.actions.contains { $0.path.description == "Speech.Playback.speak" })

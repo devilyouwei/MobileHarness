@@ -347,15 +347,12 @@ import StorageFiles
                 },
                 wakeNames: try wakeNames.client(),
                 modelName: modelName,
-                context: assistantContext, speakingPolicyChanges: assistantActions.speakingPolicyChanges,
+                context: assistantContext,
                 taskPublication: publication, language: language)
             assistantActions.bind(main)
             activity.bindActionsStateLog(
                 context: promptRegistry, role: .assistant,
-                readers: { session in
-                    let ports = AssistantInvocationPorts(main, session: session)
-                    return .init(tasks: ports, speaking: ports)
-                },
+                credential: { session in try await main.stateAccess?.credential(session) },
                 session: { await main.actionsLogSession() })
             let interaction = AssistantExecutionSession(
                 agent: main, manager: manager, output: outputRouter, speech: speechOutput,

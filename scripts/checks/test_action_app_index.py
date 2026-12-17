@@ -25,6 +25,23 @@ class ActionAppIndexTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'duplicate Node'):
             generate(self.tree)
 
+    def test_system_root_and_shortcuts_share_the_original_namespaces(self):
+        self.put('System.swift', '@Node(path: "", doc: "System")\npublic final class Root {}')
+        self.put('Speech.swift', '@Node(path: "Speech", doc: "Speech")\npublic final class Voice {}')
+        self.put('Editor.swift', '@Node(path: "Editor", doc: "Editor")\npublic final class EditorRoot {}')
+        self.put('Files.swift', '@Node(path: "Editor.Files", doc: "Editor.Files")\npublic final class FilesNode {}')
+        self.put('Task.swift', '@Node(path: "Task", doc: "Task")\npublic final class Tasks {}')
+        code = generate(self.tree)
+        self.assertIn('public typealias System = Root.Requests', code)
+        self.assertIn('extension System { public typealias Task = Tasks.Requests }', code)
+        self.assertIn('extension System { public typealias Speech = Voice.Requests }', code)
+        self.assertIn('public typealias Speech = System.Speech', code)
+        self.assertIn('public typealias Editor = System.Editor', code)
+        self.assertIn('extension EditorRoot.Requests { public typealias Files = FilesNode.Requests }', code)
+        self.assertNotRegex(code, r'(?m)^public typealias (Task|Files) =')
+        self.assertNotIn('enum Nodes', code)
+        self.assertNotIn('System.System', code)
+
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)

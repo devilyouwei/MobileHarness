@@ -5,7 +5,7 @@ import StorageChat
 import StorageTasks
 
 extension AssistantChatWorker {
-    func changeTask(_ change: AgentTaskChange, sessionID: String, inputID: String, decisionID: String?)
+    func changeTask(_ change: TaskMutation, sessionID: String, inputID: String, decisionID: String?)
         async throws
     {
         _ = try liveActionInput(sessionID: sessionID, inputID: inputID, decisionID: decisionID)
@@ -24,10 +24,11 @@ extension AssistantChatWorker {
 
     func failTask(session: String, reason: String) async throws {
         guard taskSessions.contains(session) else { return }
-        try await conversations.tasks.settle(
+        let settled = try await conversations.tasks.settle(
             session: session, agent: descriptor.id.rawValue, outcome: .failed(String(reason.prefix(512))),
             ifActive: true)
         taskSessions.remove(session)
+        if settled { await stateAccess?.invalidate(System.Task.States.list, session: session) }
         try await taskPublication?.publish(session: session, from: conversations.tasks)
     }
 

@@ -128,12 +128,29 @@ public struct AppStateDeclaration: Encodable, Equatable, Sendable {
     }
 }
 
-/// A host mounts a State declaration and its matching shared reader together.
+/// A host mounts a declaration with a computed reader or a managed field factory.
 public struct BoundAppState: Sendable {
     public let translations: [String: AppStateDeclaration]
     public private(set) var declaration: AppStateDeclaration
     public let read: @MainActor @Sendable () async throws -> MultimodalContextSnapshot
     public private(set) var changeSource: ActionStateChanges?
+    var field: ManagedField?
+    public var scope: StateScope { field?.scope ?? .shared }
+    func storing(_ field: ManagedField) -> Self {
+        var copy = self
+        copy.field = field
+        return copy
+    }
+    func installed(in domain: StateDomain) throws -> Self {
+        guard let field, field.scope == .shared else { return self }
+        return try field.bind(domain, nil).storing(field)
+    }
+    func resolved(for credential: OwnerCredential?) throws -> Self {
+        guard let field, field.scope == .owner else { return self }
+        guard let credential else { throw NodeError.unavailable }
+        try credential.check()
+        return try field.bind(credential.domain, credential).storing(field)
+    }
     var native: (@MainActor @Sendable () async throws -> any Sendable)?
 
     @MainActor func value<N, T>(for key: StateKey<N, T>) async throws -> T {

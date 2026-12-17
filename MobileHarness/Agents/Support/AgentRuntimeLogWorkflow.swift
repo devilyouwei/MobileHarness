@@ -109,7 +109,7 @@ public final class AgentRuntimeLogWorkflow: ExecutionFailureReporting {
 
     func bindActionsStateLog(
         context promptRegistry: AgentPromptRegistry, role: AgentID,
-        readers: @escaping @Sendable (String) -> PrivateStateReaders = { _ in .init(tasks: nil, speaking: nil) },
+        credential: @escaping @Sendable (String) async throws -> OwnerCredential? = { _ in nil },
         session currentSession: @escaping @Sendable () async -> String?
     ) {
         log?.provideStateVariables {
@@ -118,7 +118,8 @@ public final class AgentRuntimeLogWorkflow: ExecutionFailureReporting {
             else { return [] }
             let revision = tree.revision
             guard let view = try? tree.node() else { return [] }
-            let sampler = readers(session)
+            let access = try? await credential(session)
+            if let access, access.owner.endpoint != role.rawValue || access.owner.sessionID != session { return [] }
             var states: [BoundAppState] = []
             func collect(_ node: ActionCapabilityView) {
                 guard node.visible else { return }
@@ -133,7 +134,12 @@ public final class AgentRuntimeLogWorkflow: ExecutionFailureReporting {
                 let category: StateVariableItem.Category =
                     promptRegistry.capabilities.directory.isMediaState(path) ? .image : .container
                 do {
-                    let sample = try await sampler.sample(state)
+                    let sample: MultimodalContextSnapshot
+                    if let access {
+                        sample = try await access.sample(state, in: promptRegistry.capabilities.directory)
+                    } else {
+                        sample = try await state.read()
+                    }
                     let fields = try JSONSerialization.jsonObject(with: sample.facts, options: .fragmentsAllowed)
                     let empty = (fields as? [Any])?.isEmpty == true || (fields as? [String: Any])?.isEmpty == true
                     let rendered = try JSONSerialization.data(
@@ -150,6 +156,7 @@ public final class AgentRuntimeLogWorkflow: ExecutionFailureReporting {
             guard await currentSession() == session, !Task.isCancelled,
                 (try? promptRegistry.existing(session, role.rawValue)) === tree, tree.revision == revision
             else { return [] }
+            do { try access?.check() } catch { return [] }
             return items
         }
     }

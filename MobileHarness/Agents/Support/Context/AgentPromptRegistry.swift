@@ -73,11 +73,11 @@ public final class AgentPromptRegistry: Sendable {
         }
     }
 
-    @MainActor public func snapshot(of publication: PromptTree.Publication, agent: (any AgentDependencies)? = nil)
+    @MainActor public func snapshot(of publication: PromptTree.Publication, credential: OwnerCredential? = nil)
         async throws -> ActionCapabilitySnapshot
     {
         guard let tree = try? existing(publication.session, publication.role) else { throw SessionError.closed }
-        return try await tree.snapshot(of: publication, agent: agent)
+        return try await tree.snapshot(of: publication, credential: credential)
     }
 
     /// Travel with the original XML output so earlier System commands have already committed.

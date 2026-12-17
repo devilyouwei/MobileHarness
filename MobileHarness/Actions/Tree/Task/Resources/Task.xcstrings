@@ -58,13 +58,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Active tasks in this session, with owner and ordered requirements."
+            "value": "Your active tasks in this session, with ordered requirements."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当前会话所有进行中的任务、所属 Agent 和按顺序追加的要求。"
+            "value": "你在当前会话中进行的任务及按顺序追加的要求。"
           }
         }
       }

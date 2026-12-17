@@ -245,13 +245,12 @@ func modelCanEnterQuietAndSettleBeforeTheNextSpeechInput(literal: Bool) async th
             agent: agent,
             observer: { envelope in
                 guard case .actionCall(let call) = envelope.output, call.actionPath.description == "Speech.setSpeaking",
-                    let roundID = envelope.roundID
+                    envelope.roundID != nil
                 else { return }
                 do {
-                    let args = ActionArguments(call.parameters)
-                    try await agent.changeSpeaking(
-                        args.argument("enabled", as: Bool.self), wakeCondition: call.parameters["wakeCondition"],
-                        sessionID: envelope.sessionID, inputID: envelope.inputID, decisionID: roundID)
+                    try await fixtureSpeakingAction(
+                        call.functionRequest,
+                        in: mounted.capabilities.directory, envelope: envelope)
                 } catch {
                     Issue.record("Speech Action failed: \(error)")
                 }
@@ -352,6 +351,28 @@ func judgeFailuresStayInQuietAreRecordedAndSurfacedOnce() async throws {
     #expect(reports.withLock { $0.count } == 1)
     let rows = try await repositories.listeningDialogs.recentListeningDialogs(limit: 10)
     #expect(rows.allSatisfy { $0.decision == .error && $0.error != nil })
+}
+
+@Test(.actionCatalog, arguments: [false, true])
+func sharedSpeechGateRestoresQuietOnlyOnFreshInstallation(alreadyConfigured: Bool) async throws {
+    var saved = AssistantContextState()
+    saved.speakingPolicy = .init(enabled: false, wakeCondition: "literal:wake")
+    let context = try AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: saved)
+    let registry = try publicPromptRegistry()
+    let speech = try registry.capabilities.node(Speech.self)
+    if alreadyConfigured { try await speech.call(Speech.setSpeaking(enabled: true)) }
+    let model = ScriptedChat([])
+    let agent = try AssistantAgent(promptRegistry: registry, chat: model, context: context)
+    try await agent.start()
+    #expect(try await agent.allowsChat() == alreadyConfigured)
+    #expect(try await speech.read(Speech.States.speaking).enabled == alreadyConfigured)
+    try await speech.call(Speech.setSpeaking(enabled: false))
+    try await agent.receive(.init(id: "muted", sessionID: "s", payload: .text("Stay quiet.")))
+    #expect(try await context.snapshot().work["muted"] == nil)
+    #expect(model.requests.isEmpty)
+    try await speech.call(Speech.setSpeaking(enabled: true))
+    #expect(try await agent.allowsChat())
+    await agent.stop()
 }
 
 @Test func assistantPersistsTypedSpeakingPolicy() throws {

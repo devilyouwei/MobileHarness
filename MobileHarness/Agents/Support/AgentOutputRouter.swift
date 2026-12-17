@@ -15,8 +15,36 @@ protocol ChannelDependenciesProviding: Sendable {
 
 /// Only the authenticated producer can explicitly supply ports for one native invocation.
 protocol DirectDependenciesProviding: Sendable {
+    func commitTask(_ change: TaskMutation, scope: AgentTaskScope, input: any FunctionInput) async throws
     func directDependencies(for call: NodeInvocation, scope: AgentTaskScope, inputID: String)
         -> ActionShell.Dependencies?
+}
+
+struct OwnerStateAccess: Sendable {
+    let credential: @Sendable (String) async throws -> OwnerCredential
+    private weak var shell: ActionShell?
+    private let agent: AgentID
+    private let incarnation: String
+
+    init(
+        shell: ActionShell, agent: AgentID, incarnation: String,
+        credential: @escaping @Sendable (String) async throws -> OwnerCredential
+    ) {
+        self.shell = shell
+        self.agent = agent
+        self.incarnation = incarnation
+        self.credential = credential
+    }
+
+    func invalidate<N, T>(_ key: StateKey<N, T>, session: String) async {
+        await shell?.invalidateSample(
+            key, for: ExecutionOwner(agent: agent, incarnation: incarnation, sessionID: session))
+    }
+}
+
+protocol OwnerStateConsumer: AnyObject, Sendable {
+    func bindStateAccess(_ access: OwnerStateAccess) async
+    func persistence(session: String) async -> OwnerPersistence
 }
 
 public struct AgentOutputBinding: Sendable {
@@ -229,10 +257,39 @@ public actor AgentOutputRouter {
         self.sink = sink
     }
 
+    private static func stateCredential(
+        for owner: ExecutionOwner, consumer: (any OwnerStateConsumer)?,
+        manager: AgentManager, shell: ActionShell
+    ) async throws -> OwnerCredential {
+        try await manager.validate(owner.agent, incarnation: owner.incarnation, sessionID: owner.sessionID)
+        let backing = await consumer?.persistence(session: owner.sessionID) ?? .init()
+        let credential = try await shell.issue(for: owner, persistence: backing)
+        do {
+            try await manager.validate(owner.agent, incarnation: owner.incarnation, sessionID: owner.sessionID)
+            return credential
+        } catch {
+            await shell.retire { $0 == owner }
+            throw error
+        }
+    }
+
+    private func bindStateAccess(_ producer: any Agent, incarnation: String) async {
+        guard let shell, let consumer = producer as? any OwnerStateConsumer else { return }
+        let id = producer.descriptor.id
+        await consumer.bindStateAccess(
+            OwnerStateAccess(shell: shell, agent: id, incarnation: incarnation) {
+                [weak consumer, weak shell, weak manager] session in
+                guard let consumer, let shell, let manager else { throw CommunicationError.scopeClosed }
+                let owner = ExecutionOwner(agent: id, incarnation: incarnation, sessionID: session)
+                return try await Self.stateCredential(for: owner, consumer: consumer, manager: manager, shell: shell)
+            })
+    }
+
     public func bindOutput(for producer: any Agent) async throws -> AgentOutputBinding {
         let id = producer.descriptor.id
         let incarnation = try await manager.outputIdentity(for: producer)
         try await bindLifecycle()
+        await bindStateAccess(producer, incarnation: incarnation)
         try await requests.bindEndpoint(producer, incarnation: incarnation)
         if policy?.agents[id] != nil { try await producer.bindMessaging(try await messaging(for: id)) }
         let submit = submission(for: producer, incarnation: incarnation)
@@ -259,6 +316,7 @@ public actor AgentOutputRouter {
     public func bindExecution(for producer: any Agent) async throws -> AgentExecutionPort {
         let incarnation = try await manager.outputIdentity(for: producer)
         try await bindLifecycle()
+        await bindStateAccess(producer, incarnation: incarnation)
         return AgentExecutionPort(consume: submission(for: producer, incarnation: incarnation))
     }
 
@@ -993,15 +1051,26 @@ public actor AgentOutputRouter {
                     endingRounds[key] == nil
                 else { throw CancellationError() }
             }
+            guard let shell else { throw ActionSchedulingError.unavailable }
+            let credential = try await Self.stateCredential(
+                for: owner, consumer: producer as? any OwnerStateConsumer,
+                manager: manager, shell: shell)
             if let scope = envelope.taskScope {
                 guard taskCalls.count < 32 || taskCalls[scope.id] != nil,
                     taskCalls[scope.id, default: [:]].count < 16
                 else { throw CommunicationError.capacityExceeded }
                 let dependencies = (producer as? any DirectDependenciesProviding)?
                     .directDependencies(for: call, scope: scope, inputID: envelope.inputID)
+                let taskCommit: (@Sendable (TaskMutation, any FunctionInput) async throws -> Void)?
+                if let provider = producer as? any DirectDependenciesProviding {
+                    taskCommit = { change, input in try await provider.commitTask(change, scope: scope, input: input) }
+                } else {
+                    taskCommit = nil
+                }
                 let execution = Task {
                     try await tools.dispatch(
-                        call, envelope: envelope, owner: owner, dependencies: dependencies?.bindDirect())
+                        call, envelope: envelope, owner: owner, dependencies: dependencies?.bindDirect(),
+                        credential: credential, task: taskCommit)
                 }
                 taskCalls[scope.id, default: [:]][call.id] = execution
                 defer {
@@ -1014,7 +1083,7 @@ public actor AgentOutputRouter {
                     execution.cancel()
                 }
             } else {
-                toolResult = try await tools.dispatch(call, envelope: envelope, owner: owner)
+                toolResult = try await tools.dispatch(call, envelope: envelope, owner: owner, credential: credential)
             }
         case .actionsSubmitted(let id):
             let owner = try await executionOwner(envelope)
@@ -1039,8 +1108,11 @@ public actor AgentOutputRouter {
                 guard let shell else { throw ActionSchedulingError.unavailable }
                 let bindings =
                     try await dependencySource?.channelBindings(session: owner.sessionID) ?? ChannelBindings()
+                let credential = try await Self.stateCredential(
+                    for: owner, consumer: producer as? any OwnerStateConsumer,
+                    manager: manager, shell: shell)
                 let rootID = try await manager.acquireRootChannel(for: owner, execution: shell.engine)
-                let channel = try await shell.install(owner: owner, id: rootID, bindings: bindings)
+                let channel = try await shell.install(credential: credential, id: rootID, bindings: bindings)
                 let handle = try await channel.start(
                     roundID: id, context: envelope.executionContext,
                     batchID: ExecutionScope.batchID(forRound: id))

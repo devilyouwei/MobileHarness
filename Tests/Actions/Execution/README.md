@@ -4,13 +4,13 @@ ChannelSchedulerTests exercises 60 paired waits behind stalled speech, round adm
 
 ## Actions execution chain coverage
 
-BehaviorAssemblyTests disables Workspace when no editor and renderer pair is available, includes the self-contained Delegation Node and installs explicit App fixtures through the production catalog validator and checks direct Tool receipt policy for whole Apps, child Nodes, individual member exceptions and the default for root and unregistered domains. Each installed path must have exactly one scheduled Action route and one direct Tool route, with the same App receipt policy.
+BehaviorAssemblyTests verifies shared microphone consent across sessions and an independent speaking gate. It disables Workspace when no editor and renderer pair is available, includes the self-contained Delegation Node and installs explicit App fixtures through the production catalog validator and checks direct Tool receipt policy for whole Apps, child Nodes, individual member exceptions and the default for root and unregistered domains. Each installed path must have exactly one scheduled Action route and one direct Tool route, with the same App receipt policy.
 
-ActionsContainerTests verifies that a retained Shell, Channel and settled round release the installed directory on stop. It checks that round and input IDs remain distinct, results replay after shutdown, and direct dispatch rejects conflicting session or incarnation before effects.
+Shell fixtures obtain credentials before registration. ActionsContainerTests verifies that a retained Shell, Channel and settled round release the installed directory on stop. It checks that round and input IDs remain distinct, results replay after shutdown, and direct dispatch rejects conflicting session or incarnation before effects.
 
 ActionsContainerTests exercises inert preparation, method-owned argument validation before effects, credentials, both call protocols, resource permits, budgets, output validation, bounded retention and joined cleanup. ActionsContainerTests also covers the execution Shell lifecycle (pause/resume joining resource and action cleanup, repeated-stop failure retention, preparation capacity); GatewayContainerTests binds the actual ActionsContainer Shell to Gateway with neutral endpoint/scope and root lifecycle fixtures. ContainerExecutionFixtures supplies legacy scenario constructors in tests only; production has no registry-based Gateway API. Synthetic business/native substitutes do not establish real-device or real-model acceptance.
 
-ActionsContainerTests checks that stopping releases worker and native callback captures even when cleanup fails. Cancelling current rounds preserves private subscriptions across repeated registration, while closing the Channel ends them.
+ActionsContainerTests checks that stopping releases worker and native callback captures even when cleanup fails. Cancelling rounds preserves State observations. Closing the Channel ends its observations. Shared Speech Node events remain live until the installation stops.
 
 Suspension regressions cover Shell-only and native-only failures, their ordering in a combined failure, and closed admission after failed suspension.
 

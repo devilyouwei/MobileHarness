@@ -41,7 +41,7 @@ Root Actions: `Speech.setSpeaking` and `Speech.setListening`. Playback Actions: 
 
 The native root members are prepare(pressed:), runDetection() with a detection attachment and update with the listening revision, policy and optional feedback.
 
-The root exposes `speaking`, `listening` and aggregate `status`. Listening changes emit `listeningChanged` on the shared Node. A successful `setSpeaking` emits `speakingChanged` only on its Channel. Changes to capture, detection, recognition, synthesis, playback or duplex mode emit `statusChanged`. State reads have no side effects.
+The root exposes `speaking`, `listening` and aggregate `status`. Listening changes emit `listeningChanged` on the shared Node. A changed `setSpeaking` commit emits `speakingChanged` on that same Node. Changes to capture, detection, recognition, synthesis, playback or duplex mode emit `statusChanged`. State reads have no side effects.
 
 | Child | Native operations | Observations |
 | --- | --- | --- |
@@ -53,7 +53,7 @@ The root exposes `speaking`, `listening` and aggregate `status`. Listening chang
 
 Native operations bind to the owning source and session. They are excluded from model Action declarations. A role can use the same services directly through its scoped input and output ports.
 
-Typed readers preserve SpeakingPolicySnapshot and ListeningPolicy for callers. Read `channel.read(Speech.States.speaking)` and subscribe via `channel.listen(Speech.Events.speakingChanged)`. Channel State observations also cover native changes to the committed policy.
+Typed readers preserve SpeakingPolicySnapshot and ListeningPolicy for callers. Use `speech.read(Speech.States.speaking)` and `speech.listen(Speech.Events.speakingChanged)` on the Speech Node. Channel State observations also cover native changes to the committed policy.
 
 The root and each child own their localization catalog in their respective Resources directory. [Instructions](Resources/Instructions.en.md) contains the combined workflows. No startup loading policy is declared by this App. State readers observe existing owners and never activate native services for reflection. Host binding omits unavailable capabilities.
 
@@ -75,7 +75,7 @@ SpeechActionApp binds playback, listening and detection operations to their resp
 
 ### Responsibilities and module relationships
 
-Speech owns playback, listening, audio detection and the speaking policy interface. `Speech.speaking` reads the committed enabled flag and optional wake condition. `Speech.setSpeaking` validates and projects policy changes with [SpeakingPolicyTransition.swift](SpeakingPolicyTransition.swift). The host coordinates listening, speech cleanup and conversation persistence when applying them. A wake condition is only accepted when disabling speech. Quiet mode leaves listening active. SpeechExecutionEndpoint weakly binds the root voice session and validates its identity. SpeechActionApp receives playback, listening, gesture and detection capabilities at installation. The `setSpeaking` handler receives `@Inject(.agent.speaking)` for one call. Agent generation and raw PCM consumption remain outside this App. Peer messaging does not use Speech or its execution endpoint.
+Speech owns playback, listening, audio detection and the speaking policy interface. `Speech.speaking` reads the committed enabled flag and optional wake condition. `Speech.setSpeaking` validates and projects policy changes with [SpeakingPolicyTransition.swift](SpeakingPolicyTransition.swift). The host coordinates listening, speech cleanup and conversation persistence when applying them. A wake condition is only accepted when disabling speech. Quiet mode leaves listening active. SpeechExecutionEndpoint weakly binds the root voice session and validates its identity. SpeechActionApp receives playback, listening, gesture and detection capabilities at installation. Speaking and listening are shared across every role and session in the installation. Speaking starts enabled. Assistant can restore a saved quiet episode through the Action before the first explicit change. The installed StateField owns one SpeechGate. Closing the gate blocks playback admission and joins active playback cancellation. The host callback updates quiet-mode effects and persistence. The Action commits through ActionStateContext and publishes changed values to all observers. Retiring a Channel leaves the gate intact. Agent generation and raw PCM consumption remain outside this App. Peer messaging does not use Speech or its execution endpoint.
 
 ### Implementation
 

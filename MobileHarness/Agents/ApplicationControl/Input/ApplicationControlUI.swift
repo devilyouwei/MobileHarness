@@ -23,17 +23,17 @@ extension ApplicationControlAgent {
                         let attachment: EditorSaveRequest?
                         switch request {
                         case .save(let changes):
-                            call = Nodes.Editor.saveWorkspace().identified(id: context.requestID)
+                            call = Editor.saveWorkspace().identified(id: context.requestID)
                             attachment = changes
                         case .create(let title, let entry):
-                            call = Nodes.Editor.createWorkspace(title: title, entry: entry).identified(
+                            call = Editor.createWorkspace(title: title, entry: entry).identified(
                                 id: context.requestID)
                             attachment = nil
                         case .open(let id):
-                            call = Nodes.Editor.openWorkspace(workspaceID: id).identified(id: context.requestID)
+                            call = Editor.openWorkspace(workspaceID: id).identified(id: context.requestID)
                             attachment = nil
                         case .search(let query):
-                            call = Nodes.Editor.searchWorkspaceCatalog(query: query).identified(id: context.requestID)
+                            call = Editor.searchWorkspaceCatalog(query: query).identified(id: context.requestID)
                             attachment = nil
                         }
                         let envelope = OutputEnvelope(
@@ -216,7 +216,7 @@ extension ApplicationControlAgent {
         defer { uiExecution.finish(context.requestID) }
         let invocation = ActionRequestSlot<HistoryInput, HistoryReply>(
             input: query, requestID: context.requestID, sessionID: sessionID)
-        let call = Nodes.History.readFull().identified()
+        let call = History.readFull().identified()
         let envelope = OutputEnvelope(
             source: descriptor.id, context: context, output: .nodeRequest(call), executionAttachment: invocation)
         let worker = Task {

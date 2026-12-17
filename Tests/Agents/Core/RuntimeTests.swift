@@ -451,7 +451,7 @@ func functionDispatchResolvesAgentTagThroughRegisteredPath(source: AgentID) asyn
     #expect(await failureIterator.next()?.records.isEmpty == true)
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture"))
-    let failedCall = Nodes.Avatar.print(text: "hello").identified()
+    let failedCall = Avatar.print(text: "hello").identified()
     let first = try await gateway.execute(
         OutputEnvelope(
             source: .assistant, context: input.context, output: .nodeRequest(failedCall), taskScope: input.taskScope))
@@ -463,7 +463,7 @@ func functionDispatchResolvesAgentTagThroughRegisteredPath(source: AgentID) asyn
     #expect(first.tool?.failureCode == .handlerFailed)
     #expect(failureSnapshot.records.first?.failureCode == "handlerFailed")
 
-    let nextCall = Nodes.Avatar.beginReplyTurn().identified()
+    let nextCall = Avatar.beginReplyTurn().identified()
     let second = try await gateway.execute(
         OutputEnvelope(
             source: .assistant, context: input.context, output: .nodeRequest(nextCall), taskScope: input.taskScope))
@@ -918,7 +918,7 @@ func interruptedVoiceStateIsCancelledWithoutHidingRealFailures(mode: String) asy
     let gateway = await AgentOutputRouter(
         manager: manager, requests: AgentPeerTransport(manager: manager), tools: registry,
         sink: { _ in })
-    let call = Nodes.Avatar.setVoiceState(state: "processing").identified()
+    let call = Avatar.setVoiceState(state: "processing").identified()
     let outcome = try await gateway.execute(
         OutputEnvelope(
             source: .speechPerception, context: input.context, output: .nodeRequest(call), taskScope: input.taskScope))
@@ -936,7 +936,7 @@ func interruptedVoiceStateIsCancelledWithoutHidingRealFailures(mode: String) asy
         let next = try await gateway.execute(
             OutputEnvelope(
                 source: .speechPerception, context: input.context,
-                output: .nodeRequest(Nodes.Avatar.setVoiceState(state: "listening").identified()), sequence: 2,
+                output: .nodeRequest(Avatar.setVoiceState(state: "listening").identified()), sequence: 2,
                 taskScope: input.taskScope)
         )
         #expect(!next.isError && !next.isCancellationOnly)

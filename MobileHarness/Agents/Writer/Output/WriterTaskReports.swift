@@ -15,7 +15,7 @@ extension WriterAgent {
         // After a close there is no selection, and a describe call would only fail.
         let tree = capabilityTree
         let selected = try? await EditorStatePublication.reading(editorID: AgentTaskScope.writerEditorID) {
-            try await tree.node(Nodes.Editor.self).read(Nodes.Editor.States.selectedWorkspace).facts
+            try await tree.node(Editor.self).read(Editor.States.selectedWorkspace).facts
         }
         guard let selected, String(decoding: selected, as: UTF8.self) != "null" else { return }
         do {
@@ -74,8 +74,9 @@ extension WriterAgent {
                     status == .cancelled
                     ? .cancelled(cancellationReason ?? summary)
                     : .failed(String((failure?.message ?? summary).prefix(512)))
-                try await tasks.settle(
+                let settled = try await tasks.settle(
                     session: scope.sessionID, agent: scope.executor.rawValue, outcome: outcome, ifActive: true)
+                if settled { await stateAccess?.invalidate(System.Task.States.list, session: scope.sessionID) }
                 try await taskPublication?.publish(session: scope.sessionID, from: tasks)
             }
             let signal = try content.signal(.result, scope: scope, status: status)
@@ -141,7 +142,7 @@ extension WriterAgent {
     func renderWindowID(_ delegateID: String) async -> String? {
         guard let workspaceID = delegations[delegateID]?.lastWorkspaceID else { return nil }
         let tree = capabilityTree
-        guard let facts = try? await tree.node(Nodes.Web.self).read(Nodes.Web.States.workspaces).facts,
+        guard let facts = try? await tree.node(Web.self).read(Web.States.workspaces).facts,
             let windows = try? JSONDecoder().decode([WriterRenderWindow].self, from: facts)
         else { return nil }
         return windows.first { $0.workspaceID == workspaceID }?.windowID
@@ -153,6 +154,6 @@ extension WriterAgent {
             return #"{"status":"unavailable","reason":"closed"}"#
         }
         return try await invokeTool(
-            Nodes.Web.previewWorkspace(workspaceID: workspaceID).identified(), command: "preview", input: input)
+            Web.previewWorkspace(workspaceID: workspaceID).identified(), command: "preview", input: input)
     }
 }

@@ -12,30 +12,51 @@ public final class TaskActionApp: CapabilityModule, CompiledActionApp {
     public var appStates: [BoundAppState] { nodeStates }
 
     @State(
-        name: "list",
+        name: "list", scope: .owner,
         type: .array(
             .object([
                 .init(name: "id", doc: "", type: .string),
                 .init(name: "agent", doc: "", type: .string),
                 .init(name: "requirements", doc: "", type: .array(.string)),
             ])))
-    public func list() async throws -> MultimodalContextSnapshot {
-        throw DependencySlot.tasks.missing
-    }
+    public let list: StateField<[ActiveAgentTask]> = .init { [] }
 
     @Action(name: "update")
-    public func update(@Inject(.agent.tasks) _ tasks: any TaskAccess, text: String) async throws {
-        try await tasks.update(text: Self.validated(text, key: "text"))
+    public func update(_ state: ActionStateContext, text: String) async throws {
+        try await apply(.update(Self.validated(text, key: "text")), state)
     }
 
     @Action(name: "finish")
-    public func finish(@Inject(.agent.tasks) _ tasks: any TaskAccess, summary: String) async throws {
-        try await tasks.finish(summary: Self.validated(summary, key: "summary"))
+    public func finish(_ state: ActionStateContext, summary: String) async throws {
+        try await apply(.finish(Self.validated(summary, key: "summary")), state)
     }
 
     @Action(name: "cancel")
-    public func cancel(@Inject(.agent.tasks) _ tasks: any TaskAccess, reason: String) async throws {
-        try await tasks.cancel(reason: Self.validated(reason, key: "reason"))
+    public func cancel(_ state: ActionStateContext, reason: String) async throws {
+        try await apply(.cancel(Self.validated(reason, key: "reason")), state)
+    }
+
+    private func apply(_ change: TaskMutation, _ state: ActionStateContext) async throws {
+        _ = try await state.commit(Requests.States.list) { current, backing, input in
+            if let persist = input.directTask ?? backing.changeTask {
+                try await persist(change, input)
+                return current
+            }
+            guard !backing.isPersistent(Requests.States.list), let agent = input.executionOwner?.endpoint else {
+                throw NodeError.unavailable
+            }
+            switch change {
+            case .update(let text):
+                let requirements = current.first?.requirements ?? []
+                guard requirements.count < 128 else { throw NodeError.capacity }
+                return [
+                    .init(id: current.first?.id ?? UUID().uuidString, agent: agent, requirements: requirements + [text])
+                ]
+            case .finish, .cancel:
+                guard !current.isEmpty else { throw NodeError.missingValue }
+                return []
+            }
+        }
     }
 
     private static func validated(_ value: String, key: String) throws -> String {

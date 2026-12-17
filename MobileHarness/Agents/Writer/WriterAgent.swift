@@ -23,6 +23,7 @@ public actor WriterAgent: AgentReportingOnStop {
     let language: @Sendable () -> String
     let island: WriterIslandPresentation
     var messaging: AgentMessaging?
+    var stateAccess: OwnerStateAccess?
     var executionPort: AgentExecutionPort?
     var peerOutput: AgentPeerOutputPort?
     var lifecycle = AgentLifecycle.registered

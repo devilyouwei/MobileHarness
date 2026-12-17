@@ -1,4 +1,6 @@
 import AgentCore
+import CallRuntime
+import ExecutionRuntime
 import Foundation
 import FunctionContracts
 import ModelKit
@@ -83,9 +85,7 @@ func fixtureActionAssembly(
     perform: @escaping ActionCompletionHandler = { _ in .completed }
 ) throws -> BehaviorAssembly {
     let fallbackStates: [BoundAppState] = [
-        fixtureState("Speech.speaking", schema: .object([])) {
-            SpeakingPolicySnapshot(enabled: true, wakeCondition: nil)
-        },
+        try #require(SpeechActionApp().appStates.first { $0.declaration.path == Speech.States.speaking.path }),
         fixtureState("Device.clock", schema: .map(.string)) {
             ["localDateTime": "2026-10-25T12:00:00+08:00", "weekday": "Sunday", "timeZone": "Asia/Shanghai"]
         },
@@ -166,7 +166,36 @@ func fixtureAppContext(states: [BoundAppState]) throws -> AgentPromptRegistry {
 
 /// Synthetic directories have no host lifecycle. Activate their installation for typed reads.
 func fixtureCapabilityTree(_ directory: ActionCapabilityDirectory) -> CapabilityTree {
-    let tree = CapabilityTree(directory: directory)
+    let tree = CapabilityTree(
+        directory: directory,
+        invoke: { request, output, _ in
+            try await fixtureSpeakingAction(request, in: directory, results: output)
+        })
     tree.activate()
     return tree
+}
+
+/// Execute the actual Speech handler in synthetic directories without a scheduler.
+@discardableResult
+func fixtureSpeakingAction(
+    _ request: FunctionRequest, in directory: ActionCapabilityDirectory,
+    results: any FunctionReporting = ActionReportStore(), envelope: OutputEnvelope? = nil
+) async throws -> ActionCompletion {
+    guard request.actionPath == SpeechActionApp.setSpeakingDeclaration.path,
+        let function = SpeechActionApp().definitions.first(where: { $0.path == request.actionPath })
+    else { throw NodeError.unsupported }
+    let context = envelope?.executionContext ?? ActionExecutionContext(source: "", sessionID: "", inputID: "host")
+    var input = FunctionInvocation(
+        call: request, context: context, executionID: UUID().uuidString,
+        results: results,
+        executionOwner: envelope.map {
+            ExecutionOwner(
+                endpoint: $0.source.rawValue,
+                incarnation: "fixture", sessionID: $0.sessionID)
+        })
+    input.stateDirectory = directory
+    let state = ActionStateContext(input)
+    input.stateContext = state
+    defer { state.close() }
+    return try await FunctionExecutor.perform(input, definition: function)
 }

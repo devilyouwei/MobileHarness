@@ -1951,7 +1951,7 @@ func coldRecognitionRejectsOverflowWithoutDroppingPreviouslyQueuedPCM() async th
 
 @Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true]) @MainActor
 func speechRolesOwnIndependentIslandsAndJoinShutdown(initiallyUnavailable: Bool) async throws {
-    let state = UI.IslandState()
+    let state = IslandState()
     state.setAvailable(!initiallyUnavailable)
     let service = IslandPresentationService(state: state)
     let manager = AgentManager()

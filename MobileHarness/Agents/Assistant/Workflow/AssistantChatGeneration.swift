@@ -303,7 +303,7 @@ extension AssistantChatWorker {
     ) async throws -> (messages: [ChatMessage], statePaths: [String]) {
         guard let promptRegistry else { throw CommunicationError.invalidPayload }
         let tree = try await AgentChatContextBuilder.actionTreeProjection(
-            from: promptRegistry.snapshot(of: publication, agent: actionDependencies(session: input.sessionID)),
+            from: promptRegistry.snapshot(of: publication, credential: stateAccess?.credential(input.sessionID)),
             messages: messages, hasCurrentInput: hasCurrentInput, hasObservations: hasObservations,
             mediaTemplates: AgentPrompts.load(role: State.configurationName, asset: "StateMedia.json"),
             supportsImages: await chat.supportsImages, supportsAudioInput: await chat.supportsAudioInput)

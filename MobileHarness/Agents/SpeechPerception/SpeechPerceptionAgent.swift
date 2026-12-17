@@ -24,11 +24,11 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
 
     typealias Mode = SpeechInputSession.Mode
     let mode: Mode
-    static let transcript = InternalTool(Nodes.Avatar.Members.setTranscript)
-    static let voiceState = InternalTool(Nodes.Avatar.Members.setVoiceState)
-    static let finishTranscript = InternalTool(Nodes.Avatar.Members.finishTranscript)
-    static let toast = InternalTool(Nodes.UI.Toast.Members.show)
-    static let expression = InternalTool(Nodes.Expression.Members.express)
+    static let transcript = InternalTool(Avatar.Members.setTranscript)
+    static let voiceState = InternalTool(Avatar.Members.setVoiceState)
+    static let finishTranscript = InternalTool(Avatar.Members.finishTranscript)
+    static let toast = InternalTool(System.UI.Toast.Members.show)
+    static let expression = InternalTool(System.Expression.Members.express)
     private let island = AgentIslandPublication()
     private var islandListeningStart: Date?
     public var presentationFailure: String? { get async { await island.lastFailure } }
@@ -141,7 +141,7 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         try CapabilityRegistry(
             internalTools: [
                 transcript, voiceState, finishTranscript, listeningUpdate, toast, expression,
-                InternalTool(Nodes.Speech.Members.prepare),
+                InternalTool(Speech.Members.prepare),
             ] + AgentIslandPublication.permissions)
     }
 

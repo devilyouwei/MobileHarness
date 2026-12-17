@@ -83,7 +83,7 @@ import Testing
 @Test(.actionCatalog) func internalToolsHavePermissionWithoutModelResolution() throws {
     let internalTool = InternalTool(path: "Camera.showPose", required: ["payload"])
     let registry = try CapabilityRegistry(internalTools: [internalTool])
-    let call = Nodes.Camera.showPose(payload: "{}").identified()
+    let call = System.Camera.showPose(payload: "{}").identified()
     #expect(registry.permits(call))
     #expect(throws: GenerationError.unknownCapability) {
         try registry.resolveTool("Camera.showPose", arguments: ["payload": "{}"])
@@ -126,9 +126,9 @@ import Testing
 }
 
 @Test(.actionCatalog) func internalPermissionBoundsAndArgumentValidationRemainEnforced() throws {
-    let action = InternalAction(Nodes.Avatar.Members.print)
+    let action = InternalAction(Avatar.Members.print)
     let registry = try CapabilityRegistry(internalActions: [action])
-    #expect(registry.permits(ActionCall(Nodes.Avatar.print(text: "Hi"))))
+    #expect(registry.permits(ActionCall(Avatar.print(text: "Hi"))))
     #expect(!registry.permits(ActionCall(actionPath: action.path, parameters: [:])))
     #expect(
         !registry.permits(

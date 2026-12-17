@@ -19,6 +19,10 @@ public protocol FunctionReporting: Sendable {
     func snapshot() async -> ActionReport?
 }
 public struct FunctionInvocation: FunctionInput {
+    package var stateDirectory: ActionCapabilityDirectory?
+    package var stateContext: ActionStateContext?
+    package var directCredential: OwnerCredential?
+    package var directTask: (@Sendable (TaskMutation, any FunctionInput) async throws -> Void)?
     package var channelLease: ChannelLease?
 
     /// Supplied only by the authorized producer. A direct call never inherits a Channel.

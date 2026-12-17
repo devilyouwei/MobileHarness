@@ -466,7 +466,7 @@ let nodeContractSources = [
     "Tree/Speech/VoiceOutputHandling.swift",
     "Tree/Speech/VoicePerceptionHandling.swift",
     "Tree/Speech/VoicePresentationHandling.swift",
-    "Tree/Task/AgentTaskAccess.swift",
+    "Tree/Task/TaskTypes.swift",
     "Tree/UI/WindowCapabilities.swift",
     "Tree/Workspace/WorkspaceAccess.swift",
 ]

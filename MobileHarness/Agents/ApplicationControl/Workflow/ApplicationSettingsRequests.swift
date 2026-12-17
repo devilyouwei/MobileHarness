@@ -14,7 +14,7 @@ extension ApplicationControlAgent {
         defer { uiExecution.finish(context.requestID) }
         guard windowCalls.count < 5 else { throw CommunicationError.capacityExceeded }
         guard let reference = await uiWindows?.reference(for: value.id) else { throw CommunicationError.scopeClosed }
-        let call = Nodes.UI.window(windowID: reference, command: value.command.rawValue).identified()
+        let call = System.UI.window(windowID: reference, command: value.command.rawValue).identified()
         windowCalls.insert(call.id)
         defer { windowCalls.remove(call.id) }
         let result = try await consumer.call(

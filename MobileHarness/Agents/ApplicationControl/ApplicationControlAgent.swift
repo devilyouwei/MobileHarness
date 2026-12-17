@@ -126,7 +126,7 @@ public actor ApplicationControlAgent: Agent {
             outputs: [.communication, .nodeRequest, .control],
             capabilities: try CapabilityRegistry(
                 internalTools: [
-                    InternalTool(Nodes.Speech.Members.runDetection),
+                    InternalTool(Speech.Members.runDetection),
                     ApplicationControlFunctions.bluetoothHome,
                     ApplicationControlFunctions.download, ApplicationControlFunctions.cancellation,
                     ApplicationControlFunctions.removal, ApplicationControlFunctions.speechBinding,
@@ -135,12 +135,12 @@ public actor ApplicationControlAgent: Agent {
                     ApplicationControlFunctions.providerDiscovery, ApplicationControlFunctions.providerRestoration,
                     ApplicationControlFunctions.providerSaving,
                     ApplicationControlFunctions.deviceControl, ApplicationControlFunctions.armControl,
-                    InternalTool(Nodes.History.Members.readFull),
-                    InternalTool(Nodes.Editor.Members.saveWorkspace, optional: []),
-                    InternalTool(Nodes.Editor.Members.createWorkspace, required: ["title", "entry"], optional: []),
+                    InternalTool(History.Members.readFull),
+                    InternalTool(Editor.Members.saveWorkspace, optional: []),
+                    InternalTool(Editor.Members.createWorkspace, required: ["title", "entry"], optional: []),
                     InternalTool(
-                        Nodes.Editor.Members.searchWorkspaceCatalog, optional: ["query", "page", "order", "from", "to"]),
-                    InternalTool(Nodes.Editor.Members.openWorkspace, required: ["workspaceID"], optional: []),
+                        Editor.Members.searchWorkspaceCatalog, optional: ["query", "page", "order", "from", "to"]),
+                    InternalTool(Editor.Members.openWorkspace, required: ["workspaceID"], optional: []),
                 ] + ApplicationControlFunctions.windows + AgentIslandPublication.permissions))
         taskCoordinator = AgentFixedTaskCoordinator(context: self.contextRepository)
         self.sessionID = sessionID

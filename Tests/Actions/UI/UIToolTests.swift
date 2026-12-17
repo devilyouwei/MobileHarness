@@ -112,7 +112,7 @@ private actor CaptionEndpoint {
 }
 
 @Test @MainActor func microphoneSpectrumExecutionFencesCapturesAndUIRoots() async throws {
-    let ui = UI.UIContainer()
+    let ui = UIContainer()
     try ui.start()
     let state = ui.home.conversation
     let presentation = MicrophoneSpectrumPresentation(state: state)
@@ -138,7 +138,7 @@ private actor CaptionEndpoint {
 }
 
 @Test @MainActor func microphoneSpectrumExecutionRejectsInvalidMeasurementsWithoutMutation() async throws {
-    let ui = UI.UIContainer()
+    let ui = UIContainer()
     try ui.start()
     let presentation = MicrophoneSpectrumPresentation(state: ui.home.conversation)
     #expect(throws: MicrophoneSpectrumPresentation.Failure.self) {
@@ -157,7 +157,7 @@ private actor CaptionEndpoint {
 @Test(.actionCatalog) @MainActor func actionsPerceptionPortKeepsConsentAndCaptureRevisionAuthorityInTheAgent()
     async throws
 {
-    let ui = UI.UIContainer()
+    let ui = UIContainer()
     try ui.start()
     let role = try SpeechPerceptionAgent(
         recognition: PortUnusedRecognition(), vad: PortUnusedVAD(), sessionID: "initial",

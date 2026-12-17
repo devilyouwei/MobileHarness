@@ -24,13 +24,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Latest applied listening policy."
+            "value": "Shared microphone listening policy."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近应用的聆听策略。"
+            "value": "共享的麦克风聆听策略。"
           }
         }
       }
@@ -160,13 +160,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Set whether speech is enabled and optionally configure quiet-mode wake behavior."
+            "value": "Enable or disable spoken replies for all sessions. Optionally set a wake condition when disabling."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "设置语音是否启用，并可配置静默模式下的唤醒行为。"
+            "value": "开启或关闭所有会话的语音回复。关闭时可设置唤醒条件。"
           }
         }
       }
@@ -194,13 +194,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Persisted speaking policy and optional quiet-mode wake condition."
+            "value": "Shared gate for Assistant replies and speech playback, with an optional wake condition."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已保存的语音策略及可选的静默模式唤醒条件。"
+            "value": "所有会话共享的助手回复和语音播放开关，以及可选的唤醒条件。"
           }
         }
       }

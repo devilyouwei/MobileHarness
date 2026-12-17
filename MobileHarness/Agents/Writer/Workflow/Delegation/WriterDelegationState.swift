@@ -52,7 +52,7 @@ struct WriterInvocation: Sendable {
     let callID: String
 }
 
-final class WriterDependencies: AgentDependencies, GatewayDependencies, AgentTaskPort, PeerMessageSending {
+final class WriterDependencies: AgentDependencies, GatewayDependencies, PeerMessageSending {
     let writer: WriterAgent
     let binding: WriterInvocation
 
@@ -62,17 +62,8 @@ final class WriterDependencies: AgentDependencies, GatewayDependencies, AgentTas
     }
 
     var workspace: (any WorkspaceControlling)? { self }
-    var tasks: (any AgentTaskAccess & AnyObject)? { self }
     var sender: (any PeerMessageSending & AnyObject)? { self }
 
-    func activeTasks() async throws -> [ActiveAgentTask] {
-        try await writer.tasks.list(session: binding.scope.sessionID)
-    }
-    var taskChanges: ActionStateChanges? { writer.taskPublication?.changes }
-
-    func changeTask(_ change: AgentTaskChange, input: any FunctionInput) async throws {
-        try await writer.changeTask(change, binding: binding, input: input)
-    }
     func send(to target: String, text: String, input: any FunctionInput) async throws {
         try await writer.validateInteraction(binding, input: input)
         try await writer.send(text, to: target, scope: binding.scope)
@@ -80,19 +71,33 @@ final class WriterDependencies: AgentDependencies, GatewayDependencies, AgentTas
 
 }
 
-extension WriterAgent: DirectDependenciesProviding {
+extension WriterAgent: DirectDependenciesProviding, OwnerStateConsumer {
+    func bindStateAccess(_ access: OwnerStateAccess) { stateAccess = access }
+    func persistence(session: String) -> OwnerPersistence {
+        var backing = OwnerPersistence(projection: capabilityTree.directory)
+        backing.persistTasks(System.Task.States.list) { [tasks] session in
+            try await tasks.list(session: session)
+        }
+        return backing
+    }
+
+    nonisolated func commitTask(_ change: TaskMutation, scope: AgentTaskScope, input: any FunctionInput) async throws {
+        let binding = WriterInvocation(scope: scope, inputID: input.context.inputID, callID: input.executionID)
+        try await changeTask(change, binding: binding, input: input)
+    }
+
     nonisolated func directDependencies(for call: NodeInvocation, scope: AgentTaskScope, inputID: String)
         -> ActionShell.Dependencies?
     {
         guard scope.executor == .writer,
-            call.path == "send" || ["Task", Nodes.Workspace.path].contains(call.functionRequest.actionPath.domain)
+            call.path == "send" || call.functionRequest.actionPath.domain == Workspace.path
         else { return nil }
         let dependencies = WriterDependencies(
             writer: self, binding: WriterInvocation(scope: scope, inputID: inputID, callID: call.id))
         return .init(agent: dependencies, gateway: dependencies)
     }
 
-    func changeTask(_ change: AgentTaskChange, binding: WriterInvocation, input: any FunctionInput) async throws {
+    func changeTask(_ change: TaskMutation, binding: WriterInvocation, input: any FunctionInput) async throws {
         let requestID = try await history?.callingRequest(execution: binding.scope.id, callID: binding.callID)
         try await validateInteraction(binding, input: input)
         let scope = binding.scope

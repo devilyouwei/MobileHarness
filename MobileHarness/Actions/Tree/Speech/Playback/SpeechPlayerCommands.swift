@@ -196,7 +196,16 @@ public final class SpeechPlaybackNode: CapabilityModule {
         ], kind: .finite, resources: [SpeechPlayer.playbackResource], timeout: .seconds(300))
     public func speak(invocation: any FunctionInput) async throws {
         guard let source else { throw ActionExecutionError.invalidInvocation }
-        try await source.speak(invocation)
+        try await play(source, invocation)
+    }
+
+    @MainActor private func play(_ source: SpeechPlayer, _ invocation: any FunctionInput) async throws {
+        try Task.checkCancellation()
+        let key = Speech.States.speaking
+        guard let directory = (invocation as? FunctionInvocation)?.stateDirectory,
+            let gate = try SpeechGate.installed(in: directory, key: key)
+        else { throw NodeError.unavailable }
+        try await gate.play { try await source.speak(invocation) }
     }
 
     @Action(name: "setVolume", kind: .finite, timeout: .seconds(3))

@@ -20,7 +20,7 @@ let prompt = try root.makePromptTree()
 try prompt.load(Speech.Playback.self)
 
 try await playback.call(Speech.Playback.setVolume(volume: 0.8))
-let channel = try await shell.register(owner: owner, dependencies: .init(agent: prompt))
+let channel = try await shell.register(credential: credential, dependencies: .init(agent: prompt))
 let round = try await channel.start(roundID: roundID)
 do {
     try await round.push(Speech.Playback.speak(audioID: audioID))
@@ -396,7 +396,7 @@ Avoid `round.push(node.call(...))`. Swift evaluates the argument first, so an ea
 Expose the shared ActionShell in FunctionContracts. Its registry maps authenticated owners to RootChannel objects. Native callers register in a trusted input scope. AgentOutputRouter installs a lease acquired atomically with AgentManager validation. Reuse a live lease, and reject retirement races.
 
 ```swift
-let channel = try await shell.register(owner: owner)
+let channel = try await shell.register(credential: credential)
 let round = try await channel.start(roundID: roundID)
 try await round.push(Speech.Playback.setVolume(volume: 0.8))
 try await round.push(Speech.Playback.speak(audioID: audioID))
@@ -519,7 +519,7 @@ flowchart LR
 
 **Goal.** Keep the shared System root and business Nodes independent of the caller. A trusted host supplies optional protocol implementations at Shell registration. An Action declares the particular interface it requires with `@Inject`. Swift callers and the model supply only business arguments. A missing dependency fails the affected execution. Other Actions remain discoverable and executable under their usual permissions.
 
-**Binding boundary.** [Dependencies](../../../MobileHarness/Actions/Support/Injection/Dependencies.swift) extends ActionShell with `register(owner:dependencies:)`. [ChannelBindings](../../../MobileHarness/Actions/Support/Contracts/ChannelBindings.swift) holds the restricted prompt transaction factory and service references for the lease. The [macro](../../../Macros/BehaviorDefinitions/BehaviorDefinitionMacro.swift) derives required slots from explicit provider paths. Task, Speech and System install their caller-dependent declarations once. [AssistantInvocationPorts](../../../MobileHarness/Agents/Assistant/AssistantActionBindings.swift) binds writes to the original worker and invocation.
+**Binding boundary.** [Dependencies](../../../MobileHarness/Actions/Support/Injection/Dependencies.swift) extends ActionShell with `register(credential:dependencies:)`. [ChannelBindings](../../../MobileHarness/Actions/Support/Contracts/ChannelBindings.swift) holds the restricted prompt transaction factory and service references for the lease. The [macro](../../../Macros/BehaviorDefinitions/BehaviorDefinitionMacro.swift) derives required slots from explicit provider paths. Task, Speech and System install their caller-dependent declarations once. [AssistantInvocationPorts](../../../MobileHarness/Agents/Assistant/AssistantActionBindings.swift) binds writes to the original worker and invocation.
 
 **Scope after the execution split.** Context commands run at ordered Shell admission. Scheduled work uses the root lease. A trusted producer can explicitly bind a restricted set of services to one authenticated direct call. A plain Node call supplies none. Native hosts may pass explicit dependencies to Node.call for that invocation only. ActionsContainer forwards them through CapabilityTree without changing Node identity, adding an owner or granting workspace permissions. Direct calls never inherit a root lease, prompt transaction or another invocation's service. Both paths validate required slots before resource acquisition and invalidate the generated invocation adapter on return.
 
@@ -540,15 +540,11 @@ Writer uses the provider's native function format throughout. A task must be abl
 public protocol AgentDependencies: AnyObject, Sendable {
     var prompt: PromptTree? { get }
     var workspace: (any WorkspaceControlling)? { get }
-    var tasks: (any AgentTaskAccess & AnyObject)? { get }
-    var speaking: (any SpeakingPolicyAccess & AnyObject)? { get }
 }
 
 public extension AgentDependencies {
     var prompt: PromptTree? { nil }
     var workspace: (any WorkspaceControlling)? { nil }
-    var tasks: (any AgentTaskAccess & AnyObject)? { nil }
-    var speaking: (any SpeakingPolicyAccess & AnyObject)? { nil }
 }
 
 public protocol GatewayDependencies: AnyObject, Sendable {
@@ -564,12 +560,12 @@ A host can use an existing owner-scoped adapter as the provider. It implements o
 
 ```swift
 let prompt = try actions.root.makePromptTree()
-let channel = try await actions.shell.register(owner: owner, dependencies: .init(agent: prompt))
+let channel = try await actions.shell.register(credential: credential, dependencies: .init(agent: prompt))
 ```
 
 Declare every optional property in the protocol itself and give it a default `nil` implementation in the extension. Swift dispatches through the protocol requirement when the resolver uses an existential. An extension-only property would always select the default. A conformer's property must match the optional requirement exactly. Test it through `any AgentDependencies` or `any GatewayDependencies`.
 
-**Registration.** Keep `ExecutionOwner(endpoint:incarnation:sessionID:)` mandatory for lease lookup, cancellation, control and feedback. Injected services never authenticate the caller. A host without an Agent can own a Channel.
+**Registration.** Keep `ExecutionOwner(endpoint:incarnation:sessionID:)` mandatory for lease lookup, cancellation, control and feedback. Injected services never authenticate the caller. The trusted host authenticates the producer before asking the Shell to issue a credential. A host without an Agent can own a Channel through the same issuance boundary.
 
 ```swift
 extension ActionShell {
@@ -587,18 +583,18 @@ extension ActionShell {
     }
 
     public func register(
-        owner: ExecutionOwner,
+        credential: OwnerCredential,
         dependencies: Dependencies = .init()
     ) throws -> RootChannel {
-        try install(owner: owner, bindings: dependencies.bind())
+        try install(credential: credential, bindings: dependencies.bind())
     }
 }
 ```
 
 ```swift
-// The host has already constructed the two providers for this owner.
+// The host has already verified the producer and obtained this credential.
 let channel = try await actions.shell.register(
-    owner: owner,
+    credential: credential,
     dependencies: .init(agent: agent, gateway: gateway)
 )
 let round = try await channel.start(roundID: roundID)
@@ -713,13 +709,13 @@ Use the existing wire spelling `agent_id` even though Swift uses `target` inside
 | Handler declares | Source and lifetime | Business arguments | Route |
 | --- | --- | --- | --- |
 | `@Inject(.agent.prompt) _ prompt: any PromptContext` | `agent.prompt` supplies a fresh prompt transaction for each command | `path` and optional `recursive` | `.context` for load and unload |
-| `@Inject(.agent.tasks) _ tasks: any TaskAccess` | `agent.tasks` supplies a task adapter bound to this invocation | `text`, `summary` or `reason` | Scheduled or direct Task.update, Task.finish and Task.cancel |
-| `@Inject(.agent.speaking) _ policy: any SpeakingAccess` | `agent.speaking` supplies a policy adapter bound to this invocation | `enabled` and optional `wakeCondition` | Scheduled Speech.setSpeaking |
+| `_ state: ActionStateContext` | Owner-scoped Task.list | `text`, `summary` or `reason` | Scheduled or authenticated direct Task.update, Task.finish and Task.cancel |
+| `_ state: ActionStateContext` | Shared Speech.speaking | `enabled` and optional `wakeCondition` | Speech.setSpeaking |
 | `@Inject(.gateway.sender) _ gateway: any GatewayAccess` | `gateway.sender` supplies a sender bound to this invocation | `agent_id` and `text` | Scheduled or direct send |
 | `@Inject(.agent.workspace) _ assignment: any WorkspaceAssignment` | A reservation and attribution port for the active task | `workspaceID`, creation arguments or no arguments for render | Direct Workspace operations |
 | No injected parameters | Installed playback service | `volume` | Existing direct and scheduled setVolume |
 
-Pass the staged `PromptContext` directly to prompt commands. The handler never receives the original PromptTree, either module provider or the Shell binding. A task method declares only `TaskAccess`. Its `update(text:)`, `finish(summary:)` and `cancel(reason:)` forward to [AgentTaskAccess](../../../MobileHarness/Actions/Tree/Task/AgentTaskAccess.swift) with the original `FunctionInput`. Likewise `SpeakingAccess.set(enabled:wakeCondition:)` forwards to [SpeakingPolicyAccess](../../../MobileHarness/Actions/Tree/Speech/SpeechTypes.swift). These adapters preserve live input checks, caller authorization, state transitions, persistence and change notifications in the external owner. This separation prevents an asynchronous handler from retaining or opening a prompt transaction.
+Pass the staged `PromptContext` directly to prompt commands. Only the container supplies ActionStateContext, outside injection. Task and Speech use it to commit their own fields. The generated request contains business parameters only.
 
 **Macro and request generation.** Implement `@Inject` as a parameter property wrapper `Inject<Value: Sendable>` with `init<Route>(wrappedValue: Value, _ path: DependencyPath<Route, Value>)`. The wrapper stores only the already resolved value. The generated call adapter uses the same typed path expression to resolve it. The `@Action` and `@Node` expansions must share the same parameter classification.
 
@@ -729,7 +725,7 @@ Pass the staged `PromptContext` directly to prompt commands. The handler never r
 4. Add the explicit `route: .context` authoring option for synchronous System transactions. Retain the prohibition on async work, phase callbacks and `FunctionInput` inside a prompt transaction. Restrict the context resolver to transaction-safe types. Ordinary handlers use the scheduled resolver. The presence of `@Inject` alone never changes scheduling, control support or direct-call eligibility.
 5. Generate a private list of required slots on the executable definition from the same classification. Derive the required slot IDs and resolver calls from the same ordered path expressions. Do not encode slots in `ActionDeclaration` or copy service references into a request. Use the existing Swift external label for business keys, including `agent_id`. Check both typed and explicit `parameters:` declarations. Keep method-specific validation such as task length limits and speaking wake conditions.
 
-For the first migration the context resolver exposes only `PromptContext` for the staged transaction. The invocation resolver exposes `TaskAccess`, `WorkspaceAssignment`, `SpeakingAccess` and `GatewayAccess`. A declaration cannot read an undeclared slot through public `FunctionInput`. Keep the existing domain port definitions in FunctionContracts. Implement wrappers around the original input in Actions. The generated adapter calls `require`, then invokes the method with ordinary Swift arguments. No runtime reflection is needed.
+For the first migration the context resolver exposes only `PromptContext` for the staged transaction. The invocation resolver exposes `WorkspaceAssignment` and `GatewayAccess`. A declaration cannot read an undeclared slot through public `FunctionInput`. Keep the existing domain port definitions in FunctionContracts. Implement wrappers around the original input in Actions. The generated adapter calls `require`, then invokes the method with ordinary Swift arguments. No runtime reflection is needed.
 
 **Execution and failure.** Determine the route from the installed declaration even when the dependency set is empty. Carry the validated lease and a restricted resolver through the existing Round, scheduled request and preparation path. Preserve it when rebuilding a prepared request. Keep `ActionExecutionContext` as correlation data and `attachment` for existing per-request payloads. Resolve on the current execution path without a new queue, ambient task-local caller, global registry or lookup by endpoint name.
 
@@ -773,13 +769,33 @@ Keep one revocable reference per live lease. Each Round captures its generation 
 
 On lease retirement, fence new calls and clear the live ports even if a completed Round or RoundResult remains reachable. Cancel and join outstanding work, including operations already using a port. Preserve the existing bounds on leases, rounds, queued admissions and replay. The owner controls the lifetime of its services and prompt. Never store a caller reference on a canonical Node.
 
-**State and Event boundary.** Shared device State retains ordinary `node.read` and `observe`. The installed System Node shares GlobalState across sessions and exposes it through read and observe. Set and unset use the ordinary Action execution paths. `Task.list`, `Speech.speaking` and `Speech.speakingChanged` expose caller-owned information. Use the following sequence for these members.
+#### Shared Speech controls
 
-1. Agents builds the owner's binding from the live producer and its [role and session prompt](../../../MobileHarness/Agents/Support/Context/AgentPromptRegistry.swift). Before opening a round, [AssistantChatGeneration](../../../MobileHarness/Agents/Assistant/Workflow/AssistantChatGeneration.swift) prepares the publication and samples visible State. Supply the sampler with a read-only view of that binding. A Channel is unnecessary for reads. The publication stores sampled values, never service references.
-2. [AgentOutputRouter](../../../MobileHarness/Agents/Support/AgentOutputRouter.swift) verifies the producer and installs the matching write ports with the manager-issued lease. If the producer or binding changed while sampling, discard the stale request before model dispatch. Never mix one owner's snapshot with another owner's writes. An authorized change updates the owner's state and notifications. The next publication resamples it.
-3. Keep the shared Node's declarations and doc strings. Reject unscoped private reads and subscriptions. Route private changes only to authorized observers of the same owner. In particular, replace the shared `speakingChanged.emit` path in [SpeechActionApp](../../../MobileHarness/Actions/Tree/Speech/SpeechActionApp.swift) when moving speaking policy writes. End those subscriptions when their owner retires. Expose private read and observation through the registered RootChannel. Use the same producer ports for prompt sampling before registration and read the Assistant’s own policy for chat admission. Keep shared Node reads unscoped. Keep listening, device playback and other shared streams independent.
-4. Check the installed State and active generation before attaching private observers and recheck the generation after any suspended read. [Container suspension](../../../MobileHarness/Actions/ActionsContainer.swift) ends private State and Event subscriptions through the Shell. [NodeEvent](../../../MobileHarness/Actions/Support/Contracts/NodeEvent.swift) can finish current subscribers while allowing fresh subscriptions after resume. Channel close joins observation cleanup.
-5. A missing reader contributes a bounded error on its own visible State path while sibling samples continue. Never fall back to the last writer or the Assistant. Preserve the existing host settings command and its authorization independently. General-purpose `@State` and `@Event` parameter injection is outside this migration.
+Speech.speaking is an installation-wide output gate. Speech.listening reflects the existing independent microphone policy. Keep both shared across roles, sessions and Channels. Keep Task.list owner-scoped. Move speaking changes from ChannelBindings, ActionShell, Dependencies and ChannelState to the Speech Node’s own event. Remove the role-specific policy reader and writer from OwnerPersistence and AssistantInvocationPorts.
+
+SpeechActionApp uses shared managed storage. SpeechTypes associates one Speech gate with the installed cell in ManagedState. SpeechPlayerCommands checks it for cached speech and saved files, including scheduled and direct work. Reject muted playback before native access. On closure cancel and join the single active playback, including a paused player. Queued operations check again at execution. Reopening permits new speech. Listening, capture, wake decisions and unrelated UI feedback retain their own policy.
+
+AssistantSpeakingPolicy and AssistantChatLifecycle connect persistence and quiet episode effects once per Assistant lifetime. Restore the saved policy via Speech.setSpeaking, use the same Action for host changes and consult the shared State at normal Chat admission, dispatch and continuation. Preserve cancellation of the initiating audio without cancelling the model’s own round. Update AssistantChatPeerEvents and the output workflow. Agent storage is a restart snapshot. Synthetic fixtures must use a real shared policy and exercise the Action for changes.
+
+Align the architecture, Actions Contracts, Injection, Shell, Speech and Playback, Agents and Assistant guides. Update the contract, execution, Agent context, Assistant and support tests and their guides. In BehaviorAssemblyTests verify that two sessions share listening consent and its revision, and that closing speaking leaves them unchanged. Verify owner-private Task isolation, active and muted playback, wake and Chat admission, installation isolation, engineering checks and simulator builds.
+
+#### Owner credentials and managed State
+
+System and Speech must share values across callers while Task isolates values by owner, without a mutable current caller. The old zero-argument readers and task and speaking injection slots cannot bind a value, its observation source and its writer to a single lifetime. Extend ActionMacros and BehaviorDefinitionMacro with explicit shared and owner State storage, a typed initial-value factory and a reserved ActionStateContext parameter. Exclude the context from every request format. Preserve computed shared readers. Bind managed fields to the installation, allocate instances lazily and commit validated changes atomically with one notification per changed value. A failed operation cannot publish a candidate. Keep the existing GlobalState capacity and shutdown semantics.
+
+In FunctionContracts, ActionShell issues opaque in-process OwnerCredential objects after trusted host validation. Use registry membership and object identity, never a caller-selected owner string or serialized bearer secret. Bound live owners by the root capacity, reject overflow and foreign or revoked credentials, and revoke before cleanup. Closing a Channel ends its leases and subscriptions. Reopening with the same live credential preserves its private data. Retiring an owner or stopping the installation discards its runtime instances. A new incarnation cannot use old handles. Keep the scheduler root ID separate from the owner credential.
+
+ActionCapabilityDirectory owns a dedicated identity object per installation. In ActionShell and ManagedState, compare that object by reference for credential checks and projection binding. A retained credential must not retain the directory or its services. Keep generation UUIDs for Node references and lease UUIDs for scheduling. Update Contracts, CapabilityTree and the contract test guides. Exercise mismatched projections at issuance and private reads across installations in ActionDeclarationTests.
+
+Use the same access check for Channel read, observe, PromptTree sampling, diagnostics and generated Action adapters. Check validity around suspension points. Anonymous Nodes can only access shared State. Authenticated direct Tools carry the credential independently of the root lease. Remove per-path reader switches, caller-supplied private prompt samples and the task and speaking slots from the injection API. Execution identity stays outside Inject. Preserve gateway, workspace and prompt transaction dependencies.
+
+Update ActionsContainer, CapabilityTree contracts, FunctionInput, ChannelBindings, Shell, direct dispatch, System, Task and Speech. Migrate AgentOutputRouter, ToolDispatcher, Assistant and Writer workflows, AgentPromptRegistry and runtime logs. Preserve durable task history, active input checks, Writer revision checks, host speech controls and wake behavior with scoped persistence and effect adapters. Only the host UI may aggregate tasks. The caller's Task.list is private. Keep pre-round prompt sampling independent of scheduling. Update module and affected directory READMEs and the authoring guides.
+
+Synthetic Agent fixtures assemble separate projection and execution catalogs. Pin the detached Shell to the producer's projection identity. ContainerExecutionFixtures must obtain an independent grant for its recording host and copy only the trusted persistence adapter. Live credentials must always match the issuing installation. Update Tests/Agents/Support and its README.
+
+Use TaskTypes.swift in the existing contracts target and update Package.swift. Add ManagedState.swift to the Xcode Contracts navigator group without a second compilation owner and align the project guide. Filter durable Task rows in Actions using the credential endpoint and session. Reject Task writes to a read-only projection without a scoped writer. Bind the speaking policy once per Actions installation. Revalidate the producer after issuance and retire stale grants. When AssistantTaskActions or WriterTaskReports settles active work outside an Action, notify only existing observers for that owner through the Shell. Native policy changes use Speech.setSpeaking. Cleanup must never issue credentials or create State. The worker’s grant lookup must hold the manager, Shell and producer weakly so it cannot extend their lifetimes. Cover this in ContainerContextTests and the workflow, support and Writer output guides.
+
+Exercise two simultaneous owners, shared reads, independent observations, default creation, failed and unchanged writes, prompt isolation, typed direct calls, lease replacement, revocation, cross-installation denial and shutdown in Actions and Agents tests. Verify with the engineering checks, production composition acceptance and simulator builds.
 
 ### 4.3 Streaming XML into the Shell
 
@@ -1106,7 +1122,11 @@ Update the linked implementation READMEs when their code changes. Also reconcile
 
 ### Integration details
 
-Generate nested Requests and State keys with NodeMacro. The source index supplies navigation aliases across files under Nodes (including Nodes.Task to avoid shadowing Swift.Task) and short Speech and System names. Preserve custom decoder inventories as dynamic arguments where the declaration is computed. Use an opt-in in-process result slot on FunctionReporting to carry original values alongside the existing receipt through PhaseExecution retirement. Bind native State readers in ActionStateSchema. Revoke container clients on suspension or shutdown, including a buffered initial observation. Foreground recovery issues fresh bindings. Expose a privileged directory child page of up to 128 localized summaries with a cursor bound to the installation, parent and language. Bound static catalog exports by combined UTF-8 bytes and omit State samples. Keep the index on ActionCapabilityDirectory and the alias lookup on CapabilityRegistry. Bind the Shell to the existing execution engine and the manager's checked acquisition closure. AgentOutputRouter retains feedback policy, input correlation and Action settlement. Carry the published member through FunctionRequest into ActionsContainer.prepare so the installation owning the binding checks its generation and canonical path. An independently assembled Tool registry cannot attest to an Action installation. Native Speech status methods return domain facts. A scoped synthesis adapter binds typed calls to the voice session's own provider and rejects retired queue generations. Avoid cross-owner cycles in ChannelTree when one owner's pending body or close would enter a shared descendant and block a peer opening needed to release that body. Keep lexically blocked work at its source root before shared forwarding. Preserve ordering on affected paths and allow independent siblings to proceed. Exercise the two-owner randomized nested schedule including seed 38. Validate using contract fixtures, source-index regressions and Agent routing suites.
+Use the System root for Swift navigation. NodeMacro still supplies Requests, State and Event keys. In scripts/resources/index-action-apps.py, expose the empty-path root as System and nest App namespaces under that root. Offer each top-level App except Task as a short alias of its System member. Use System.Task to keep Swift concurrency Task unambiguous. Preserve child aliases on their declaring parents. Remove the Nodes wrapper and migrate ActionsContainer, PromptTree, WorkspaceActionApp, Agent callers and test fixtures. Where the UI alias shadows module qualification, use scoped imports or inferred UI types in CameraCoordinator and the affected presentation tests.
+
+The generated aliases must resolve to the original namespace types, paths and cached instances. Preserve the wire contract for XML, Tool mapping, prompts and permission checks. Keep existing tags such as `<Task.update text="Review"/>`, `<Speech.setSpeaking enabled="false"/>` and `<wait time="1"/>`. No System segment enters an address. Check the generator with scripts/checks/test_action_app_index.py and the runtime paths, State keys, identity and XML decoding with ActionAuthoringTests. Align scripts, Macros, Actions, Tree, Memory and contract test guides. Verify engineering checks and simulator builds.
+
+ Preserve custom decoder inventories as dynamic arguments where the declaration is computed. Use an opt-in in-process result slot on FunctionReporting to carry original values alongside the existing receipt through PhaseExecution retirement. Bind native State readers in ActionStateSchema. Revoke container clients on suspension or shutdown, including a buffered initial observation. Foreground recovery issues fresh bindings. Expose a privileged directory child page of up to 128 localized summaries with a cursor bound to the installation, parent and language. Bound static catalog exports by combined UTF-8 bytes and omit State samples. Keep the index on ActionCapabilityDirectory and the alias lookup on CapabilityRegistry. Bind the Shell to the existing execution engine and the manager's checked acquisition closure. AgentOutputRouter retains feedback policy, input correlation and Action settlement. Carry the published member through FunctionRequest into ActionsContainer.prepare so the installation owning the binding checks its generation and canonical path. An independently assembled Tool registry cannot attest to an Action installation. Native Speech status methods return domain facts. A scoped synthesis adapter binds typed calls to the voice session's own provider and rejects retired queue generations. Avoid cross-owner cycles in ChannelTree when one owner's pending body or close would enter a shared descendant and block a peer opening needed to release that body. Keep lexically blocked work at its source root before shared forwarding. Preserve ordering on affected paths and allow independent siblings to proceed. Exercise the two-owner randomized nested schedule including seed 38. Validate using contract fixtures, source-index regressions and Agent routing suites.
 
 ### Unified invocation and retirement of duplicate entry points
 
@@ -1230,8 +1250,8 @@ Keep the public providers and adapters in [Support/Injection](../../../MobileHar
 | File in `Support/Injection/` | Responsibility |
 | --- | --- |
 | `Dependencies.swift` | `AgentDependencies` and `GatewayDependencies`, their defaults and the `ActionShell.Dependencies` registration surface. Convert provider references to the neutral lease binding. |
-| `ChannelState.swift` | Private State sampling, owner-scoped reads, observations and speaking event subscriptions. |
-| `Inject.swift` | Parameter wrapper and narrow invocation interfaces for Task, speaking and messaging. Reuse the existing `PromptContext` contract. |
+| `ChannelState.swift` | Credential-checked prompt sampling. Typed reads and observations belong to RootChannel. |
+| `Inject.swift` | Parameter wrapper and narrow invocation interfaces for workspace and messaging. Reuse the existing `PromptContext` contract. |
 | `DependencyResolver.swift` | `DependencyPath`, the static provider paths and typed resolution for prompt transactions and scheduled calls. Create invocation adapters, check scope and invalidate them after use. |
 | `README.md` | Public registration and authoring examples, lifetime rules and how to extend a provider. |
 
@@ -1244,7 +1264,7 @@ Implement the [injection contract](#external-dependency-injection) in dependency
 1. **Contracts and authoring.** Extend [ActionMacros](../../../MobileHarness/Actions/ActionMacros.swift) and BehaviorDefinitionMacro together. Keep `PromptTree` and public binding construction in the Actions target. Translate references once into neutral, generation-checked ports in FunctionContracts, following the existing `ChannelPrompt` boundary. The implementation of `dependencies.bind()` must preserve the original identity tokens across registrations. Keep the typed resolver in `Support/Injection`. Verify the target split and the protocol-default dispatch before migrating business handlers.
 2. **Execution.** Update ActionShell registration, RootChannel, Round and RoundGate together. Carry the restricted binding through [ScheduledAction](../../../MobileHarness/Actions/Support/Contracts/ScheduledAction.swift), preparation and the [handler input](../../../MobileHarness/Actions/Support/Contracts/FunctionInput.swift) without adding it to the serialized Action envelope. Replace the early missing-prompt rejection in `Round.push(ResolvedAction)` and the prompt-dependent route test in RoundGate. Resolve both typed and dynamic requests against the installed route. Map `missingDependency` to a stable failure code and bounded diagnostic even on the context path. Never include object descriptions or private identifiers in errors.
 3. **System first.** Use `@Inject(.agent.prompt)` for `load` and `unload`. Keep [SystemActionApp](../../../MobileHarness/Actions/Tree/SystemActionApp.swift) responsible for their receipts and PromptTree responsible for selection commit. Preserve direct selection edits and candidate validation in [AssistantPromptBinding](../../../MobileHarness/Agents/Assistant/Output/AssistantPromptBinding.swift).
-4. **Caller adapters.** Route [AgentOutputRouter](../../../MobileHarness/Agents/Support/AgentOutputRouter.swift) through the same binding conversion while preserving the manager-acquired lease. Replace `hasPrompt` as an authorization test with the trusted producer's context-command permission and live round validation. Keep independent manifest checks. Migrate `send` with the existing peer adapter and delivery checks. Then migrate Task and speaking one at a time, including each capability’s private reads, observations, events and writes. Preserve host settings and speech publication callbacks that share the current adapter. Remove caller-specific filtering and redundant ports from [business assembly](../../../MobileHarness/Actions/Composition/ActionsBusinessAssembly.swift) and [AgentRuntime](../../../MobileHarness/Agents/AgentRuntime.swift) only after their consumers move. Retire `register(owner:prompt:)` and update callers and fixtures in the same migration.
+4. **Caller adapters.** Route [AgentOutputRouter](../../../MobileHarness/Agents/Support/AgentOutputRouter.swift) through the same binding conversion while preserving the manager-acquired lease. Replace `hasPrompt` as an authorization test with the trusted producer's context-command permission and live round validation. Keep independent manifest checks. Migrate `send` with the existing peer adapter and delivery checks. Then migrate Task and speaking one at a time, including each capability’s private reads, observations, events and writes. Preserve host settings and speech publication callbacks that share the current adapter. Remove caller-specific filtering and redundant ports from [business assembly](../../../MobileHarness/Actions/Composition/ActionsBusinessAssembly.swift) and [AgentRuntime](../../../MobileHarness/Agents/AgentRuntime.swift) only after their consumers move. Retire raw owner registration and update callers and fixtures in the same migration.
 5. **Verification and documentation.** Extend [ActionAuthoringTests](../../../Tests/Actions/Contracts/ActionAuthoringTests.swift), [PromptTreeTests](../../../Tests/Agents/Core/PromptTreeTests.swift), [root declaration tests](../../../Tests/Actions/Contracts/ActionDeclarationTests.swift) and [ContainerContextTests](../../../Tests/Agents/Core/ContainerContextTests.swift) with NC-22 through NC-37, including [Agent execution boundary](../../../Tests/Actions/Execution/AgentExecutionBoundaryTests.swift) and [generation round](../../../Tests/Agents/Core/GenerationRoundTests.swift) coverage. Update the [macro guide](../../../Macros/BehaviorDefinitions/README.md), [contracts](../../../MobileHarness/Actions/Support/Contracts/README.md), [Shell](../../../MobileHarness/Actions/Support/Shell/README.md), [Agent context](../../../MobileHarness/Agents/Support/Context/README.md) and the owning module and Node READMEs when implementation lands. Record checks and build results separately from live transport and model acceptance.
 
 ## 8. Acceptance criteria
@@ -1281,7 +1301,7 @@ Implement the [injection contract](#external-dependency-injection) in dependency
 | NC-28 | Send a forged owner, a stale request, an unauthorized context command and a malformed argument | Existing rejection and correlation contracts hold. A supplied dependency grants no new permissions. No adapter runs before authorization. |
 | NC-29 | Run a native call and an authenticated Tool while their matching owner has a fully bound Shell round | Neither sees a Channel service. Context-only calls remain unavailable. A permitted direct fixture requiring a port fails locally or returns a correlated error. The Action ledger is unchanged. |
 | NC-30 | Omit a dependency from an admitted Action requiring an occupied, waitable resource | Return `missingDependency` and `.notStarted` without waiting, taking a permit, issuing a start or touching an adapter. Release preparation capacity. A fully bound invocation follows ordinary resource policy. |
-| NC-31 | Publish private State before the first round and observe speaking changes for two owners | Each publication and observer sees only its own values. Unscoped reads and subscriptions fail. A missing reader leaves sibling State readable. Replacing the owner during sampling prevents stale dispatch. |
+| NC-31 | Sample two owners before a round and observe Speech and Task changes | Speaking is shared. Only the task owner sees its private Task.list values and revisions. |
 | NC-32 | Exercise send with a missing sender, a forbidden target, rejected delivery, successful delivery and failed Action feedback | No message on missing or denied access. Preserve the delivery error or confirmed receipt and original reply metadata. A feedback retry never sends twice. |
 | NC-33 | Rebind the same Assistant holder across incarnations and retain old handles and adapters | Stale invocations cannot reach the new worker. A saved adapter fails after its call returns even on a live Channel. Retiring the lease frees its ports without losing replayable results. |
 | NC-34 | Register a prompt-only provider, a full Agent provider and a Gateway-only provider using the same registration API | Through the protocol existential each supplied property resolves to the original object. Omitted properties resolve to nil. Load receives only a staged PromptContext. Neither module provider can be requested via `@Inject`. |

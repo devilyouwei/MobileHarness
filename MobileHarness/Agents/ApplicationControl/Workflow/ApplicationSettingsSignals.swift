@@ -17,8 +17,8 @@ extension ApplicationControlAgent {
             else { throw CommunicationError.capacityExceeded }
             let call =
                 settings.operation == .restore
-                ? Nodes.Settings.Provider.restoreSettings(requestID: settings.requestID).identified()
-                : Nodes.Settings.Provider.saveSettings(requestID: settings.requestID).identified()
+                ? System.Settings.Provider.restoreSettings(requestID: settings.requestID).identified()
+                : System.Settings.Provider.saveSettings(requestID: settings.requestID).identified()
             providerSettingsRequest = input.id
             pending[call.id] = input
             inputs.insert(input.id)
@@ -35,7 +35,7 @@ extension ApplicationControlAgent {
             try input.validate(message)
             guard pending.count < ApplicationControlSignalPreprocessor.inputCapacity, !inputs.contains(input.id)
             else { throw CommunicationError.capacityExceeded }
-            let call = Nodes.Settings.Provider.discoverModels(requestID: discovery.requestID).identified()
+            let call = System.Settings.Provider.discoverModels(requestID: discovery.requestID).identified()
             pending[call.id] = input
             inputs.insert(input.id)
             try emit(.nodeRequest(call), for: input)
@@ -72,18 +72,18 @@ extension ApplicationControlAgent {
         }
         let call: NodeInvocation
         switch intent {
-        case .refreshResources: call = Nodes.Settings.Models.snapshotResources().identified()
+        case .refreshResources: call = System.Settings.Models.snapshotResources().identified()
         case .restoreSource, .saveSource:
             guard configurationCall == nil, preferenceRequest == nil, providerSettingsRequest == nil else {
                 throw CommunicationError.capacityExceeded
             }
             switch intent {
-            case .restoreSource: call = Nodes.Settings.Models.restoreSource().identified()
+            case .restoreSource: call = System.Settings.Models.restoreSource().identified()
             case .saveSource(
                 let endpoint, let cellular, let recognition, let synthesis, let decision, let windows,
                 let threshold, let enhancement, let keywordInterrupt, let models, let voice, let keywordThreshold
             ):
-                call = Nodes.Settings.Models.saveSource(
+                call = System.Settings.Models.saveSource(
                     endpoint: endpoint, allowsCellular: cellular, recognition: recognition, synthesis: synthesis,
                     decision: decision, vadOnsetWindows: windows, vadThreshold: threshold, enhancement: enhancement,
                     keywordInterrupt: keywordInterrupt, speechModels: try models.map(Self.encodeSpeechModels),
@@ -97,14 +97,14 @@ extension ApplicationControlAgent {
             guard configurationCall == nil, preferenceRequest == nil, providerSettingsRequest == nil else {
                 throw CommunicationError.capacityExceeded
             }
-            call = Nodes.Settings.Models.configureSpeech(recognition: recognition, synthesis: synthesis).identified()
+            call = System.Settings.Models.configureSpeech(recognition: recognition, synthesis: synthesis).identified()
             configurationCall = call.id
         case .retire: throw CommunicationError.invalidPayload
         case .download(let id, let endpoint, let cellular):
-            call = Nodes.Settings.Models.download(id: id, endpoint: endpoint, allowsCellular: String(cellular))
+            call = System.Settings.Models.download(id: id, endpoint: endpoint, allowsCellular: String(cellular))
                 .identified()
-        case .cancel(let id): call = Nodes.Settings.Models.cancel(id: id).identified()
-        case .remove(let id): call = Nodes.Settings.Models.remove(id: id).identified()
+        case .cancel(let id): call = System.Settings.Models.cancel(id: id).identified()
+        case .remove(let id): call = System.Settings.Models.remove(id: id).identified()
         }
         pending[call.id] = input
         inputs.insert(input.id)

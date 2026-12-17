@@ -4,7 +4,13 @@ import Foundation
 import FunctionContracts
 import UI
 
-extension AssistantChatWorker: ChannelDependenciesProviding {
+extension AssistantChatWorker: ChannelDependenciesProviding, OwnerStateConsumer {
+    func bindStateAccess(_ access: OwnerStateAccess) { stateAccess = access }
+
+    func persistence(session: String) -> OwnerPersistence {
+        ports(for: session).persistence(projection: promptRegistry?.capabilities.directory)
+    }
+
     private func promptTree(session: String) throws -> PromptTree? {
         try promptRegistry?.tree(
             session: session, role: descriptor.id.rawValue,

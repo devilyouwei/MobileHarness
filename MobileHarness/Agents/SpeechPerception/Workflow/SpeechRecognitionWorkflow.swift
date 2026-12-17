@@ -39,11 +39,11 @@ extension SpeechPerceptionAgent {
             let failure = result.error.map { String(decoding: String(describing: $0).utf8.prefix(496), as: UTF8.self) }
             if result.error == nil {
                 try emit(
-                    .nodeRequest(Nodes.Avatar.setTranscript(text: String(result.text.suffix(320))).identified()),
+                    .nodeRequest(Avatar.setTranscript(text: String(result.text.suffix(320))).identified()),
                     input: input
                 )
             }
-            try emit(.nodeRequest(Nodes.Avatar.finishTranscript().identified()), input: input)
+            try emit(.nodeRequest(Avatar.finishTranscript().identified()), input: input)
             try emit(.control("agent.finished"), input: input)
             try await communicate(
                 SpeechRecognition(

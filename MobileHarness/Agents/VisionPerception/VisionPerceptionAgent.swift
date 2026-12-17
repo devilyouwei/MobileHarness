@@ -39,7 +39,7 @@ public actor VisionPerceptionAgent: Agent {
     public static func runtimeCapabilities() throws -> CapabilityRegistry {
         try CameraCaptureWorkflow.runtimeCapabilities(VisionEventInput.runtimeCapabilities()).adding(
             internalTools: [
-                InternalTool(Nodes.Camera.Members.performAlbum)
+                InternalTool(System.Camera.Members.performAlbum)
             ])
     }
 

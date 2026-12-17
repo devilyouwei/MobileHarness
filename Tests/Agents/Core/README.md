@@ -30,13 +30,13 @@ ContextCommandTests verifies that the Actions declaration drives normal XML reso
 
 AgentTriggerRuntimeTests uses fake time and observable States resolved by an Actions directory to verify timed evaluation, bounded busy retries, compound predicates, and occurrence identity. ContainerContextTests checks private Speech and Task reads, Channel observations, observer cleanup on suspension and close, and typed Assistant admission while a user goal is open.
 
-ContainerContextTests builds a production Actions capability directory for AgentPromptRegistry. It checks sampling across load and unload, startup residency per role, direct Task.list reads regardless of selection, unknown roles, session closure and stale publications after reopening.
+ContainerContextTests builds a production Actions capability directory for AgentPromptRegistry. It checks sampling across load and unload, startup residency per role, credential-scoped Task.list reads regardless of selection, unknown roles, session closure and stale publications after reopening.
 
 PromptTreeTests covers the Actions selection state machine under role configuration: startup residency, required children, reconfiguration, recursive unload, capacity ranking by actual use, the eight-publication usage window, the promptBytes tie-break and its replay, configuration validation, transactional load and unload, role isolation, and usage counting that credits only verified, presented calls and drops credits from an earlier session generation. Unloaded XML cases cover paired calls, rejected arguments, native Tool isolation and mismatched installations. AgentTaskSkillTests sends a scripted Camera.takePhoto through the Assistant and Shell without explicitly loading Camera and checks that the next request includes the documentation and preview without a synthetic load receipt.
 
 Synthetic shared/Qwen fixtures bind app-owned States through Actions trees. Private application-environment and Writer workflow assertions inspect their own role through test access rather than publishing private context globally. Clock formatting and public Diagnostics behavior belong to [Actions authoring tests](../../Actions/Contracts/ActionAuthoringTests.swift); native device mechanisms belong to [PlatformKit](../../PlatformKit/README.md).
 
-The conversation Actions test reads Speech.speaking and Task.list after invoking their owning Actions. It covers rejected parameters, ordered amendments, explicit cancellation, shared activity publication, the mounted prompt and runtime log values before and after task completion.
+The conversation Actions test reads Speech.speaking and Task.list after invoking their owning Actions. It covers rejected parameters, ordered amendments, explicit cancellation, runtime failure settlement, native policy changes, shared speaking across sessions, private task isolation, shared activity publication, the mounted prompt and runtime log values before and after task completion.
 
 ## Execution and device boundaries
 

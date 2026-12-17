@@ -23,6 +23,18 @@ System          current layer, live State, notices and current assignment
 
 The task appears in both the rolling conversation and the latest assignment by design. Only the rolling copy expires. Reuse the current goal without running a summarizer. Leave history compression for a separate decision. Keep the existing catalog visibility decision and the tool-free file generator.
 
+## Prompt structure and content
+
+Review assembled English and Simplified Chinese requests across workspace entry, task registration, editing and amendments. Check which instructions belong in stable policy, which apply only to the current layer and which facts come from live State or earlier tool results. Remove repeated or conflicting guidance. Revise the wording to distinguish requester requirements from retrieved evidence, explain when to research missing facts and state what Writer must verify before finishing.
+
+## Dynamic tools and live State
+
+Writer currently selects [fixed tools by layer](../../../MobileHarness/Agents/Writer/Workflow/WriterToolProjection.swift) and reads specific workspace, editing and task States. Adopt the [per-role PromptTree lifecycle](../../../MobileHarness/Agents/Support/Context/README.md#prompt-selection) used by Assistant. Give Writer its own selection per session and expose `load` and `unload` as native tools. Keep layer restrictions and execution permissions in force.
+
+For each control request, derive native tool schemas, instructions and fresh State from the same Writer publication. Include prior native calls and their results paired by call ID. Accept only native Tool Calls for operations. Omit XML Action Call instructions, examples and parsing. Keep raw file generation separate.
+
+Verify that loading a tool adds its schema, guidance and relevant State to the next request, and unloading removes them without losing historical receipts or changing Assistant’s selection. A failed selection change must preserve the previous view. When web search becomes available, verify that Writer can look up missing public facts directly and ask Assistant only for unresolved questions or choices that require the requester.
+
 ## Earlier delegations
 
 When the editing layer starts for a workspace, Writer asks Storage for the finished delegations that recorded messages in that workspace, excluding the current one, newest five, oldest first. Each becomes a user message with its goal and an assistant projection:

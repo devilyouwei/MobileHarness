@@ -15,14 +15,6 @@ public struct AgentPaths: Sendable {
         try scope.check(.workspace)
         return WorkspaceAdapter(scope: scope)
     }
-    public let tasks = DependencyPath<InvocationInjection, any TaskAccess>(slot: .tasks) { scope in
-        try scope.check(.tasks)
-        return TaskAdapter(scope: scope)
-    }
-    public let speaking = DependencyPath<InvocationInjection, any SpeakingAccess>(slot: .speaking) { scope in
-        try scope.check(.speaking)
-        return SpeakingAdapter(scope: scope)
-    }
 }
 
 public struct GatewayPaths: Sendable {
@@ -81,35 +73,6 @@ private struct WorkspaceAdapter: WorkspaceAssignment {
         let (ports, input) = try scope.current()
         guard let port = ports.workspace else { throw DependencySlot.workspace.missing }
         try await port.attribute(workspaceID, input: input)
-    }
-}
-
-private struct TaskAdapter: TaskAccess {
-    let scope: InvocationInjection
-    func update(text: String) async throws {
-        let (ports, input) = try scope.current()
-        guard let tasks = ports.tasks else { throw DependencySlot.tasks.missing }
-        try await tasks.updateTask(text: text, input: input)
-    }
-    func finish(summary: String) async throws {
-        let (ports, input) = try scope.current()
-        guard let tasks = ports.tasks else { throw DependencySlot.tasks.missing }
-        try await tasks.finishTask(summary: summary, input: input)
-    }
-    func cancel(reason: String) async throws {
-        let (ports, input) = try scope.current()
-        guard let tasks = ports.tasks else { throw DependencySlot.tasks.missing }
-        try await tasks.cancelTask(reason: reason, input: input)
-    }
-}
-
-private struct SpeakingAdapter: SpeakingAccess {
-    let scope: InvocationInjection
-    func set(enabled: Bool, wakeCondition: String?) async throws {
-        let (ports, input) = try scope.current()
-        guard let speaking = ports.speaking else { throw DependencySlot.speaking.missing }
-        try await speaking.setSpeaking(enabled: enabled, wakeCondition: wakeCondition, input: input)
-        input.channelLease?.speakingEvents?.emit(.init(enabled: enabled, wakeCondition: wakeCondition))
     }
 }
 

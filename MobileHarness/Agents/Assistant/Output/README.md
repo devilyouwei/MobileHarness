@@ -12,7 +12,7 @@ The worker reports inference activity to AssistantExecutionSession before model 
 
 Assistant emits the caption begin Action for a tagged request at provider dispatch, before forwarding generated output. For providers without a dispatch callback, the first generation event supplies that boundary. Preparation failures preserve the previous reply. Outside a model round, a tagged peer or immediate reply sends beginReplyTurn as a direct Node call before its first caption. The caption renderer preserves text across requests for the same user turn.
 
-While the speaking policy is disabled, output skips new playback and reply captions. On model entry to quiet, Assistant cancels audio for the initiating input through Speech.Playback, which joins audio cleanup independently of the generation worker. Normal round settlement records the Speech Action outcome and other admitted calls.
+Output reads the shared Speech.speaking State before emitting speech or reply captions. The playback Action checks again after resource admission. On model entry to quiet, Assistant cancels audio for the initiating input through Speech.Playback, which joins audio cleanup independently of the generation worker. Normal round settlement records the Speech Action outcome and other admitted calls.
 
 An isolated wake name issues `Speech.Playback.speak` with the saved reply fileID in its own input scope, outside any model round. Settings synthesizes default and custom replies when saving. Once interrupted playback settles, an internal Tool attempts to claim speech output immediately. A busy result returns only to the caller and ends the attempt. Scheduled reply audio waits for an accepted clip to drain while the Assistant can admit the next utterance and generate a reply.
 
@@ -31,7 +31,7 @@ Action terminals update live playback and evidence as they arrive. The Shell joi
 | File | Responsibility |
 | --- | --- |
 | [AssistantChatEmission.swift](AssistantChatEmission.swift) | Output collection, Action and native Tool emission, playback, failures and runtime events. |
-| [AssistantPromptBinding.swift](AssistantPromptBinding.swift) | Prepares frozen declarations, supplies the role prompt and optional invocation ports at Channel registration and logs command outcomes. XML commands enter the same Action stream as business calls. |
+| [AssistantPromptBinding.swift](AssistantPromptBinding.swift) | Prepares frozen declarations, attaches durable State operations for the verified owner, supplies prompt and sender at Channel registration and logs command outcomes. XML commands enter the same Action stream as business calls. |
 | [AssistantGenerationTransport.swift](AssistantGenerationTransport.swift) | Ordered output reader, bounded native execution slots and per-round seals. |
 | [AssistantToolReceipts.swift](AssistantToolReceipts.swift) | Matches direct completions to their originating call and routes independent volume receipts or round feedback. |
 | [SpeechPlaybackFailure.swift](SpeechPlaybackFailure.swift) | Adapts playback failures after cleanup. |

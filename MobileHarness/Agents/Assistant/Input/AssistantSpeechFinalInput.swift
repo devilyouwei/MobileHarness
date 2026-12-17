@@ -42,9 +42,9 @@ extension AssistantChatWorker {
             if let turn = input.turn { speechEnded(turn.id) }
             return true
         }
-        if !awakened, let listening, try await !allowsChat() {
+        if !awakened, try await !allowsChat() {
             if let turn = input.turn { speechEnded(turn.id) }
-            listening.receiveQuiet(recognition.text, input)
+            listening?.receiveQuiet(recognition.text, input)
             return true
         }
         return false

@@ -53,11 +53,11 @@ extension ApplicationControlAgent {
             guard parameters["value"] == nil, parameters["action"] == nil else {
                 throw CommunicationError.invalidPayload
             }
-            call = Nodes.Settings.Bluetooth.control(
+            call = System.Settings.Bluetooth.control(
                 operation: operation.rawValue, id: parameters["id"], fence: parameters["fence"]
             ).identified()
         } else {
-            call = Nodes.NexArm.control(
+            call = NexArm.control(
                 operation: operation.rawValue, id: parameters["id"],
                 value: parameters["value"], action: parameters["action"], fence: parameters["fence"]
             ).identified()
@@ -74,7 +74,7 @@ extension ApplicationControlAgent {
         }
         bluetoothRevision += 1
         guard let revision = Int(exactly: bluetoothRevision) else { throw CommunicationError.capacityExceeded }
-        let call = Nodes.Settings.Bluetooth.showBluetoothHome(phase: state.rawValue, revision: revision).identified()
+        let call = System.Settings.Bluetooth.showBluetoothHome(phase: state.rawValue, revision: revision).identified()
         sequence &+= 1
         guard
             case .enqueued = continuation.yield(

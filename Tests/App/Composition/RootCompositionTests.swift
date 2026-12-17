@@ -47,7 +47,7 @@ import Testing
 }
 
 @Test @MainActor func uiLifecycleOrdersConsumersBeforeRootCleanup() async throws {
-    let root = UI.UIContainer()
+    let root = UIContainer()
     let trace = UIServiceTrace()
     let lifecycle = try AppLifecycle.ApplicationLifecycle(services: [
         AppLifecycle.ManagedService(
@@ -78,12 +78,12 @@ import Testing
     try await lifecycle.stop()
     #expect(trace.events == ["ui.start", "consumer.start", "consumer.stop", "ui.stop"])
     #expect(!root.isAvailable)
-    #expect(throws: UI.UIFailure.self) { try root.start() }
+    #expect(throws: UIFailure.self) { try root.start() }
 }
 
 private enum UIConsumerFailure: Error, Equatable { case start }
 @Test @MainActor func uiLifecycleRollsBackAfterConsumerStartupFailure() async throws {
-    let root = UI.UIContainer()
+    let root = UIContainer()
     let lifecycle = try AppLifecycle.ApplicationLifecycle(services: [
         AppLifecycle.ManagedService(
             id: "ui", start: { try root.start() }, invalidate: root.invalidate, stop: { await root.stop() }),
@@ -98,7 +98,7 @@ private enum UIConsumerFailure: Error, Equatable { case start }
         #expect(failure.cleanup.isEmpty)
     }
     #expect(!root.isAvailable)
-    #expect(throws: UI.UIFailure.self) { try root.start() }
+    #expect(throws: UIFailure.self) { try root.start() }
 }
 
 @Test @MainActor func modelRegistrationSharesFourPortsAndIsolatesRoots() async throws {

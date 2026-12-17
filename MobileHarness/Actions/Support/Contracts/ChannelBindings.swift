@@ -23,8 +23,6 @@ package struct ChannelPrompt: Sendable {
 package enum DependencySlot: String, Sendable {
     case prompt = "agent.prompt"
     case workspace = "agent.workspace"
-    case tasks = "agent.tasks"
-    case speaking = "agent.speaking"
     case sender = "gateway.sender"
 
     package var missing: ActionExecutionFailure {
@@ -36,37 +34,26 @@ package enum DependencySlot: String, Sendable {
 package struct ChannelBindings: Sendable {
     package let prompt: ChannelPrompt?
     package let workspace: (any WorkspaceControlling)?
-    package let tasks: (any AgentTaskAccess & AnyObject)?
-    package let speaking: (any SpeakingPolicyAccess & AnyObject)?
     package let sender: (any PeerMessageSending & AnyObject)?
-    let makeSpeakingEvents: (@Sendable () -> Event<SpeakingPolicySnapshot>)?
 
     package init(
         prompt: ChannelPrompt? = nil, workspace: (any WorkspaceControlling)? = nil,
-        tasks: (any AgentTaskAccess & AnyObject)? = nil,
-        speaking: (any SpeakingPolicyAccess & AnyObject)? = nil, sender: (any PeerMessageSending & AnyObject)? = nil,
-        makeSpeakingEvents: (@Sendable () -> Event<SpeakingPolicySnapshot>)? = nil
+        sender: (any PeerMessageSending & AnyObject)? = nil
     ) {
         self.prompt = prompt
         self.workspace = workspace
-        self.tasks = tasks
-        self.speaking = speaking
         self.sender = sender
-        self.makeSpeakingEvents = makeSpeakingEvents
     }
 
     func matches(_ other: Self) -> Bool {
         workspace === other.workspace && prompt?.identity == other.prompt?.identity
-            && tasks === other.tasks
-            && speaking === other.speaking && sender === other.sender
+            && sender === other.sender
     }
 
     func contains(_ slot: DependencySlot) -> Bool {
         switch slot {
         case .workspace: workspace != nil
         case .prompt: prompt != nil
-        case .tasks: tasks != nil
-        case .speaking: speaking != nil
         case .sender: sender != nil
         }
     }
@@ -79,12 +66,12 @@ package final class ChannelLease: Sendable {
         let directory: ActionCapabilityDirectory?
     }
     private let live: Mutex<Live?>
-    package let speakingEvents: Event<SpeakingPolicySnapshot>?
+    package let credential: OwnerCredential
     package let observations = ActionStateObservationRegistry()
     let promptID: ObjectIdentifier?
-    init(_ bindings: ChannelBindings, directory: ActionCapabilityDirectory?) {
+    init(_ bindings: ChannelBindings, directory: ActionCapabilityDirectory?, credential: OwnerCredential) {
+        self.credential = credential
         live = Mutex(Live(bindings: bindings, directory: directory ?? bindings.prompt?.directory))
-        self.speakingEvents = bindings.makeSpeakingEvents?()
         self.promptID = bindings.prompt?.identity
     }
 
@@ -102,13 +89,13 @@ package final class ChannelLease: Sendable {
             defer { value = nil }
             return value
         }
-        speakingEvents?.binding.close()
         withExtendedLifetime(released) {}
     }
 
-    package func requireState(_ path: ActionIdentifier) throws {
+    package func directory() throws -> ActionCapabilityDirectory {
         guard let directory = try current().directory else { throw NodeError.unavailable }
-        _ = try directory.state(path)
+        try credential.check(directory)
+        return directory
     }
 
     func handles(_ request: FunctionRequest) throws -> Bool {

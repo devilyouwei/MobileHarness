@@ -62,8 +62,8 @@ public final class WorkspaceActionApp: CapabilityModule, CompiledActionApp {
         if view.open.contains(workspaceID) {
             let request =
                 grant.backend == .editor
-                ? Nodes.Editor.closeWorkspace(workspaceID: workspaceID).call
-                : Nodes.Vim.closeWorkspace(workspaceID: workspaceID).call
+                ? Editor.closeWorkspace(workspaceID: workspaceID).call
+                : Vim.closeWorkspace(workspaceID: workspaceID).call
             _ = try await perform(request, grant, invocation)
             if view.selected == workspaceID { try await assignment.attribute(nil) }
         } else if !(await renderer.workspaceFacts()).contains(where: { $0.workspaceID == workspaceID }) {
@@ -101,19 +101,19 @@ public final class WorkspaceActionApp: CapabilityModule, CompiledActionApp {
             status = selected ? "selected" : "opened"
             request =
                 grant.backend == .editor
-                ? Nodes.Editor.resumeWorkspace(workspaceID: target, createWorkspace: "false", subtitle: grant.subtitle)
+                ? Editor.resumeWorkspace(workspaceID: target, createWorkspace: "false", subtitle: grant.subtitle)
                     .call
-                : Nodes.Vim.resumeWorkspace(workspaceID: target, createWorkspace: "false", subtitle: grant.subtitle)
+                : Vim.resumeWorkspace(workspaceID: target, createWorkspace: "false", subtitle: grant.subtitle)
                     .call
         case .create(let title, let entry):
             status = "created"
             request =
                 grant.backend == .editor
-                ? Nodes.Editor.createWorkspace(
+                ? Editor.createWorkspace(
                     workspaceID: grant.workspaceID, createWorkspace: "true",
                     title: title, entry: entry, subtitle: grant.subtitle
                 ).call
-                : Nodes.Vim.createWorkspace(
+                : Vim.createWorkspace(
                     workspaceID: grant.workspaceID, createWorkspace: "true",
                     title: title, entry: entry, subtitle: grant.subtitle
                 ).call

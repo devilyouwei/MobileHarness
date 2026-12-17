@@ -73,9 +73,9 @@ extension WriterAgent {
         else { return .observation(response + noScreenshot) }
         do {
             _ = try await invokeTool(
-                Nodes.Web.snapshot(windowID: window).identified(), command: "render", input: input)
+                Web.snapshot(windowID: window).identified(), command: "render", input: input)
             let tree = capabilityTree
-            let screenshot = try await tree.node(Nodes.Web.self).read(Nodes.Web.States.screenshot)
+            let screenshot = try await tree.node(Web.self).read(Web.States.screenshot)
             guard let bytes = screenshot.images.first?.data else { return .observation(response + noScreenshot) }
             let image = try await AgentModelImage.prepare(id: call.id, data: bytes)
             return .visual(response, image.attachment)

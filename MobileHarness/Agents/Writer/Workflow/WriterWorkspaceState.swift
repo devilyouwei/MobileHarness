@@ -72,11 +72,11 @@ extension WriterAgent {
             }
             return (key.path.description, value)
         }
-        facts.append(await sample(Nodes.Editor.States.workspaceContext))
-        facts.append(await sample(Nodes.Editor.States.workspaceCatalog))
-        facts.append(await sample(Nodes.Editor.States.openWorkspaces))
-        facts.append(await sample(Nodes.Web.States.workspaces))
-        facts.append(await sample(Nodes.Editor.States.selectedWorkspace))
+        facts.append(await sample(Editor.States.workspaceContext))
+        facts.append(await sample(Editor.States.workspaceCatalog))
+        facts.append(await sample(Editor.States.openWorkspaces))
+        facts.append(await sample(Web.States.workspaces))
+        facts.append(await sample(Editor.States.selectedWorkspace))
         func decode<T: Decodable, N>(_ type: T.Type, _ key: StateKey<N, MultimodalContextSnapshot>) -> T? {
             facts.first { $0.path == key.path.description }?.facts.flatMap { try? JSONDecoder().decode(type, from: $0) }
         }
@@ -85,12 +85,12 @@ extension WriterAgent {
             let items: [Item]
         }
         return WriterWorkspaceSample(
-            facts: facts, selected: decode(WriterSelectedWorkspace.self, Nodes.Editor.States.selectedWorkspace),
+            facts: facts, selected: decode(WriterSelectedWorkspace.self, Editor.States.selectedWorkspace),
             openWorkspaceIDs: Set(
-                decode(Workspaces.self, Nodes.Editor.States.openWorkspaces)?.items.map(\.workspaceID) ?? []),
-            renders: decode([WriterRenderWindow].self, Nodes.Web.States.workspaces) ?? [],
+                decode(Workspaces.self, Editor.States.openWorkspaces)?.items.map(\.workspaceID) ?? []),
+            renders: decode([WriterRenderWindow].self, Web.States.workspaces) ?? [],
             catalogWorkspaceIDs: Set(
-                decode(Workspaces.self, Nodes.Editor.States.workspaceCatalog)?.items.map(\.workspaceID) ?? [])
+                decode(Workspaces.self, Editor.States.workspaceCatalog)?.items.map(\.workspaceID) ?? [])
         )
     }
 
@@ -119,10 +119,13 @@ extension WriterAgent {
         var facts = sample.facts
         facts.append(("requester", try JSONEncoder().encode(input.taskScope?.requester.rawValue)))
         if layer.isEditing {
+            guard let stateAccess else { throw CommunicationError.unauthorized }
+            let access = try await stateAccess.credential(input.sessionID)
+            let list = try await access.read(System.Task.States.list, in: capabilityTree.directory)
             facts.append(
                 (
-                    TaskActionApp.Requests.States.list.path.description,
-                    try await JSONEncoder().encode(tasks.list(session: input.sessionID))
+                    System.Task.States.list.path.description,
+                    try JSONEncoder().encode(list)
                 ))
         }
         return .init(

@@ -115,6 +115,14 @@ private struct InstanceArguments {
                 args.append(prefix + "input")
                 continue
             }
+            if type == "ActionStateContext" {
+                guard !usesContext, !usesPrompt, param.defaultValue == nil else {
+                    throw StateMacroError("Use a single required ActionStateContext on an ordinary Action.")
+                }
+                usesContext = true
+                args.append(prefix + "try ActionStateContext.current(input)")
+                continue
+            }
             if type == "ActionExecutionContext" {
                 usesContext = true
                 args.append(prefix + "input.context")
@@ -276,6 +284,11 @@ private struct StateMacroError: Error, CustomStringConvertible {
     init(_ description: String) { self.description = description }
 }
 
+private func managedType(_ type: String) -> String? {
+    guard type.hasPrefix("StateField<"), type.hasSuffix(">") else { return nil }
+    return String(type.dropFirst("StateField<".count).dropLast())
+}
+
 public struct StateReaderMacro: PeerMacro {
     public static func expansion(
         of node: AttributeSyntax, providingPeersOf declaration: some DeclSyntaxProtocol,
@@ -290,15 +303,24 @@ public struct StateReaderMacro: PeerMacro {
             else { throw StateMacroError("State properties require a name and an explicit Encodable type.") }
             let member = try AppMemberPath(args)
             let doc = "Self.nodeDefinition.doc"
+            let scope = args.first { $0.label?.text == "scope" }?.expression.trimmedDescription ?? ".shared"
+            let payload = managedType(type)
+            guard [".shared", ".owner"].contains(scope), scope == ".shared" || payload != nil,
+                payload == nil || property.bindingSpecifier.text == "let"
+            else { throw StateMacroError("Use an immutable StateField<Value> for managed State.") }
+            let sample =
+                payload == nil
+                ? "try ActionStateProjection.snapshot(owner.\(name))"
+                : "try owner.\(name).initialSnapshot(scope: \(scope))"
             let schema =
                 args.first(where: { $0.label?.text == "type" })?.expression.trimmedDescription
-                ?? "(\(type)).stateSchema"
+                ?? "(\(payload ?? type)).stateSchema"
             return [
                 DeclSyntax(
                     stringLiteral: """
                         static var \(name)State: ReadOnlyAppState<\(owner)> {
                             ActionLocalization.state(path: \(member.identifier), table: \(doc), schema: \(schema)) { owner in
-                                try ActionStateProjection.snapshot(owner.\(name))
+                                \(sample)
                             }
                         }
                         """)
@@ -310,6 +332,7 @@ public struct StateReaderMacro: PeerMacro {
             throw StateMacroError("@State requires a property or a State reader method.")
         }
         guard !function.modifiers.contains(where: { ["static", "class"].contains($0.name.text) }),
+            !arguments.contains(where: { $0.label?.text == "scope" && $0.expression.trimmedDescription != ".shared" }),
             function.signature.parameterClause.parameters.isEmpty,
             let result = function.signature.returnClause?.type.trimmedDescription,
             let owner = context.lexicalContext.compactMap({ $0.as(ClassDeclSyntax.self)?.name.text }).first
@@ -488,7 +511,7 @@ private struct RequestFactory {
             for parameter in method.signature.parameterClause.parameters {
                 let type = parameter.type.trimmedDescription
                 if InstanceArguments.injection(parameter) != nil || type.hasSuffix("FunctionInput")
-                    || type == "ActionExecutionContext"
+                    || type == "ActionExecutionContext" || type == "ActionStateContext"
                 {
                     continue
                 }
@@ -577,10 +600,21 @@ public struct NodeMacro: MemberMacro {
             {
                 if let type = property.bindings.first?.typeAnnotation?.type.trimmedDescription {
                     try key(
-                        name, type: type, attributes: property.attributes,
+                        name, type: managedType(type) ?? type, attributes: property.attributes,
                         exported: property.modifiers.contains { $0.name.text == "public" })
                 }
-                states.append("Self.\(name)State.bound(to: self).reading { self.\(name) }")
+                if let type = property.bindings.first?.typeAnnotation?.type.trimmedDescription,
+                    managedType(type) != nil,
+                    let attribute = property.attributes.compactMap({ $0.as(AttributeSyntax.self) }).first(where: {
+                        $0.attributeName.trimmedDescription == "State"
+                    }),
+                    case .argumentList(let options) = attribute.arguments
+                {
+                    let scope = options.first { $0.label?.text == "scope" }?.expression.trimmedDescription ?? ".shared"
+                    states.append("self.\(name).bound(to: Self.\(name)State, scope: \(scope))")
+                } else {
+                    states.append("Self.\(name)State.bound(to: self).reading { self.\(name) }")
+                }
             }
             if let method = member.decl.as(FunctionDeclSyntax.self), has(method.attributes, "State"),
                 !method.modifiers.contains(where: { $0.name.text == "static" })

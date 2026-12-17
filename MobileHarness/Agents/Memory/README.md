@@ -18,7 +18,7 @@ flowchart LR
 
 For an automatic title, the generator samples up to 32 turns across the conversation and sends a separate chat request. It accepts a single nonempty line of at most 80 characters. A timeout cancels and joins the request. The title generator never executes tools returned by the model.
 
-MemoryHistoryWorkflow derives permissions and requests from Nodes.History. Each pending step tracks the ID of the generated request until the bound Node call returns. Memory declares the internal Tools used by history transactions. Title generation receives only its title prompt and the session content in an independent Chat request. Memory sends each Tool through the bound Actions execution adapter and consumes the result in the originating workflow. History transactions advance in request and call-ID order. Fixed tasks arrive on `agent.task.v1` and publish their results on `agent.task.events.v1`.
+MemoryHistoryWorkflow derives permissions and requests from `History`, the short Swift name for `System.History`. Each pending step tracks the ID of the generated request until the bound Node call returns. Memory declares the internal Tools used by history transactions. Title generation receives only its title prompt and the session content in an independent Chat request. Memory sends each Tool through the bound Actions execution adapter and consumes the result in the originating workflow. History transactions advance in request and call-ID order. Fixed tasks arrive on `agent.task.v1` and publish their results on `agent.task.events.v1`.
 
 ## Execution ownership and lifecycle
 

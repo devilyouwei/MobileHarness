@@ -14,7 +14,7 @@ Decision/ReACT orchestration, model request construction, history projection, Ta
 
 Initial, resumed and continuation requests with the Actions tree carry XML Action declarations in system context and omit native tool definitions. Protected image IDs are local to message trimming. Retirement clears the active catalog, publication and manifest. A parked round retains the same installed Action references for validation, feedback and settlement. The history catalog records the visible selection even if the model calls another installed Action.
 
-Assistant reads the committed role policy before assembling Chat context and checks it again at provider admission. A publication samples private State through the same worker’s AgentDependencies. A quiet round still commits its execution receipts and task boundaries. A current-dialog Writer report opens a quiet gate through the host wake transition before full-duplex semantic admission or eligible half-duplex playback. An untagged Writer event supplies its ID and sequence for reply captions. A direct notice begins its own caption turn and maps its text to both speech and captions. Only an open speaking gate permits result-driven inference or another provider request.
+Assistant reads the shared Speech.speaking State before assembling Chat context and checks it again at provider admission. A publication samples private State through a Shell credential for this worker and session. A quiet round still commits its execution receipts and task boundaries. A current-dialog Writer report opens a quiet gate through the host wake transition before full-duplex semantic admission or eligible half-duplex playback. An untagged Writer event supplies its ID and sequence for reply captions. A direct notice begins its own caption turn and maps its text to both speech and captions. Only an open speaking gate permits result-driven inference or another provider request.
 
 Each Assistant chat request includes the current confirmed display name as a JSON-quoted value in a localized system instruction. Disabling acoustic detection preserves the name. Deletion removes it from subsequent requests.
 
@@ -22,7 +22,7 @@ The Speech Action's host binding applies its projected policy within the generat
 
 AssistantPeerReceipt tracks the most recent accepted signal per peer scope. AssistantContextState keeps the serialized key taskViews for stored context snapshots. Recovery retires pending receipts without replay. These receipts do not populate Task.list.
 
-The caller’s live input and session fence Task.update, Task.finish and Task.cancel. The worker passes the verified round ID to the repository as request provenance and records the session on each dispatched request. The repository commits each write before notifying observers. Cancellation of an individual response preserves ongoing work. Runtime failure and host shutdown end active work with a reason.
+The caller’s live input and session fence Task.update, Task.finish and Task.cancel. The worker passes the verified round ID to the repository as request provenance and records the session on each dispatched request. The repository commits each write before notifying observers. Cancellation of an individual response preserves ongoing work. Runtime failure and host shutdown end active work with a reason. A committed settlement wakes that owner’s existing Task.list observers without opening a Channel.
 
 | File | Responsibility |
 | --- | --- |

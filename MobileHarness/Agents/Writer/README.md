@@ -56,7 +56,7 @@ Control retries append a structured runtime failure observation with category/co
 
 Resume reconstructs delegation-local user/reply and settled native call/result groups from the bounded recent business request window, retaining the last failed-request diagnosis. It does not depend on deletable debug prompt snapshots. Old system instructions are rebuilt; old read/stream/savepoint identities require fresh reads. Selection retains complete native groups under existing message/text budgets; complete historical evidence remains in SQLite.
 
-The first user input and subsequent revisions retain their order in the bounded history. Task.list supplies active requirements during editing. The editing guide treats receipts, procedural directions and screenshots as evidence or guidance. Only the requester can supply new requirements. Workspace and Vim State are read per request.
+The first user input and subsequent revisions retain their order in the bounded history. Task.list supplies only the authenticated Writer’s active requirements during editing. The editing guide treats receipts, procedural directions and screenshots as evidence or guidance. Only the requester can supply new requirements. Workspace and Vim State are read per request.
 
 Complete tool observations are checkpointed before model projection. Only model-visible oversized results are reduced to explicit UTF-8-safe head/tail excerpts under the existing text budget, with a notice that complete evidence is recorded and omitted content can be paged. This does not alter actual files/results or turn an executed operation into failure.
 

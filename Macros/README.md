@@ -1,8 +1,8 @@
 # Compile-time Action, State and Event macros
 
-The Node expansion supplies typed request factories, State keys and event keys. The build index assembles the generated namespaces across source files under Nodes.
+The Node expansion supplies typed request factories, State keys and event keys. The build index assembles the generated namespaces under `System`. Each first-level App except `System.Task` also has a top-level Swift alias. The macros retain each declared wire path.
 
-[BehaviorDefinitions](BehaviorDefinitions/README.md) generates Node definitions, Action factories for instance methods, typed event publishers and subscription keys, and shared readers for State properties and zero-argument instance methods. Each Node supplies its stable path and documentation table. Nodes collect declarations and bind members to their owning instance. The host supplies protocol bindings, scheduling, authorization and resource admission.
+[BehaviorDefinitions](BehaviorDefinitions/README.md) generates Node definitions, Action factories for instance methods, typed event publishers and subscription keys, and bindings for shared readers and managed StateField values. Each Node supplies its stable path and documentation table. Nodes collect declarations and bind members to their owning instance. The host supplies protocol bindings, scheduling, authorization and resource admission.
 
 State readers publish typed declarations for explicit projections. The structured State macro derives field names, types and limits at compile time. The reader’s doc table supplies field descriptions. Both macro families are independent of UI, devices and Agent sessions.
 

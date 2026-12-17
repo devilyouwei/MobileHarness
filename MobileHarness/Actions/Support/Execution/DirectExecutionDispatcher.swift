@@ -58,6 +58,8 @@ public actor DirectExecutionDispatcher {
         var invocation = FunctionInvocation(
             call: request.call, context: request.context, executionID: request.executionID, results: request.results,
             attachment: request.attachment, executionOwner: owner, roundID: request.roundID)
+        invocation.directCredential = request.directCredential
+        invocation.directTask = request.directTask
         invocation.directBindings = request.directBindings
         let input = invocation
         let id = AdmissionKey(

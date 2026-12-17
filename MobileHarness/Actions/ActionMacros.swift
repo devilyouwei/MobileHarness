@@ -18,7 +18,7 @@ public macro Action(
 /// Publish a typed, read-only state reader under its owning App.
 @attached(peer, names: suffixed(State))
 public macro State(
-    name: String, type: ActionStateSchema? = nil
+    name: String, scope: StateScope = .shared, type: ActionStateSchema? = nil
 ) =
     #externalMacro(module: "BehaviorDefinitions", type: "StateReaderMacro")
 

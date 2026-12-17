@@ -245,9 +245,9 @@ extension AssistantChatWorker {
     /// Peer text is literal. The transport joins these direct Tools in presentation order.
     func presentDirectly(_ segments: [String], for input: AgentInput) async throws {
         guard roundID == nil, activeInput?.id == input.id else { throw HarnessError.forbiddenOutput }
-        guard listening?.isSpeaking != false, !segments.isEmpty else { return }
+        guard !segments.isEmpty, try await allowsChat() else { return }
         guard let speechOutput else { throw CapabilityError.unavailable("Speech output not configured") }
-        if input.turn != nil, !emit(.nodeRequest(Nodes.Avatar.beginReplyTurn().identified()), for: input) {
+        if input.turn != nil, !emit(.nodeRequest(Avatar.beginReplyTurn().identified()), for: input) {
             throw HarnessError.queueFull
         }
         for text in segments {
@@ -255,7 +255,7 @@ extension AssistantChatWorker {
             let audioID = try await speechOutput.prepare(text: text, input: input)
             do {
                 try Task.checkCancellation()
-                guard emit(.nodeRequest(Nodes.Avatar.print(text: text).identified()), for: input),
+                guard emit(.nodeRequest(Avatar.print(text: text).identified()), for: input),
                     emit(.nodeRequest(Speech.Playback.speak(audioID: audioID).identified()), for: input)
                 else { throw HarnessError.queueFull }
             } catch {
@@ -424,7 +424,7 @@ extension AssistantChatWorker {
                 source, actionCount: located.actionCount, paired: call.scope == .start)
         }
         try reserveGeneratedCall(count: &count)
-        if call.actionPath == Self.caption.path, listening?.isSpeaking == false { return }
+        if call.actionPath == Self.caption.path, try await !allowsChat() { return }
         guard try emitAction(call, for: input, modelGenerated: modelGenerated, source: located.source) else {
             throw HarnessError.queueFull
         }
@@ -433,7 +433,7 @@ extension AssistantChatWorker {
     func emitPlayback(
         _ text: String, for input: AgentInput, source: Range<Int>? = nil
     ) async throws {
-        guard listening?.isSpeaking != false else { return }
+        guard try await allowsChat() else { return }
         guard let speechOutput else { throw CapabilityError.unavailable("Speech output not configured") }
         let audioID = try await speechOutput.prepare(text: text, input: input)
         do {

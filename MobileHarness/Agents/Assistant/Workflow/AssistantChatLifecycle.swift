@@ -33,12 +33,9 @@ extension AssistantChatWorker {
     public func start() async throws {
         guard lifecycle == .registered else { throw HarnessError.invalidTransition }
         let saved = try await contextRepository.snapshot()
-        if let listening {
-            let policy = saved.state.speakingPolicy
-            try await listening.apply(policy.enabled, source: .model, wakeCondition: policy.wakeCondition)
-        }
         try await AssistantHistoryContext.attach(repository: contextRepository, store: conversations)
         _ = try await conversations.readCurrent()
+        try await connectSpeaking(saved.state.speakingPolicy)
         lifecycle = .running
     }
     public func receiveRequest(_ request: AgentProtocolRequest) async throws -> AgentRequestReply {
@@ -133,6 +130,7 @@ extension AssistantChatWorker {
     }
     public func stop() async {
         lifecycle = .stopped
+        await speakingGate?.unbind(self)
         let cleanup = keywordCleanup?.task
         cleanup?.cancel()
         retireExecutionInterruption()

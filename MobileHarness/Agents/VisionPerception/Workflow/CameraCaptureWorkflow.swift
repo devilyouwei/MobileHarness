@@ -12,7 +12,7 @@ struct CameraCaptureWorkflow {
     private var pending: Pending?
     private(set) var lastResult: ToolResult?
     static func runtimeCapabilities(_ capabilities: CapabilityRegistry) throws -> CapabilityRegistry {
-        typealias Camera = Nodes.Camera.Members
+        typealias Camera = System.Camera.Members
         let permissions: [InternalTool] = [
             .init(Camera.open), .init(Camera.close), .init(Camera.flip), .init(Camera.retry),
             .init(Camera.takePhoto, optional: []), .init(Camera.savePhoto), .init(Camera.configure),
@@ -24,7 +24,6 @@ struct CameraCaptureWorkflow {
     }
 
     private func tool(_ intent: CameraCaptureIntent) throws -> NodeInvocation {
-        typealias Camera = Nodes.Camera
         let id = intent.requestID
         switch intent.operation {
         case .open: return Camera.open().identified(id: id)

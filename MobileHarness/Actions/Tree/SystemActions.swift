@@ -5,12 +5,6 @@ import FunctionContracts
 public final class SystemActions: Sendable {
     public enum GlobalStateError: Error, Equatable, Sendable { case capacityExceeded }
 
-    @MainActor private var values: [String: String] = [:]
-    private let changes = ActionStateChanges()
-    var states: [BoundAppState] {
-        nodeStates.map { $0.declaration.path == Self.globalStateState.declaration.path ? $0.observing(changes) : $0 }
-    }
-
     private let sleep: @Sendable (Duration) async throws -> Void
 
     public init(
@@ -19,8 +13,8 @@ public final class SystemActions: Sendable {
         self.sleep = sleep
     }
 
-    @State(name: "GlobalState", type: .map(.string))
-    @MainActor public var globalState: [String: String] { values }
+    @State(name: "GlobalState", scope: .shared, type: .map(.string))
+    public let globalState: StateField<[String: String]> = .init { [:] }
 
     @Action(
         name: "wait", parameters: [.init("time", type: .number, required: false)],
@@ -65,34 +59,30 @@ public final class SystemActions: Sendable {
     }
 
     @Action(name: "set")
-    public func set(key: String, value: String) async throws -> [String: String] {
-        try await store(value, for: key)
+    public func set(_ state: ActionStateContext, key: String, value: String) async throws -> [String: String] {
+        try await store(state, value, for: key)
         return ["operation": "set", "key": key]
     }
 
     @Action(name: "unset")
-    public func unset(key: String) async throws -> [String: String] {
-        try await store(nil, for: key)
+    public func unset(_ state: ActionStateContext, key: String) async throws -> [String: String] {
+        try await store(state, nil, for: key)
         return ["operation": "unset", "key": key]
     }
 
-    @MainActor private func store(_ value: String?, for key: String) throws {
+    @MainActor private func store(_ state: ActionStateContext, _ value: String?, for key: String) throws {
         try Task.checkCancellation()
         try Self.validateKey(key)
         if let value, value.utf8.count > Self.maximumValueBytes {
             throw ActionArguments.ValidationError.invalidValue("value")
         }
-        guard values[key] != value else { return }
-        var next = values
-        next[key] = value
-        guard next.count <= 32, try JSONEncoder().encode(next).count <= 4096 else {
-            throw GlobalStateError.capacityExceeded
+        try state.update(Requests.States.GlobalState) { next in
+            next[key] = value
+            guard next.count <= 32, try JSONEncoder().encode(next).count <= 4096 else {
+                throw GlobalStateError.capacityExceeded
+            }
         }
-        values = next
-        changes.publish()
     }
-
-    @MainActor func shutdown() { values.removeAll() }
 
     static let maximumKeyBytes = 64
     static let maximumValueBytes = 1024

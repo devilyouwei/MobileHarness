@@ -47,8 +47,8 @@ private func actionInvocation(
 @Test(.actionCatalog, .timeLimit(.minutes(1))) func captionsFinishInOrderWhileAnExpressionIsRunning() async throws {
     let catalog = try fixtureAssistantRegistry()
     let smile = try catalog.resolveAction("Expression.express", parameters: ["emotion": "smile"])
-    let begin = ActionCall(Nodes.Avatar.beginReplyTurn())
-    let printText = ActionCall(Nodes.Avatar.print(text: "hello"))
+    let begin = ActionCall(Avatar.beginReplyTurn())
+    let printText = ActionCall(Avatar.print(text: "hello"))
     try #require(
         smile.actionPath.nodePath == "Expression" && begin.actionPath.nodePath == "Avatar"
             && printText.actionPath.nodePath == begin.actionPath.nodePath)
@@ -684,7 +684,7 @@ private func boundary(_ input: AgentInput) -> ExecutionEnvelope {
     engine.open()
     let shell = ActionShell(engine: engine, revision: UUID())
     let owner = ExecutionOwner(endpoint: "assistant", incarnation: "worker", sessionID: "session")
-    let channel = try await shell.register(owner: owner)
+    let channel = try await shell.register(credential: shell.issue(for: owner))
     let first = try await channel.start(roundID: "full")
     let next = try await channel.start(roundID: "next")
     @Sendable func push(_ round: Round) async throws {

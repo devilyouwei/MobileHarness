@@ -52,7 +52,7 @@ The root keeps the Agent entry, container, execution session and processing asse
 | [AssistantChatEmission.swift](Output/AssistantChatEmission.swift) | Output collection, Action and native Tool emission, playback, failures and runtime events. |
 | [AssistantChatTaskCommunication.swift](Workflow/AssistantChatTaskCommunication.swift) | Directed task communication: receiving tasks and reports, delegation, `send` delivery and rejection. |
 | [AssistantChatPeerEvents.swift](Workflow/AssistantChatPeerEvents.swift) | Writer events, completion facts and the Writer notice queue and playback. |
-| [AssistantActionBindings.swift](AssistantActionBindings.swift) | Separates host callbacks from per-worker task, speaking and peer adapters. Only the latter enter the Channel through AssistantDependencies. |
+| [AssistantActionBindings.swift](AssistantActionBindings.swift) | Binds task persistence and interaction policy effects to a verified worker and session. AssistantDependencies supplies the prompt and peer sender. |
 | [AssistantPromptBinding.swift](Output/AssistantPromptBinding.swift) | Builds the callable registry from the role's Actions selection, prepares publications, supplies the live Channel prompt and logs correlated command results. |
 | [AssistantChatContext.swift](Workflow/AssistantChatContext.swift) | AssistantChatState, workflow control intent, transactional AssistantHistoryContext, peer receipt validation and recovery. |
 | [AssistantHistoryProjection.swift](Workflow/AssistantHistoryProjection.swift) | Durable history reconstruction and private request selection. |
@@ -93,7 +93,7 @@ The Assistant prepares one Actions publication per decision. Its XML registry sh
 
 ## Prompt ownership and localization
 
-Role instructions, input and output protocols and the Shell guide define the stable policy. The current Actions projection contributes selected instructions, State and media. The audience list describes available peers. Task.list is read with the current session binding.
+Role instructions, input and output protocols and the Shell guide define the stable policy. The current Actions projection contributes selected instructions, State and media. The audience list describes available peers. Task.list reflects only this Assistant’s current work through the verified credential.
 
 ## State and goal lifecycle
 
@@ -154,7 +154,7 @@ Shared driver queue and provider lifecycle limits are documented in [Chat](../Su
 
 ## Full-duplex input and Decision
 
-The Assistant startup mount includes the Speech root. Speech.listening exposes the applied microphone policy, and Speech.setListening applies explicit enable or disable intent. Speech.Playback and Speech.Detection can be loaded on demand. Speech.speaking reflects the Boolean speech policy used by Assistant. The model invokes Speech.setSpeaking to enter quiet mode. The Assistant applies the policy to the input coordinator, retires the initiating input’s audio handles, and settles the round normally. The typed speaking policy retains the optional wake condition for that episode. Native quiet-mode entry and wake use the same policy. See [input and mode handling](Input/README.md#speaking-and-quiet).
+The Assistant startup mount includes the Speech root. Speech.listening exposes the applied microphone policy, and Speech.setListening applies explicit enable or disable intent. Speech.Playback and Speech.Detection can be loaded on demand. Speech.speaking is the shared output gate checked by Assistant before normal Chat requests and by Speech before playback. The model invokes Speech.setSpeaking to enter quiet mode. The Assistant applies the policy to the input coordinator, retires the initiating input’s audio handles, and settles the round normally. The typed speaking policy retains the optional wake condition for that episode. Native quiet-mode entry and wake use the same policy. See [input and mode handling](Input/README.md#speaking-and-quiet).
 
 Nonempty final ASR and local user text enter ordinary admission. A final that arrived while the same session had reply work or playback is eligible for interruption Decision. Keyword detection and model Decision compete for the same reply identity. The first accepted interruption retires the other path for that reply. An ASR final settles its utterance and may trigger Decision while a keyword is still eligible. Idle and wake admissions skip the interrupt Decision. Peer reports and execution feedback retain their own admission paths.
 

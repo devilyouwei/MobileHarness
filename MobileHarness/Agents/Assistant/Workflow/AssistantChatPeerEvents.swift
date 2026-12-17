@@ -79,7 +79,7 @@ extension AssistantChatWorker {
         if fullDuplex {
             let snapshot = try await contextRepository.snapshot()
             guard originDialog == snapshot.state.history.current.id else { return }
-            if !snapshot.state.speakingPolicy.enabled {
+            if try await !allowsChat() {
                 try await updateSpeakingFromHost(true)
             }
             try await admitPeerText(view.text, input: input, fallbackTurn: noticeTurn)
@@ -133,7 +133,7 @@ extension AssistantChatWorker {
             let snapshot = try await contextRepository.snapshot()
             try Task.checkCancellation()
             guard lifecycle == .running, snapshot.state.history.current.id == notice.originDialog else { return }
-            if !snapshot.state.speakingPolicy.enabled {
+            if try await !allowsChat() {
                 try await updateSpeakingFromHost(true)
             }
             replyInputs.insert(input.id)

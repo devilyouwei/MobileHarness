@@ -40,12 +40,7 @@ public struct AgentRepositories: Sendable {
     }
 }
 
-/// Only role adapters authenticate a call. Both use the same model-facing transitions.
-enum AgentTaskChange: Sendable {
-    case update(String)
-    case finish(String)
-    case cancel(String)
-
+extension TaskMutation {
     var outcome: AgentTaskOutcome? {
         switch self {
         case .update: nil
@@ -55,26 +50,8 @@ enum AgentTaskChange: Sendable {
     }
 }
 
-protocol AgentTaskPort: AgentTaskAccess {
-    func changeTask(_ change: AgentTaskChange, input: any FunctionInput) async throws
-}
-
-extension AgentTaskPort {
-    func updateTask(text: String, input: any FunctionInput) async throws {
-        try await changeTask(.update(text), input: input)
-    }
-
-    func finishTask(summary: String, input: any FunctionInput) async throws {
-        try await changeTask(.finish(summary), input: input)
-    }
-
-    func cancelTask(reason: String, input: any FunctionInput) async throws {
-        try await changeTask(.cancel(reason), input: input)
-    }
-}
-
 extension AgentTaskRepository {
-    func apply(_ change: AgentTaskChange, session: String, agent: String, requestID: String?) async throws {
+    func apply(_ change: TaskMutation, session: String, agent: String, requestID: String?) async throws {
         if case .update(let text) = change {
             try await update(session: session, agent: agent, text: text, requestID: requestID)
         } else if let outcome = change.outcome {
@@ -85,32 +62,30 @@ extension AgentTaskRepository {
     func list(session: String) async throws -> [ActiveAgentTask] {
         try await active(session: session).map { .init(id: $0.id, agent: $0.agent, requirements: $0.requirements) }
     }
-    func settle(
+    @discardableResult func settle(
         session: String, agent: String, outcome: AgentTaskOutcome, requestID: String? = nil, ifActive: Bool = false
-    ) async throws {
+    ) async throws -> Bool {
         guard let task = try await active(session: session).first(where: { $0.agent == agent }) else {
-            if ifActive { return }
+            if ifActive { return false }
             throw RecordStorageError.missingRecord
         }
         try await end(session: session, agent: agent, id: task.id, outcome: outcome, requestID: requestID)
+        return true
     }
 }
 
 /// One publication source for every role in this runtime. It holds no worker references.
 @MainActor public final class AgentTaskPublication {
-    nonisolated let changes: ActionStateChanges
     private let present: @MainActor @Sendable (TaskActivity) -> Void
     private var revision: UInt64 = 0
 
     init(present: @escaping @MainActor @Sendable (TaskActivity) -> Void) {
-        self.changes = ActionStateChanges()
         self.present = present
     }
 
     func publish(session: String, from records: any AgentTaskRepository) async throws {
         revision &+= 1
         let current = revision
-        changes.publish()
         let tasks = try await records.list(session: session)
         guard current == revision else { return }
         present(.init(tasks: tasks))

@@ -16,7 +16,7 @@ In-flight Tool identity remains unique within the original owner, input and batc
 
 ModelKit's neutral ChatMessage must carry request-only audio bytes when the selected backend accepts audio input. Its Responses adapter currently handles text and images. Preserve the State reference and an explicit unsupported delivery status for other backends. Do not insert Base64 in Markdown or persist request audio in conversation history.
 
-Speech.speaking and Speech.setSpeaking use the persisted speaking policy. Task.list shows active work in the bound session. Task.update, Task.finish and Task.cancel affect only the authenticated caller. Their Node-owned bilingual resources explain these workflows.
+Speech.speaking and Speech.listening are shared per installation. Speech.setSpeaking controls playback and Assistant Chat admission. The interaction session saves a restart snapshot. Task.list shows only the authenticated owner’s active work. Task.update, Task.finish and Task.cancel affect only the authenticated caller. Their Node-owned bilingual resources explain these workflows.
 
 ## Role resource ownership
 
@@ -34,7 +34,7 @@ Place the role template and development examples in Agents/AGENTS.md. Describe c
 
 ### Execution Log State inspection
 
-AgentRuntime binds the Assistant's active session to AgentRuntimeLogWorkflow. Reuse the existing PrivateStateReaders in Actions/Support/Injection/ChannelState.swift for both prompt and diagnostic sampling. A refresh reads each visible State once from the existing role tree, without publishing a prompt or changing retention. Reject stale sessions, mounts and cancelled reads. Omit missing and unmounted paths. Show an explicit failure for a mounted reader that throws.
+AgentRuntime binds the Assistant's active session to AgentRuntimeLogWorkflow. Use the same [OwnerCredential](Typed-Node-Client.md#owner-credentials-and-managed-state) for prompt and diagnostic sampling. A refresh reads each visible State once from the existing role tree, without publishing a prompt or changing retention. Reject stale sessions, mounts and cancelled reads. Omit missing and unmounted paths. Show an explicit failure for a mounted reader that throws.
 
 UI/Components/RuntimeLog/RuntimeLogState.swift and RuntimeLogView.swift must expose an expandable row for every sample, including `null`, `""`, `[]` and `{}`. Keep the bounded JSON display and render the same sample's actual image attachments in order. Release the samples when leaving the tab or sheet. Keep this data in memory and independent of request history.
 

@@ -17,14 +17,14 @@ public enum WriterEditingBackend: String, Sendable, Codable, CaseIterable {
 
     func describe(subtitle: String) -> NodeInvocation {
         switch self {
-        case .editor: Nodes.Editor.describeWorkspace(subtitle: subtitle).identified()
-        case .vim: Nodes.Vim.describeWorkspace(subtitle: subtitle).identified()
+        case .editor: Editor.describeWorkspace(subtitle: subtitle).identified()
+        case .vim: Vim.describeWorkspace(subtitle: subtitle).identified()
         }
     }
     func deselect() -> NodeInvocation {
         switch self {
-        case .editor: Nodes.Editor.deselectWorkspace().identified()
-        case .vim: Nodes.Vim.deselectWorkspace().identified()
+        case .editor: Editor.deselectWorkspace().identified()
+        case .vim: Vim.deselectWorkspace().identified()
         }
     }
     /// Model-visible aliases of editing Actions shared by both backends.
@@ -65,15 +65,15 @@ public enum WriterEditingBackend: String, Sendable, Codable, CaseIterable {
 
 /// Workspace directory and render-window Actions shared by both backends.
 enum WriterWorkspaceActions {
-    static let search = Nodes.Editor.Members.searchWorkspaceCatalog.path.description
-    static let page = Nodes.Editor.Members.pageWorkspaceCatalog.path.description
-    static let delete = Nodes.Editor.Members.deleteWorkspace.path.description
-    static let open = Nodes.Workspace.Members.open.path.description
-    static let create = Nodes.Workspace.Members.create.path.description
-    static let close = Nodes.Workspace.Members.close.path.description
-    static let render = Nodes.Workspace.Members.render.path.description
-    static let preview = Nodes.Web.Members.previewWorkspace.path.description
-    static let snapshot = Nodes.Web.Members.snapshot.path.description
+    static let search = Editor.Members.searchWorkspaceCatalog.path.description
+    static let page = Editor.Members.pageWorkspaceCatalog.path.description
+    static let delete = Editor.Members.deleteWorkspace.path.description
+    static let open = Workspace.Members.open.path.description
+    static let create = Workspace.Members.create.path.description
+    static let close = Workspace.Members.close.path.description
+    static let render = Workspace.Members.render.path.description
+    static let preview = Web.Members.previewWorkspace.path.description
+    static let snapshot = Web.Members.snapshot.path.description
     /// Web page Actions exposed for the render window while editing.
     static let webTools = ["Web.inspect": "web.inspect", "Web.navigate": "web.navigate"]
     static let internalPaths = [preview, snapshot]

@@ -45,7 +45,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         invocationPorts = ports
         return ports
     }
-    let speakingPolicyChanges: ActionStateChanges?
+    var stateAccess: OwnerStateAccess?
     let taskPublication: AgentTaskPublication?
     let inputAdmission = AgentAdmissionGate(capacity: 32)
     let contextRepository: AgentContextRepository<State>
@@ -413,7 +413,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var activePeerTaskNoticeID: String?
 
     // Beginning the model-generated reply must be scheduled before its captions on the Avatar channel.
-    static var beginReply: InternalAction { InternalAction(Nodes.Avatar.Members.beginReplyTurn) }
+    static var beginReply: InternalAction { InternalAction(Avatar.Members.beginReplyTurn) }
     var inferenceIndicatorID: String?
     var inferenceActivity: (@Sendable (Bool) async -> Void)?
     func bindInferenceActivity(_ callback: @escaping @Sendable (Bool) async -> Void) {
@@ -424,7 +424,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         InternalTool(Speech.Playback.Members.speak, required: ["fileID"], optional: [])
     }
     static var playbackVolume: InternalTool { InternalTool(Speech.Playback.Members.setVolume) }
-    static var caption: InternalAction { InternalAction(Nodes.Avatar.Members.print) }
+    static var caption: InternalAction { InternalAction(Avatar.Members.print) }
 
     let uiHome: UIHomeContainer?
     let uiSessionID: String?
@@ -436,7 +436,8 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var recentWakeUtterances: [(id: String, acknowledge: Bool)] = []
     let listening: (any ListeningControlling)?
     /// One speaking policy change can apply at a time.
-    var speakingChangeInProgress = false
+    var speakingNode: Node<Speech>?
+    weak var speakingGate: SpeechGate?
 
     public init(
         promptRegistry: AgentPromptRegistry? = nil,
@@ -459,13 +460,11 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         wakeNames: NodeClient<Speech.WakeName>? = nil,
         modelName: @escaping @Sendable () async throws -> String = { "Unspecified model" },
         context: AgentContextRepository<State>,
-        speakingPolicyChanges: ActionStateChanges? = nil,
         taskPublication: AgentTaskPublication? = nil,
         capabilities: CapabilityRegistry? = nil,
         language: @escaping @Sendable () -> String = { "en" }
     ) throws {
         self.inputQueueStatus = inputQueueStatus
-        self.speakingPolicyChanges = speakingPolicyChanges
         self.taskPublication = taskPublication
         self.fullDuplex = fullDuplex
         self.inputDecision = inputDecision
@@ -551,7 +550,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
             internalTools: [
                 wakePlayback, playbackVolume,
                 InternalTool(Speech.Playback.Members.speak, required: ["audioID"], optional: []),
-                InternalTool(Nodes.Avatar.Members.beginReplyTurn), InternalTool(Nodes.Avatar.Members.print),
+                InternalTool(Avatar.Members.beginReplyTurn), InternalTool(Avatar.Members.print),
             ].filter { grant in
                 !model.internalTools.contains { $0.path == grant.path }
             })
@@ -568,7 +567,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     public nonisolated static func mapText(_ text: String) throws -> [GenerationEvent] {
         [
             .presentationText(text),
-            .action(ActionCall(Nodes.Avatar.print(text: text))),
+            .action(ActionCall(Avatar.print(text: text))),
         ]
     }
 }

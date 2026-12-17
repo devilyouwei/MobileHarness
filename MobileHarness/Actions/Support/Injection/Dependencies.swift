@@ -4,15 +4,11 @@ import FunctionContracts
 public protocol AgentDependencies: AnyObject, Sendable {
     var prompt: PromptTree? { get }
     var workspace: (any WorkspaceControlling)? { get }
-    var tasks: (any AgentTaskAccess & AnyObject)? { get }
-    var speaking: (any SpeakingPolicyAccess & AnyObject)? { get }
 }
 
 extension AgentDependencies {
     public var prompt: PromptTree? { nil }
     public var workspace: (any WorkspaceControlling)? { nil }
-    public var tasks: (any AgentTaskAccess & AnyObject)? { nil }
-    public var speaking: (any SpeakingPolicyAccess & AnyObject)? { nil }
 }
 
 public protocol GatewayDependencies: AnyObject, Sendable {
@@ -35,25 +31,21 @@ extension ActionShell {
 
         /// Direct execution may receive explicitly supplied business ports, never prompt or observation services.
         package func bindDirect() -> ChannelBindings {
-            ChannelBindings(
-                workspace: agent?.workspace, tasks: agent?.tasks,
-                speaking: agent?.speaking, sender: gateway?.sender)
+            ChannelBindings(workspace: agent?.workspace, sender: gateway?.sender)
         }
 
         package func bind(
             validateCandidate: (@Sendable (ActionCapabilityView) throws -> Void)? = nil
         ) -> ChannelBindings {
-            let speaking = agent?.speaking
-            return ChannelBindings(
+            ChannelBindings(
                 prompt: agent?.prompt?.binding(validateCandidate: validateCandidate),
-                workspace: agent?.workspace, tasks: agent?.tasks, speaking: speaking,
-                sender: gateway?.sender,
-                makeSpeakingEvents: speaking.map { _ in { @Sendable in Event(Speech.Events.speakingChanged) } })
+                workspace: agent?.workspace,
+                sender: gateway?.sender)
         }
     }
 
-    public func register(owner: ExecutionOwner, dependencies: Dependencies = .init()) throws -> RootChannel {
-        try install(owner: owner, bindings: dependencies.bind())
+    public func register(credential: OwnerCredential, dependencies: Dependencies = .init()) throws -> RootChannel {
+        try install(credential: credential, bindings: dependencies.bind())
     }
 }
 

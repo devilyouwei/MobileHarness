@@ -295,12 +295,12 @@ extension LiveRuntimeTests {
         try host.configure(BehaviorAssembly(capabilityModules: [vision.app], rootFunctions: SystemActionApp.functions))
         _ = try host.configureExecution(resources: [])
         try host.start()
-        let pose = try host.root.node(Nodes.Vision.Pose.self)
-        let gaze = try host.root.node(Nodes.Vision.Gaze.self)
-        var starts = try pose.listen(Nodes.Vision.Pose.Events.started).makeAsyncIterator()
-        var stops = try pose.listen(Nodes.Vision.Pose.Events.stopped).makeAsyncIterator()
-        var results = try pose.listen(Nodes.Vision.Pose.Events.detected).makeAsyncIterator()
-        var targets = try gaze.listen(Nodes.Vision.Gaze.Events.changed).makeAsyncIterator()
+        let pose = try host.root.node(System.Vision.Pose.self)
+        let gaze = try host.root.node(System.Vision.Gaze.self)
+        var starts = try pose.listen(System.Vision.Pose.Events.started).makeAsyncIterator()
+        var stops = try pose.listen(System.Vision.Pose.Events.stopped).makeAsyncIterator()
+        var results = try pose.listen(System.Vision.Pose.Events.detected).makeAsyncIterator()
+        var targets = try gaze.listen(System.Vision.Gaze.Events.changed).makeAsyncIterator()
         let camera = DirectCameraFrames()
         let observations = AsyncStream<InferenceContext>.makeStream(bufferingPolicy: .bufferingNewest(1))
         try vision.listen { session, _ in
@@ -315,9 +315,9 @@ extension LiveRuntimeTests {
         }
         defer { task.cancel() }
         let first = try #require(try await starts.next())
-        let state = try await pose.read(Nodes.Vision.Pose.States.status)
+        let state = try await pose.read(System.Vision.Pose.States.status)
         #expect(first == state.sessionID)
-        let current = try await pose.call(Nodes.Vision.Pose.start(sourceID: state.sourceID))
+        let current = try await pose.call(System.Vision.Pose.start(sourceID: state.sourceID))
         #expect(first == current)
         await #expect(throws: VisionInputError.scopeClosed) { try await vision.start(sourceID: "other") }
         var pixels: CVPixelBuffer?
@@ -330,11 +330,11 @@ extension LiveRuntimeTests {
         let target = try #require(try await targets.next())
         #expect(result.sessionID == first && target.sessionID == first)
         #expect(result.observation.sequence == target.sequence)
-        let people = try await pose.read(Nodes.Vision.Pose.States.people)
+        let people = try await pose.read(System.Vision.Pose.States.people)
         #expect(people.observed && people.count == 0)
-        try await pose.call(Nodes.Vision.Pose.stop(sessionID: first))
+        try await pose.call(System.Vision.Pose.stop(sessionID: first))
         #expect(try await stops.next() == first)
-        let next = try await pose.call(Nodes.Vision.Pose.start(sourceID: state.sourceID))
+        let next = try await pose.call(System.Vision.Pose.start(sourceID: state.sourceID))
         #expect(next != first)
         #expect(try await starts.next() == next)
         await #expect(throws: VisionInputError.scopeClosed) { try await vision.stop(sessionID: first) }
@@ -343,7 +343,7 @@ extension LiveRuntimeTests {
         #expect(try await stops.next() == next)
         #expect(await camera.subscriptions == 1)
         #expect(await !camera.send(frame))
-        #expect(try await pose.read(Nodes.Vision.Pose.States.status).phase == "idle")
+        #expect(try await pose.read(System.Vision.Pose.States.status).phase == "idle")
         try await host.stop()
     }
 }

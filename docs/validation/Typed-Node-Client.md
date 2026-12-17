@@ -218,8 +218,46 @@ After the change, the [boundary tests](../../Tests/Actions/Execution/AgentExecut
 
 The full check script exited successfully, including 1,344 IntegrationTests and 224 LiveRuntimeTests. NativePresentationTests stopped reporting at cameraNativeMetalDrawStopAndLayerHandoff. The other 13 cases passed separately. The Metal case returned no terminal result even on isolated reruns and remains unconfirmed. All five simulator schemes and the signed device build passed. The app was updated in place on an iPhone 17 Pro. Installation was verified without testing a live interruption. No research regressions or real-model experiments ran.
 
+## Owner credentials and managed State on 2026-12-17
+
+The [owner State requirement](../requirements/technical/Typed-Node-Client.md#owner-credentials-and-managed-state) follows checkpoint fe432c48. The [installed container tests](../../Tests/Actions/Contracts/ActionDeclarationTests.swift) cover shared GlobalState, separate private values, task filtering across roles and sessions, read-only projections, frozen prompts, observation counts, credential retirement, lease replacement and foreign installation rejection. The [direct call tests](../../Tests/Actions/Contracts/ActionAuthoringTests.swift) verify that an ExecutionOwner without a credential cannot mutate Task.list.
+
+Early Agent fixtures attempted to reuse credentials across independently built prompt and execution directories. The recording host now issues its own credential. The first project check also found a missing ManagedState.swift navigator entry. The corrected project passed the ownership checks.
+
+- Engineering checks ran with Swift 6.4.2 on arm64 macOS. `./scripts/check.sh` exited successfully. The main integration run reported 1,360 tests and the separate real-time suite reported 224. The script also passed 28 Python checks, Swift formatting and project metadata validation. After adding cleanup notifications and weakening the manager capture, 21 focused Swift tests passed. These included [host policy and task notification isolation](../../Tests/Agents/Core/ContainerContextTests.swift), 20 Writer feedback cases and 19 Writer workflow modes.
+- The native presentation suite emitted a start without a result for cameraNativeMetalDrawStopAndLayerHandoff. An isolated runner exited without a terminal event. The xUnit retry failed to parse its incomplete report. The other 13 native presentation cases passed separately. The Metal case remains unconfirmed.
+- All five simulator schemes built with `./scripts/build-ios.sh`. The bundle checks covered 66 localized Action documentation tables. The isolated simulator run of `./scripts/simulator/test-composition.sh` reported a passing production inventory with 31 Nodes, 181 Actions, 65 States and 17 host entries. GlobalState, Task.list and Speech.speaking appeared once each. This verifies registration. The Swift container tests exercise per-owner behavior.
+- The Assistant offline research tools passed all 54 tests with `python3 -m unittest discover -s experiments/assistant -p 'test_*.py'`. No real-model requests, manual native UI interaction or physical-device acceptance ran for this change.
+
+### Installation identity follow-up
+
+Credentials and projection bindings now compare the installation’s identity object. Five focused tests passed, including rejection of a foreign projection during grant reuse, rejection of private reads through another directory and release of the directory while a settled round survives. The five simulator schemes passed again.
+
+The follow-up `./scripts/check.sh` run exited 1. The 1,360-test integration run passed. The 224-test live suite reported one failure in `bluetoothFeedbackHealthDoesNotCancelExecutionOrDisableManualControl` with `motionTimedOut([8])`. That Bluetooth fixture passed three consecutive isolated reruns. Camera Metal completed successfully this time. Native presentation output stopped at the Web pixel test. All four Web cases passed together in an isolated run. The research tools, production composition probe, real models and physical devices were not rerun for this follow-up.
+
+## Shared Speech controls on 2026-12-17
+
+The [shared Speech requirement](../requirements/technical/Typed-Node-Client.md#shared-speech-controls) was checked with installed Actions and scripted Assistant fixtures. The initial conversation test started Assistant before activating the Actions tree and failed with a stale reference. The fixture now follows application startup order.
+
+- All 15 focused tests passed. [BehaviorAssemblyTests](../../Tests/Actions/Execution/BehaviorAssemblyTests.swift) reads the same listening policy from two sessions after disabling speaking and verifies an unchanged microphone revision. [ActionDeclarationTests](../../Tests/Actions/Contracts/ActionDeclarationTests.swift) covers shared reads, observations, prompts and owner retirement. [ActionAuthoringTests](../../Tests/Actions/Contracts/ActionAuthoringTests.swift) covers cancellation, queued playback, muted cached and file requests and reopening.
+- [ListeningModeTests](../../Tests/Agents/Assistant/ListeningModeTests.swift) checks startup restoration, precedence of an explicit live setting, suppressed Chat dispatch and wake behavior. [ContainerContextTests](../../Tests/Agents/Core/ContainerContextTests.swift) checks the shared gate alongside private tasks.
+- `./scripts/check.sh` passed formatting, 28 Python checks, the 1,362-test integration run and project metadata checks. The additional microphone case was included in the focused run. The script exited 1 after one of 224 live tests failed. The eight-second assertion in `nexArmMissingFeedbackEndsAwaitWithoutReplayAndNextRequestCanRun` failed and the isolated retry passed in 2.049 seconds. A separate full rerun with `swift test --filter LiveRuntimeTests` passed all 224 tests in 215.524 seconds, including the same case in 2.021 seconds.
+- The native presentation runner and a separate retry started `cameraNativeMetalDrawStopAndLayerHandoff` without a terminal result. This case remains unconfirmed. The other 13 native presentation tests passed separately.
+- All five simulator builds passed via `./scripts/build-ios.sh`. The production inventory from `./scripts/simulator/test-composition.sh` passed and included Speech.listening, Speech.speaking and Speech.setSpeaking once each.
+- All 54 Assistant offline research-tool tests passed. No real models, manual UI acceptance or physical-device audio checks were run.
+
+## Swift System namespace on 2026-12-17
+
+The [source index](../../scripts/resources/index-action-apps.py) exposes all 17 first-level Apps under System. Sixteen Apps also have short Swift names. Task always uses `System.Task`. Comparing the old and new generators on the same sources produced byte-identical path lookup tables, App inventory, instructions and prompts for all 33 compiled Node namespaces.
+
+The first test build found that the new UI alias shadowed the UI module in a composition test. The affected files now use imported types or contextual initializers. Six focused Swift tests passed, including [qualified and short Node identity and XML playback](../../Tests/Actions/Contracts/ActionAuthoringTests.swift), owner State isolation and conversation State reads.
+
+The engineering script `./scripts/check.sh` exited successfully with 29 Python checks, strict formatting, 1,363 integration tests, 224 live tests and project metadata checks. The native presentation log showed only the start of `cameraNativeMetalDrawStopAndLayerHandoff`. A separate retry also produced no terminal event. The other 13 native presentation tests passed in isolation.
+
+All five simulator builds passed. The isolated production composition test reported 31 installed Nodes, 181 Actions, 65 States and 17 host entries. It recorded `Task.update`, `Task.list`, `Speech.setSpeaking` and `Speech.speaking` once each and no `System.` prefix. The 54 offline Assistant research-tool tests passed. Real-model and physical-device acceptance were outside this run.
+
 ## Remaining acceptance
 
 The generated Swift surface uses namespaced factories and typed keys. Custom computed argument inventories retain their dynamic decoder. Host discovery is paged. Role tree queries use a mapped view, and a frozen publication supplies the manifest for one generation. Speech startup, acknowledged semantic input, diagnostics and joined teardown still use their dedicated session contracts. Removing those ports requires the parity checks listed in section 6.3 of the requirement.
 
-Research-tool regressions, real-model experiments, interactive native UI acceptance and physical-device microphone, routing, duplex interruption, speaker and background recovery checks were not run.
+Real-model experiments, interactive native UI acceptance and physical-device microphone, routing, duplex interruption, speaker and background recovery checks remain separate from the engineering and offline results above.

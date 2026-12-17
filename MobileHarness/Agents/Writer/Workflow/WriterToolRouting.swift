@@ -17,7 +17,7 @@ extension WriterAgent {
             backend == .vim
             ? { @Sendable in
                 let data = try await VimStatePublication.reading(editorID: editorID) {
-                    try await self.capabilityTree.node(Nodes.Vim.self).read(Nodes.Vim.States.context).facts
+                    try await self.capabilityTree.node(Vim.self).read(Vim.States.context).facts
                 }
                 return String(decoding: data, as: UTF8.self)
             }

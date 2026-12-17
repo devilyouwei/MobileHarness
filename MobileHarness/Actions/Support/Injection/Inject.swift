@@ -8,16 +8,6 @@ import FunctionContracts
     }
 }
 
-public protocol TaskAccess: Sendable {
-    func update(text: String) async throws
-    func finish(summary: String) async throws
-    func cancel(reason: String) async throws
-}
-
-public protocol SpeakingAccess: Sendable {
-    func set(enabled: Bool, wakeCondition: String?) async throws
-}
-
 public protocol GatewayAccess: Sendable {
     func send(to target: String, text: String) async throws
 }

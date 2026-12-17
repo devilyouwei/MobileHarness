@@ -32,7 +32,7 @@ actor VisionEventInput {
     }
     nonisolated static func runtimeCapabilities() throws -> CapabilityRegistry {
         try CapabilityRegistry(internalTools: [
-            InternalTool(Nodes.Avatar.Members.moveEyes), InternalTool(Nodes.Camera.Members.showPose),
+            InternalTool(Avatar.Members.moveEyes), InternalTool(System.Camera.Members.showPose),
         ])
     }
     func receive(_ event: VisionInput) throws {
@@ -56,8 +56,8 @@ actor VisionEventInput {
                 deadline: sample.capturedAt.advanced(by: .milliseconds(750)))
             let input = context.input(.image(image), capturedAt: ProcessInfo.processInfo.systemUptime - elapsed)
             guard !input.metadata.expired else { return }
-            try emit(.nodeRequest(Nodes.Camera.showPose(payload: sample.overlay).identified()), input: input)
-            try emit(.nodeRequest(Nodes.Avatar.moveEyes(x: sample.gaze.x, y: sample.gaze.y).identified()), input: input)
+            try emit(.nodeRequest(System.Camera.showPose(payload: sample.overlay).identified()), input: input)
+            try emit(.nodeRequest(Avatar.moveEyes(x: sample.gaze.x, y: sample.gaze.y).identified()), input: input)
             if pendingPublication != nil { publicationReplacements += 1 }
             pendingPublication = Publication(observation: pose, parent: input)
             drainPublication()

@@ -10,22 +10,22 @@ extension SpeechPerceptionAgent {
         try Task.checkCancellation()
         guard lifecycle == .running || lifecycle == .paused else { throw CancellationError() }
         // Presentation is bounded separately from the complete shared transcription.
-        let call = Nodes.Avatar.setTranscript(text: String(text.suffix(320))).identified()
+        let call = Avatar.setTranscript(text: String(text.suffix(320))).identified()
         try emit(.nodeRequest(call), input: input)
         // Close output bookkeeping after this immediate display update completes.
         try emit(.control("agent.finished"), input: input)
     }
     func presentPhase(_ phase: SpeechPhase, input: AgentInput) throws {
         let state = phase == .processing ? "processing" : phase == .speaking ? "hearing" : "listening"
-        let call = Nodes.Avatar.setVoiceState(state: state).identified()
+        let call = Avatar.setVoiceState(state: state).identified()
         try emit(.nodeRequest(call), input: input)
         try emit(.control("agent.finished"), input: input)
     }
     /// Tells the user to repeat an utterance: a toast with the notice and a transient confused face.
     func presentNotice(_ notice: SpeechRecognitionNotice, input: AgentInput) {
         do {
-            try emit(.nodeRequest(Nodes.UI.Toast.show(text: try notice.text()).identified()), input: input)
-            try emit(.nodeRequest(Nodes.Expression.express(emotion: "confused").identified()), input: input)
+            try emit(.nodeRequest(System.UI.Toast.show(text: try notice.text()).identified()), input: input)
+            try emit(.nodeRequest(System.Expression.express(emotion: "confused").identified()), input: input)
             try emit(.control("agent.finished"), input: input)
         } catch {
             reportError(error, input: input)

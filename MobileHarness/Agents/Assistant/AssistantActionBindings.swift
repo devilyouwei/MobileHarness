@@ -8,12 +8,6 @@ import Synchronization
 /// Host callbacks are installed before the worker exists. No Action holds this mutable link.
 final class AssistantActionBindings: Sendable {
     private let agent = Mutex<AssistantAgent?>(nil)
-    let speakingPolicyChanges: ActionStateChanges?
-
-    @MainActor init() {
-        speakingPolicyChanges = ActionStateChanges()
-    }
-
     func bind(_ value: AssistantAgent?) { agent.withLock { $0 = value } }
 
     func speechPublicationFailed(_ input: AgentInput, reason: String) async {
@@ -29,42 +23,27 @@ final class AssistantActionBindings: Sendable {
 }
 
 /// Scope authenticated writes to this exact worker. Never look up a replacement by role name.
-final class AssistantInvocationPorts<State: AssistantChatState>: AgentTaskPort, SpeakingPolicyAccess,
-    PeerMessageSending
-{
+final class AssistantInvocationPorts<State: AssistantChatState>: PeerMessageSending {
     private let worker: @Sendable () -> AssistantChatWorker<State>?
-    let taskChanges: ActionStateChanges?
-    let speakingPolicyChanges: ActionStateChanges?
-
     let session: String
     init(_ worker: AssistantChatWorker<State>, session: String) {
         self.session = session
         self.worker = { [weak worker] in worker }
-        taskChanges = worker.taskPublication?.changes
-        speakingPolicyChanges = worker.speakingPolicyChanges
     }
 
-    func activeTasks() async throws -> [ActiveAgentTask] {
-        guard let assistant = worker() else { throw CommunicationError.unavailableTarget }
-        return try await assistant.conversations.tasks.list(session: session)
+    func persistence(projection: ActionCapabilityDirectory?) -> OwnerPersistence {
+        var backing = OwnerPersistence(projection: projection)
+        backing.persistTasks(System.Task.States.list) { [self] session in
+            guard let assistant = worker() else { throw CommunicationError.unavailableTarget }
+            return try await assistant.conversations.tasks.list(session: session)
+        }
+        backing.changeTask = { [self] change, input in try await changeTask(change, input: input) }
+        return backing
     }
 
-    func speakingPolicy() async throws -> SpeakingPolicySnapshot {
-        guard let assistant = worker() else { throw CommunicationError.unavailableTarget }
-        return try await assistant.contextRepository.snapshot().state.speakingPolicy
-    }
-
-    func changeTask(_ change: AgentTaskChange, input: any FunctionInput) async throws {
+    func changeTask(_ change: TaskMutation, input: any FunctionInput) async throws {
         try await perform(input) { assistant, sessionID, inputID, decisionID in
             try await assistant.changeTask(change, sessionID: sessionID, inputID: inputID, decisionID: decisionID)
-        }
-    }
-
-    func setSpeaking(enabled: Bool, wakeCondition: String?, input: any FunctionInput) async throws {
-        try await perform(input) { assistant, sessionID, inputID, decisionID in
-            try await assistant.changeSpeaking(
-                enabled, wakeCondition: wakeCondition, sessionID: sessionID,
-                inputID: inputID, decisionID: decisionID)
         }
     }
 
@@ -95,14 +74,10 @@ final class AssistantInvocationPorts<State: AssistantChatState>: AgentTaskPort, 
 
 final class AssistantDependencies: AgentDependencies, GatewayDependencies {
     let prompt: PromptTree?
-    let tasks: (any AgentTaskAccess & AnyObject)?
-    let speaking: (any SpeakingPolicyAccess & AnyObject)?
     let sender: (any PeerMessageSending & AnyObject)?
 
     init<State>(prompt: PromptTree?, ports: AssistantInvocationPorts<State>?) {
         self.prompt = prompt
-        tasks = ports
-        speaking = ports
         sender = ports
     }
 }

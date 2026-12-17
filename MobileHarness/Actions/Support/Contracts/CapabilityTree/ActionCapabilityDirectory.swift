@@ -149,8 +149,14 @@ package struct InstalledActionIndex: Sendable {
 }
 
 public final class ActionCapabilityDirectory: Sendable {
+    /// Grants can retain this identity without keeping the directory or its services alive.
+    final class InstallationIdentity: Sendable {}
+    let identity = InstallationIdentity()
+
     public let root: ActionCapabilityNode
     package let generation = UUID()
+    let sharedDomain = StateDomain()
+    package func discardState() { sharedDomain.discard() }
     private let nodes: [ActionCapabilityNode]
     private let parents: [Int]
     private let required: [String: [Int]]
@@ -204,7 +210,8 @@ public final class ActionCapabilityDirectory: Sendable {
         self.parents = parents
         actionPaths = actions.map(\.path)
         installed = InstalledActionIndex(entries: members, pairedPaths: pairedPaths)
-        self.states = states
+        let domain = sharedDomain
+        self.states = try states.mapValues { try $0.installed(in: domain) }
     }
 
     public func reference(at path: String) throws -> NodeRef {
@@ -373,7 +380,7 @@ public final class ActionCapabilityDirectory: Sendable {
                 description: expose ? (node.descriptions[language] ?? node.descriptions["en"]) : nil, expanded: expose,
                 visible: visible,
                 actions: actions,
-                states: expose ? node.states.map { $0.localized(language) } : [],
+                states: expose ? node.states.map { (states[$0.declaration.path] ?? $0).localized(language) } : [],
                 instructions: expose ? (node.instructions[language] ?? node.instructions["en"]) : nil,
                 leafKind: node.leafKind,
                 children: children.map(project),

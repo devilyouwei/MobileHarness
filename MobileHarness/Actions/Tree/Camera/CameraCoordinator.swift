@@ -583,9 +583,9 @@
                 log.error("Pose pipeline failed: \(String(describing: error), privacy: .private)")
             }
         }
-        private static func displayFrame(_ frame: CameraFrame) -> UI.CameraVideoFrame {
+        private static func displayFrame(_ frame: CameraFrame) -> CameraVideoFrame {
             frame.withPixelBuffer {
-                UI.CameraVideoFrame(
+                CameraVideoFrame(
                     pixels: $0, width: frame.width, height: frame.height,
                     rotation: frame.rotation, sequence: frame.sequence, capturedAt: frame.capturedAt,
                     portraitRotation: frame.portraitRotation)
@@ -622,13 +622,13 @@
             guard let displayToken = visionDisplayToken else { throw UIContainerError.stale }
             try presentation.present(
                 frame: Self.displayFrame(frame),
-                pose: UI.PoseOverlay(
+                pose: .init(
                     sequence: overlay.sequence, timestamp: overlay.timestamp, rotation: overlay.rotation,
                     people: overlay.people.map {
-                        $0.map { UI.PoseOverlay.Joint(x: $0.x, y: $0.y, confidence: $0.confidence) }
+                        $0.map { .init(x: $0.x, y: $0.y, confidence: $0.confidence) }
                     },
                     statistics: overlay.statistics.map {
-                        UI.PoseOverlay.Statistics(
+                        .init(
                             queueMilliseconds: $0.queueMilliseconds,
                             inferenceMilliseconds: $0.inferenceMilliseconds,
                             totalMilliseconds: $0.totalMilliseconds, framesPerSecond: $0.framesPerSecond,

@@ -202,7 +202,7 @@ public final class StateStream<Value: Sendable>: AsyncSequence, Sendable {
     private let validate: @Sendable () throws -> Void
     private let initial: Value
     private let read: @Sendable () async throws -> Value
-    fileprivate init(
+    package init(
         initial: Value, observation: ActionStateObservation, validate: @escaping @Sendable () throws -> Void,
         read: @escaping @Sendable () async throws -> Value
     ) {

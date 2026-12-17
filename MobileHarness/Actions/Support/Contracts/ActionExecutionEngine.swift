@@ -77,11 +77,15 @@ public protocol ActionExecutionEngine: ActionScheduling, DirectNodeExecuting {}
 extension DirectNodeExecuting {
     package func invokeNode(
         _ request: FunctionRequest, output: NodeOutput, owner: ExecutionOwner, context: ActionExecutionContext,
-        executionID: String, attachment: (any Sendable)?, roundID: String? = nil, dependencies: ChannelBindings? = nil
+        executionID: String, attachment: (any Sendable)?, roundID: String? = nil, dependencies: ChannelBindings? = nil,
+        credential: OwnerCredential? = nil,
+        task: (@Sendable (TaskMutation, any FunctionInput) async throws -> Void)? = nil
     ) async throws -> ActionCompletion {
         var input = FunctionInvocation(
             call: request, context: context, executionID: executionID, results: output, attachment: attachment,
             executionOwner: owner, roundID: roundID)
+        input.directCredential = credential
+        input.directTask = task
         input.directBindings = dependencies
         return try await execute(input, owner: owner)
     }

@@ -294,7 +294,7 @@ func globalStateSharesCommittedValuesAcrossSessionsOnlyWithinOneInstallation() a
     var iterator = stream.makeAsyncIterator()
     #expect(try await iterator.next() == [:])
     let writer = try await host.shell.register(
-        owner: .init(endpoint: "writer", incarnation: "one", sessionID: "first"))
+        credential: host.shell.issue(for: .init(endpoint: "writer", incarnation: "one", sessionID: "first")))
     let round = try await writer.start(roundID: "write")
     let request = System.set(key: "topic", value: "相册")
     let handle = try await round.push(original.manifest.resolve(request.call))
@@ -312,7 +312,8 @@ func globalStateSharesCommittedValuesAcrossSessionsOnlyWithinOneInstallation() a
     try prompt.reset()
     let reader = try root.makePromptTree()
     let peer = try await host.shell.register(
-        owner: .init(endpoint: "assistant", incarnation: "two", sessionID: "second"), dependencies: .init(agent: reader)
+        credential: host.shell.issue(for: .init(endpoint: "assistant", incarnation: "two", sessionID: "second")),
+        dependencies: .init(agent: reader)
     )
     let frozen = try await reader.snapshot()
     #expect(frozen.markdown.contains(#""topic":"相册""#))
@@ -534,4 +535,119 @@ private func assertAppHierarchy(
     let text = try await directory.snapshot(.init(), language: "zh-Hans").markdown
     #expect(text.contains(translation.description) && text.contains(parameter))
     #expect(try directory.markdown(.init(), language: "fr").contains(action.doc))
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
+func ownerStateIsolatedAcrossChannelsPromptsAndRevocation() async throws {
+    let assembly = try BehaviorAssembly(
+        capabilityModules: [TaskActionApp(), SpeechActionApp()], rootFunctions: SystemActionApp.functions)
+    let host = ActionsContainer()
+    let other = ActionsContainer()
+    for container in [host, other] {
+        try container.configure(assembly)
+        try container.configureExecution(resources: [])
+        try container.start()
+    }
+    let shell = try host.shell
+    let owner = ExecutionOwner(endpoint: "assistant", incarnation: "one", sessionID: "s")
+    let grant = try await shell.issue(for: owner)
+    let second = try await shell.issue(for: .init(endpoint: "writer", incarnation: "two", sessionID: "s"))
+    let left = try host.root.makePromptTree(startup: [System.Task.self, Speech.self])
+    let right = try host.root.makePromptTree(startup: [System.Task.self, Speech.self])
+    let a = try await shell.register(credential: grant, dependencies: .init(agent: left))
+    let b = try await shell.register(credential: second, dependencies: .init(agent: right))
+    let foreignDirectory = try other.installedTree().directory
+    await #expect(throws: NodeError.self) {
+        try await shell.issue(for: owner, persistence: .init(projection: foreignDirectory))
+    }
+    await #expect(throws: NodeError.self) {
+        try await grant.read(System.Task.States.list, in: foreignDirectory)
+    }
+    await #expect(throws: NodeError.self) { try await other.shell.register(credential: grant) }
+    await #expect(throws: NodeError.self) { try await b.snapshot(left) }
+    let policy = Speech.States.speaking
+    let tasks = System.Task.States.list
+    let bare = try host.root.node(Speech.self)
+    #expect(try await bare.read(policy).enabled)
+    var shared = try await bare.observe(policy).makeAsyncIterator()
+    #expect(try await shared.next()?.enabled == true)
+    let observer = try b.observeState(paths: [policy.path, tasks.path])
+    var changes = try await a.observe(policy).makeAsyncIterator()
+    #expect(try await changes.next()?.enabled == true)
+    let original = try await a.snapshot(left)
+    let round = try await a.start(roundID: "private")
+    try await round.push(Speech.setSpeaking(enabled: false, wakeCondition: "shared-condition")).wait()
+    try await round.push(System.Task.update(text: "secret-task")).wait()
+    _ = try await round.push(System.set(key: "public", value: "common")).wait()
+    #expect(try await round.end().results().status == .succeeded)
+    #expect(try await changes.next()?.enabled == false)
+    #expect(try await a.read(tasks).first?.requirements == ["secret-task"])
+    #expect(try await b.read(tasks).isEmpty)
+    #expect(try await !b.read(policy).enabled)
+    #expect(try await shared.next()?.wakeCondition == "shared-condition")
+    #expect(try await other.root.node(Speech.self).read(policy).enabled)
+    #expect(try await b.read(System.States.GlobalState) == ["public": "common"])
+    #expect(observer.revision == 1)
+    let mine = try await a.snapshot(left)
+    let theirs = try await b.snapshot(right)
+    #expect(mine.markdown.contains("secret-task") && mine.markdown.contains("shared-condition"))
+    #expect(!theirs.markdown.contains("secret-task") && theirs.markdown.contains("shared-condition"))
+    #expect(!original.markdown.contains("shared-condition"))
+    #expect(try await left.snapshot().markdown.contains("shared-condition"))
+    #expect(try await !left.snapshot().markdown.contains("secret-"))
+    try await a.close()
+    #expect(try await changes.next() == nil)
+    let replacement = try await shell.register(credential: grant)
+    #expect(try await replacement.read(policy).enabled == false)
+    let subscription = try replacement.observeState(paths: [policy.path])
+    try await shell.revoke(grant)
+    #expect(subscription.isCancelled)
+    await #expect(throws: NodeError.self) { try await replacement.read(policy) }
+    await #expect(throws: NodeError.self) { try await shell.register(credential: grant) }
+    let fresh = try await shell.register(credential: shell.issue(for: owner))
+    #expect(try await !fresh.read(policy).enabled)
+    #expect(try await fresh.read(tasks).isEmpty)
+    #expect(!observer.isCancelled)
+    try await host.stop()
+    #expect(observer.isCancelled)
+    try await other.stop()
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
+func ownerStateFiltersDurableTasksBeforeReflectionAndRejectsUnscopedWrites() async throws {
+    let host = ActionsContainer()
+    try host.configure(BehaviorAssembly(capabilityModules: [TaskActionApp(), SpeechActionApp()]))
+    try host.configureExecution(resources: [])
+    try host.start()
+    let shell = try host.shell
+    let key = System.Task.States.list
+    var store = OwnerPersistence()
+    store.persistTasks(key) { session in
+        [
+            .init(id: session, agent: "writer", requirements: ["personal-" + session]),
+            .init(id: "other", agent: "assistant", requirements: ["unrelated"]),
+        ]
+    }
+    let first = try await shell.issue(
+        for: .init(endpoint: "writer", incarnation: "a", sessionID: "one"), persistence: store)
+    let second = try await shell.issue(
+        for: .init(endpoint: "writer", incarnation: "a", sessionID: "two"), persistence: store)
+    let tree = try host.root.makePromptTree(startup: [System.Task.self])
+    let a = try await shell.register(credential: first, dependencies: .init(agent: tree))
+    let b = try await shell.register(credential: second)
+    #expect(try await a.read(key).map(\.id) == ["one"])
+    #expect(try await b.read(key).map(\.id) == ["two"])
+    let markdown = try await a.snapshot(tree).markdown
+    #expect(markdown.contains("personal-one") && !markdown.contains("unrelated"))
+    let observation = try a.observeState(paths: [key.path, Speech.States.speaking.path])
+    let round = try await a.start(roundID: "scoped")
+    let denied = try await round.push(System.Task.update(text: "no writer"))
+    await #expect(throws: NodeError.self) { try await denied.wait() }
+    try await round.push(Speech.setSpeaking(enabled: true, wakeCondition: nil)).wait()
+    #expect(observation.revision == 0)
+    try await round.push(Speech.setSpeaking(enabled: false, wakeCondition: "one")).wait()
+    #expect(try await round.end().results().status == .partialFailure)
+    #expect(try await !b.read(Speech.States.speaking).enabled)
+    #expect(observation.revision == 1)
+    try await host.stop()
 }

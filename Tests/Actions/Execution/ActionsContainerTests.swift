@@ -86,42 +86,34 @@ func actionsStopReleasesCapturedServicesEvenAfterCleanupFailure(fails: Bool) asy
     }
 }
 
-private final class ChannelPolicyProbe: AgentDependencies, SpeakingPolicyAccess {
-    var speaking: (any SpeakingPolicyAccess & AnyObject)? { self }
-    let speakingPolicyChanges: ActionStateChanges?
-    @MainActor init() { speakingPolicyChanges = ActionStateChanges() }
-    func speakingPolicy() async throws -> SpeakingPolicySnapshot { .init(enabled: true, wakeCondition: nil) }
-    func setSpeaking(enabled: Bool, wakeCondition: String?, input: any FunctionInput) async throws {
-        await speakingPolicyChanges?.publish()
-    }
-}
-
 @Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
-func actionsChannelCancellationPreservesPrivateSubscriptionsUntilClose() async throws {
+func actionsChannelCancellationPreservesObservationsAndSharedEventsUntilStop() async throws {
     let host = ActionsContainer()
     try host.configure(BehaviorAssembly(capabilityModules: [SpeechActionApp()]))
     try host.configureExecution(resources: [])
     try host.start()
     let shell = try host.shell
     let owner = ExecutionOwner(endpoint: "fixture", incarnation: "one", sessionID: "test")
-    let policy = ChannelPolicyProbe()
-    let channel = try await shell.register(owner: owner, dependencies: .init(agent: policy))
+    let channel = try await shell.register(credential: shell.issue(for: owner))
     let observation = try channel.observeState(paths: [Speech.States.speaking.path])
-    var events = try channel.listen(Speech.Events.speakingChanged).makeAsyncIterator()
+    let speech = try host.root.node(Speech.self)
+    var events = try speech.listen(Speech.Events.speakingChanged).makeAsyncIterator()
     _ = try await channel.start(roundID: "cancel")
     try await channel.cancel()
     #expect(!observation.isCancelled)
-    let reused = try await shell.register(owner: owner, dependencies: .init(agent: policy))
+    let reused = try await shell.register(credential: shell.issue(for: owner))
     #expect(reused === channel)
     let round = try await reused.start(roundID: "next")
-    try await round.push(Speech.setSpeaking(enabled: true)).wait()
+    try await round.push(Speech.setSpeaking(enabled: false)).wait()
     #expect(try await round.end().results().status == .succeeded)
     #expect(observation.revision == 1)
-    #expect(try await events.next()?.enabled == true)
+    #expect(try await events.next()?.enabled == false)
     try await channel.close()
     #expect(observation.isCancelled)
-    #expect(try await events.next() == nil)
+    try await speech.call(Speech.setSpeaking(enabled: true))
+    #expect(try await events.next()?.enabled == true)
     try await host.stop()
+    #expect(try await events.next() == nil)
 }
 private func containerInput(_ parameters: [String: String] = [:], path: ActionIdentifier = containerPath)
     -> FunctionInvocation
@@ -512,7 +504,7 @@ private func engineJob(id: String = UUID().uuidString, parameters: [String: Stri
     weak let directory: ActionCapabilityDirectory? = try harness.root.installedTree().directory
     let job = try engineJob(id: "incoming")
     let owner = try #require(job.owner)
-    let channel = try await shell.register(owner: owner)
+    let channel = try await shell.register(credential: shell.issue(for: owner))
     let round = try await channel.start(
         roundID: "business-round", context: job.envelope.context, batchID: UUID().uuidString)
     let request = try ScheduledAction(
@@ -528,7 +520,7 @@ private func engineJob(id: String = UUID().uuidString, parameters: [String: Stri
     #expect(directory == nil)
     #expect(try await settled.results().executions.map(\.executionID) == [request.executionID])
     await #expect(throws: NodeError.self) { try await channel.start(roundID: "after-stop") }
-    await #expect(throws: NodeError.self) { try await shell.register(owner: owner) }
+    await #expect(throws: NodeError.self) { try await shell.register(credential: shell.issue(for: owner)) }
 }
 
 @Test(.actionCatalog) @MainActor func directDispatcherChecksOwnerBeforePreparing() async throws {

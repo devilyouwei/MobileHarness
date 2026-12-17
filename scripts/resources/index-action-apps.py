@@ -93,15 +93,20 @@ def generate(tree, sources=None, prompt_sources=()):
             if unknown or '[[' in rest or ']]' in rest:
                 raise ValueError(f'Invalid workflow references in {scope} ({language}): {sorted(unknown)}')
     factories = ', '.join(f'{owner}.Requests.path: {owner}.Requests.self' for _, owner in sorted(owners.items()))
-    aliases = ['public enum Nodes {}']
+    aliases = []
+    if 'System' in owners:
+        aliases.append(f'public typealias System = {owners["System"]}.Requests')
     for path, owner in sorted(owners.items()):
+        if path == 'System':
+            continue
         parent, _, leaf = path.rpartition('.')
         if parent and parent not in owners:
             raise ValueError(f'Missing Node parent: {parent}')
-        namespace = owners[parent] + '.Requests' if parent else 'Nodes'
+        namespace = owners[parent] + '.Requests' if parent else 'System'
         aliases.append(f'extension {namespace} {{ public typealias {leaf} = {owner}.Requests }}')
-        if path in ('Speech', 'System'):
-            aliases.append(f'public typealias {path} = Nodes.{path}')
+        # Keep Swift concurrency's Task available without qualification.
+        if not parent and leaf != 'Task':
+            aliases.append(f'public typealias {leaf} = System.{leaf}')
     return ('// Generated from Actions/Tree and Actions/Support/Shell prompts.\nimport FunctionContracts\n'
             'enum CompiledAppIndex {\n'
             f'    static let namespaces: [String: any NodeNamespace.Type] = [{factories or ":"}]\n'

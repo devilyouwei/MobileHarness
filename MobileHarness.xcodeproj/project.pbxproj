@@ -632,6 +632,7 @@
 		EDB0C02FA336453D19103ADF /* MobileHarness/Agents/Support/Communication/AgentPeerTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Support/Communication/AgentPeerTransport.swift; sourceTree = SOURCE_ROOT; };
 		EE23B785F7C19A6ED2439CBA /* MobileHarness/Actions/Support/Contracts/ActionDeclaration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/ActionDeclaration.swift; sourceTree = SOURCE_ROOT; };
 		0EDFF798B6AB8C8D2E82CA21 /* MobileHarness/Actions/Support/Contracts/ActionStateSchema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/ActionStateSchema.swift; sourceTree = SOURCE_ROOT; };
+		C839C2E5DE9A4AE8A6CE428F /* MobileHarness/Actions/Support/Contracts/ManagedState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/ManagedState.swift; sourceTree = SOURCE_ROOT; };
 		AC7100000000000000000001 /* MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCapabilityDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCapabilityDirectory.swift; sourceTree = SOURCE_ROOT; };
 		21086B21E5FF3DF4B4D0E1E3 /* MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCallManifest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCallManifest.swift; sourceTree = SOURCE_ROOT; };
 		AD3CEE20428EA76858B419CF /* MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCapabilityNode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCapabilityNode.swift; sourceTree = SOURCE_ROOT; };
@@ -2393,6 +2394,7 @@
 				A3C37ECA2DD89446E9CE8B1E /* MobileHarness/Actions/Support/Contracts/ActionCompletion.swift */,
 				EE23B785F7C19A6ED2439CBA /* MobileHarness/Actions/Support/Contracts/ActionDeclaration.swift */,
 				0EDFF798B6AB8C8D2E82CA21 /* MobileHarness/Actions/Support/Contracts/ActionStateSchema.swift */,
+				C839C2E5DE9A4AE8A6CE428F /* MobileHarness/Actions/Support/Contracts/ManagedState.swift */,
 				24C15C6E3E1E85259AF3713A /* MobileHarness/Actions/Support/Contracts/ActionStateObservation.swift */,
 				1B13F83AA0754AC48E7A0021 /* MobileHarness/Actions/Support/Contracts/NodeClient.swift */,
 				1B13F83AA0754AC48E7A0022 /* MobileHarness/Actions/Support/Contracts/ActionShell.swift */,

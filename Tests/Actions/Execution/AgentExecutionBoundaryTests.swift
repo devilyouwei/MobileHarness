@@ -239,7 +239,7 @@ func directExecutionAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: B
     stream.continuation.finish()
     let execution = harness.execution
     let shell = ActionShell(engine: execution, revision: UUID())
-    let channel = try await shell.register(owner: owner)
+    let channel = try await shell.register(credential: shell.issue(for: owner))
     let handle = try await channel.start(
         roundID: round, context: action.envelope.context, batchID: ExecutionScope.batchID(forRound: round))
     try await AssistantGenerationTransport.consume(stream.stream, publicationChannels: [:]) { envelope in
@@ -336,7 +336,7 @@ func directCallCanOutliveAnActionRoundWithoutJoiningItsLedger() async throws {
     let owner = try #require(job.owner)
     let context = job.envelope.context
     let shell = ActionShell(engine: harness.execution, revision: UUID())
-    let channel = try await shell.register(owner: owner)
+    let channel = try await shell.register(credential: shell.issue(for: owner))
     let round = try await channel.start(roundID: "correlation")
     let call = NodeInvocation(id: "native", fixturePath: gatewayPath.description)
     let execution = harness.execution
