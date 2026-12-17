@@ -21,7 +21,7 @@ struct WriterDelegationState: Sendable {
     var enteredWorkspaceID: String?
     /// The workspace this delegation most recently opened or created, reported with its events.
     var lastWorkspaceID: String?
-    /// Set only after Task.update commits for this execution.
+    /// Set only after AgentTask.update commits for this execution.
     private(set) var taskWorkspaceID: String?
     private(set) var recordedRevisionCount = 0
     private var registering = false
@@ -75,7 +75,7 @@ extension WriterAgent: DirectDependenciesProviding, OwnerStateConsumer {
     func bindStateAccess(_ access: OwnerStateAccess) { stateAccess = access }
     func persistence(session: String) -> OwnerPersistence {
         var backing = OwnerPersistence(projection: capabilityTree.directory)
-        backing.persistTasks(System.Task.States.list) { [tasks] session in
+        backing.persistTasks(AgentTask.States.list) { [tasks] session in
             try await tasks.list(session: session)
         }
         return backing

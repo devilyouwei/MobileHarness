@@ -100,12 +100,12 @@ extension WriterAgent {
                 context: ["command": call.name, "validationCode": "invalidParameters", "executed": "false"])
         }
         switch resolved.path {
-        case "Task.update", "send":
+        case "AgentTask.update", "send":
             let receipt = try await invokeTool(resolved, command: call.name, input: input)
             return .observation(receipt)
-        case "Task.finish", "Task.cancel":
+        case "AgentTask.finish", "AgentTask.cancel":
             _ = try await invokeTool(resolved, command: call.name, input: input)
-            return .finished(resolved.arguments[resolved.path == "Task.cancel" ? "reason" : "summary"] ?? "")
+            return .finished(resolved.arguments[resolved.path == "AgentTask.cancel" ? "reason" : "summary"] ?? "")
         case editingBackend.path("publishWorkspace"), editingBackend.path("saveWorkspace"):
             await preview.settle()
             let latest = await sampleWorkspaces()

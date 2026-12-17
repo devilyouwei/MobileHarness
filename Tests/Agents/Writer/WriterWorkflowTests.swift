@@ -755,7 +755,7 @@ private actor WriterAmendmentProbe {
         }
         return .init(
             layer: .editing(workspaceID: "workspace_9"), domain: "editing:workspace_9",
-            message: "Task.list", fingerprint: "same-files")
+            message: "AgentTask.list", fingerprint: "same-files")
     }
 
     func take() -> [String] {
@@ -957,7 +957,7 @@ func writerRollingHistoryRetainsTheAssignmentAndWholeToolGroups(language: String
             execute: { $0.name == "finish" ? .finished("Done") : .observation("Read \($0.id)") },
             append: { _, _ in }, complete: { _ in "" }, abort: { _ in }, refresh: {}, editingObservation: nil,
             observe: {
-                .init(layer: .editing(workspaceID: nil), domain: "editing", message: "Task.list\n" + correction)
+                .init(layer: .editing(workspaceID: nil), domain: "editing", message: "AgentTask.list\n" + correction)
             })
         _ = try await WriterControlLoop(model: model).run(
             goal: original, followUps: [edit, edit, correction], scope: "rolling", tools: tools)
@@ -973,7 +973,7 @@ func writerRollingHistoryRetainsTheAssignmentAndWholeToolGroups(language: String
         #expect(!last.messages.contains { $0.role == .user })
         #expect(last.messages.last?.role == .system)
         let tail = try #require(last.messages.last?.content)
-        #expect(tail.contains("Task.list") && tail.contains(correction))
+        #expect(tail.contains("AgentTask.list") && tail.contains(correction))
         #expect(!tail.contains("originalRequest") && !tail.contains(edit))
         let ids = last.messages.flatMap(\.toolCalls).map(\.id)
         #expect(ids == last.messages.compactMap(\.toolCallID))

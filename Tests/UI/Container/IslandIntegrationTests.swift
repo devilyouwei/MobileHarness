@@ -370,7 +370,7 @@ private actor WriterIslandPublicationProbe {
     let state = IslandState()
     state.setAvailable(true)
     let failures = AgentRuntimeLogWorkflow()
-    let presentation = TaskPresentation(island: state, failures: failures)
+    let presentation = AgentTaskPresentation(island: state, failures: failures)
     var tasks = TaskActivity()
     tasks = TaskActivity(tasks: [.init(id: "task_1", agent: "assistant", requirements: ["Assistant 独立前台目标"])])
     presentation.submit(tasks)

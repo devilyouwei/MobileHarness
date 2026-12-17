@@ -1,11 +1,11 @@
 import Foundation
 import FunctionContracts
 
-@Node(path: "Task", doc: "Task")
-public final class TaskActionApp: CapabilityModule, CompiledActionApp {
+@Node(path: "AgentTask", doc: "AgentTask")
+public final class AgentTaskActionApp: CapabilityModule, CompiledActionApp {
     public init() {}
     static func bind() -> ActionAppBinding {
-        .init(TaskActionApp.self, [TaskActionApp()])
+        .init(AgentTaskActionApp.self, [AgentTaskActionApp()])
     }
 
     public var definitions: [ActionFunction] { nodeFunctions }

@@ -18,9 +18,9 @@ public struct TaskActivity: Sendable {
 
 /// A single producer slot reflects the active tasks of the current session.
 @MainActor
-final class TaskPresentation {
+final class AgentTaskPresentation {
     private let island: IslandState
-    private let owner = "Task.list"
+    private let owner = "AgentTask.list"
     private var pending: (id: UUID, content: IslandContent?)?
     private var worker: Task<Void, Never>?
     private var stopped = false
@@ -53,7 +53,7 @@ final class TaskPresentation {
                 if failureText != message {
                     failureText = message
                     failures.recordFailure(
-                        title: "Task progress", source: "Task", message: message, failureCode: nil, context: nil)
+                        title: "Task progress", source: "AgentTask", message: message, failureCode: nil, context: nil)
                 }
                 do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
             }

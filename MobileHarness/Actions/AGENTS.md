@@ -8,7 +8,7 @@ Read the [repository rules](../../AGENTS.md), [module design](README.md) and the
 | --- | --- |
 | Module root and [Composition](Composition) | Execution root, explicit bindings, business services and public ports |
 | [Support](Support/README.md) | Neutral function contracts, typed [injection](Support/Injection/README.md), invocation adapters, scheduling, resources and result ledger |
-| [Camera](Tree/Camera/README.md), [Speech](Tree/Speech/README.md) and [Task](Tree/Task/README.md) | Camera transactions, media disposition, speech policy/playback/listening, shared agent task lifecycle and progress |
+| [Camera](Tree/Camera/README.md), [Speech](Tree/Speech/README.md) and [AgentTask](Tree/AgentTask/README.md) | Camera transactions, media disposition, speech policy/playback/listening, shared agent task lifecycle and progress |
 | [NexArm](Tree/NexArm/README.md) and [Bluetooth](Tree/Settings/Bluetooth/README.md) | Arm operations and feedback, peripheral discovery and connections |
 | [UI](Tree/UI/README.md) and [Web](Tree/Web/README.md) | Generic Home GUI operations, web interaction and capture |
 | [Expression](Tree/Expression/README.md), [Avatar](Tree/Avatar/README.md), [Device](Tree/Device/README.md), [Settings](Tree/Settings/README.md) | Independent expressions, conversational presentation, local host facts and native settings |

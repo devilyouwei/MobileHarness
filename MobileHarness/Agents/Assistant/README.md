@@ -93,11 +93,11 @@ The Assistant prepares one Actions publication per decision. Its XML registry sh
 
 ## Prompt ownership and localization
 
-Role instructions, input and output protocols and the Shell guide define the stable policy. The current Actions projection contributes selected instructions, State and media. The audience list describes available peers. Task.list reflects only this Assistant’s current work through the verified credential.
+Role instructions, input and output protocols and the Shell guide define the stable policy. The current Actions projection contributes selected instructions, State and media. The audience list describes available peers. AgentTask.list reflects only this Assistant’s current work through the verified credential.
 
 ## State and goal lifecycle
 
-Assistant binds its session and validates the live input before writing its own task. Changes publish the committed list. A reply interruption leaves active work available. Task.finish records the result. Task.cancel records the caller’s reason. Runtime failures remain distinct. History uses the latest ten dispatched requests in order, without summary folding.
+Assistant binds its session and validates the live input before writing its own task. Changes publish the committed list. A reply interruption leaves active work available. AgentTask.finish records the result. AgentTask.cancel records the caller’s reason. Runtime failures remain distinct. History uses the latest ten dispatched requests in order, without summary folding.
 
 ## Delegation and peer facts
 
@@ -111,7 +111,7 @@ Full-duplex Writer reports update control state and wake speaking in the origina
 
 ## Results, history and continuation
 
-AssistantHistoryProjection selects the latest ten complete history blocks. Completed resolved native calls retain paired provider messages. Failed/interrupted/unresolved requests become textual evidence. Task completion leaves the ordered window intact. Active requirements come from Task.list even when the original input ages out.
+AssistantHistoryProjection selects the latest ten complete history blocks. Completed resolved native calls retain paired provider messages. Failed/interrupted/unresolved requests become textual evidence. Task completion leaves the ordered window intact. Active requirements come from AgentTask.list even when the original input ages out.
 
 Input admission and read-token/begin history operations use the short admission gate. Model generation and effects run outside it. Preparing/queueing a request retains awaitingModel/awaitingDispatch state in memory; onDispatch creates the actual Message and writes complete batch/coordination metadata. Non-HTTP producers follow the same dispatch/evidence contract. Deltas, retention counters and queues remain in memory; complete messages and real terminal outcomes checkpoint at their boundaries. Failed persistence blocks dependent steps. Restart marks interrupted work and never replays effects.
 

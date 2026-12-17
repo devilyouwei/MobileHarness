@@ -16,7 +16,7 @@ Pause belongs to the role. An individual request can be cancelled or completed. 
 
 ### Completion and retirement
 
-A running request may enter cancelling when the requester asks to stop. Terminal execution states are completed, failed, cancelled and interrupted. Cancellation acknowledges an authenticated stop request or the model’s explicit Task.cancel(reason:). Interruption covers lifecycle loss or process recovery and may leave partial effects. Report interruption through the failed transport status. Clients should inspect workspace evidence before retrying.
+A running request may enter cancelling when the requester asks to stop. Terminal execution states are completed, failed, cancelled and interrupted. Cancellation acknowledges an authenticated stop request or the model’s explicit AgentTask.cancel(reason:). Interruption covers lifecycle loss or process recovery and may leave partial effects. Report interruption through the failed transport status. Clients should inspect workspace evidence before retrying.
 
 Persist completion once. Guard repeated and competing commits with the stored run state and completion marker. Keep the execution slot occupied until retirement succeeds. The single-writer index covers pending and failed retirement. A busy rejection acquires no grant. Record cleanup failures independently from the committed model result. On restart, mark abandoned running or cancelling scopes interrupted, release stale grants and fail abandoned active tasks with a reason. Never replay a user-facing report during recovery.
 

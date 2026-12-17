@@ -10,7 +10,7 @@ try await round.push(System.load(path: "Camera"))
 let results = try await round.end().results()
 ```
 
-The trusted host obtains an OwnerCredential from the Shell after verifying the live producer and session. A provider cannot grant access to another owner’s values. [Dependencies](Dependencies.swift) groups AgentDependencies and GatewayDependencies with optional, default-nil services. A prompt-only host can pass its PromptTree as the agent provider. Reuse requires identical underlying references.
+The trusted host obtains an OwnerCredential from the container’s registry after verifying the live producer and session. A provider cannot grant access to another owner’s values. [Dependencies](Dependencies.swift) groups AgentDependencies and GatewayDependencies with optional, default-nil services. A prompt-only host can pass its PromptTree as the agent provider. Reuse requires identical underlying references.
 
 [ChannelState](ChannelState.swift) connects a registered prompt to its lease. The [Shell](../Contracts/ActionShell.swift) resolves typed reads and observations through the credential. Call `channel.snapshot(prompt)` for prompt reflection. A verified host can sample before opening a round. [Managed State](../Contracts/ManagedState.swift) supplies the invocation context to generated handlers without an injection path. System set and unset use the shared domain even without a prompt.
 

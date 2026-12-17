@@ -121,10 +121,10 @@ extension WriterAgent {
         if layer.isEditing {
             guard let stateAccess else { throw CommunicationError.unauthorized }
             let access = try await stateAccess.credential(input.sessionID)
-            let list = try await access.read(System.Task.States.list, in: capabilityTree.directory)
+            let list = try await access.read(AgentTask.States.list, in: capabilityTree.directory)
             facts.append(
                 (
-                    System.Task.States.list.path.description,
+                    AgentTask.States.list.path.description,
                     try JSONEncoder().encode(list)
                 ))
         }

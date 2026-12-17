@@ -15,7 +15,7 @@ Agents keeps workflow data and history in role repositories. AgentPromptRegistry
 
 ## Prompt selection
 
-Role workflows read shared State through typed Nodes. During publication, AgentPromptRegistry passes a verified Shell credential to PromptTree so Task.list resolves in the owner’s domain. Speech.speaking and Speech.listening resolve in the shared installation. The publication retains no service references. Prompt selection controls publication only. Package fixtures can inspect the underlying directory.
+Role workflows read shared State through typed Nodes. During publication, AgentPromptRegistry passes a verified container credential to PromptTree so AgentTask.list resolves in the owner’s domain. Speech.speaking and Speech.listening resolve in the shared installation. The publication retains no service references. Prompt selection controls publication only. Package fixtures can inspect the underlying directory.
 
 AgentPromptRegistry.tree returns the live PromptTree for a role and session generation. The authenticated producer supplies its binding when the router opens the root Channel. Load and unload commit to that instance. System set and unset execute on the installed root. Closing or replacing the role invalidates its old tree and publications without invalidating other roles or shared Nodes.
 
@@ -47,7 +47,7 @@ A role credits a model call only when its original publication presented the Act
 
 Assistant binds the visible declarations and shares the installation’s Action index through the publication view. The original model output carries a lightweight ModelAccess with the publication identity, canonical Action and a weak registry reference. AgentOutputRouter checks the producer and active round before applying the report to the role’s PromptTree in order with System commands. PromptTree discards superseded references. Known paths load their owning Node even on argument rejection. Candidate validation precedes commit. The frozen request, native grants and execution checks remain unchanged. No extra State sampling or synthetic load result occurs. Assistant samples the publication once and passes the snapshot to AgentChatContextBuilder.actionTreeProjection. Chat converts State media to provider inputs and returns the corresponding manifest. Writer uses a fixed Tool projection and reads workspace States on the installed Editor and Web Nodes.
 
-Diagnostics walks only visible children of the existing role view without publishing a request, advancing retention or rendering Markdown. Each mounted State runs once per refresh, including GlobalState and media. The [Shell credential](../../../Actions/Support/Contracts/ActionShell.swift) authorizes Task.list. Diagnostics and publication read shared Speech State from the same installation. A session change, changed revision, retired tree or cancellation invalidates the refresh.
+Diagnostics walks only visible children of the existing role view without publishing a request, advancing retention or rendering Markdown. Each mounted State runs once per refresh, including GlobalState and media. The [owner credential](../../../Actions/Support/Contracts/ManagedState.swift) authorizes AgentTask.list. Diagnostics and publication read shared Speech State from the same installation. A session change, changed revision, retired tree or cancellation invalidates the refresh.
 
 ## Private evidence
 

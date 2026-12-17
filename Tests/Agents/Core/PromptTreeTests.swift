@@ -621,9 +621,9 @@ private actor ContextReadCounter {
     let system = try host.root
     let shell = try host.shell
     await #expect(throws: ActionExecutionError.invalidInvocation) {
-        try await shell.register(credential: shell.issue(for: owner), dependencies: .init(agent: second))
+        try await shell.register(credential: host.owners.issue(for: owner), dependencies: .init(agent: second))
     }
-    let channel = try await shell.register(credential: shell.issue(for: owner), dependencies: .init(agent: first))
+    let channel = try await shell.register(credential: host.owners.issue(for: owner), dependencies: .init(agent: first))
     let before = try first.node()
     let manifest = try ActionTreePrompt(view: before).manifest
     let round = try await channel.start(roundID: "mutate")

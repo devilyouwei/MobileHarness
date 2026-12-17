@@ -171,7 +171,7 @@ Freeze the outer tool declarations and their executable manifest for each Worksp
 | `send` | System.send | Required strings `agent_id` and `text`. | Address the authenticated requester. To wait after a question, return a turn without tool calls. A follow-up enters as a user message. |
 
 
-Both layers expose `update`, `finish` and `cancel` through [Task](../../../MobileHarness/Actions/Tree/Task/README.md). The editing layer uses [Workspace.render](../../../MobileHarness/Actions/Tree/Workspace/README.md) and, with Vim, `Vim.prepareInsert` under the alias `generateInsert`.
+Both layers expose `update`, `finish` and `cancel` through [AgentTask](../../../MobileHarness/Actions/Tree/AgentTask/README.md). The editing layer uses [Workspace.render](../../../MobileHarness/Actions/Tree/Workspace/README.md) and, with Vim, `Vim.prepareInsert` under the alias `generateInsert`.
 
 The native parameter schemas use closed objects. The table above defines the localized tool descriptions and execution constraints. The following are the proposed provider-neutral parameter objects, keyed by tool alias.
 

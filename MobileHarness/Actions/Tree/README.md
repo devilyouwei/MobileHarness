@@ -19,8 +19,8 @@ System ("")
 ├── wait         [scheduled action]
 ├── send         [scheduled action, requires a peer messaging port]
 ├── GlobalState  [shared state]
-└── Album, Editor, Avatar, Camera, Device, Diagnostics, Expression,
-    History, NexArm, Settings, Speech, Task, UI, Vim, Vision, Web, Workspace  [direct App nodes when bound]
+└── AgentTask, Album, Editor, Avatar, Camera, Device, Diagnostics, Expression,
+    History, NexArm, Settings, Speech, UI, Vim, Vision, Web, Workspace  [direct App nodes when bound]
 ```
 
 | Command | Observable effect |
@@ -46,7 +46,7 @@ Use this Node as the root example: constructor-injected services, computed State
 
 ## App capability tree
 
-The Swift namespace begins at `System`. The index attaches each App to that root and each child to its declared parent. `System.Speech.Playback` and `Speech.Playback` identify the same type. Only first-level Apps have short aliases. Always qualify `System.Task` to leave Swift concurrency’s `Task` available. Use `System.UI` when a module or local symbol could make the short name ambiguous.
+The Swift namespace begins at `System`. The index attaches each App to that root and each child to its declared parent. `System.Speech.Playback` and `Speech.Playback` identify the same type. Only first-level Apps have short aliases. `AgentTask` and `System.AgentTask` leave Swift concurrency’s `Task` available. Use `System.UI` when a module or local symbol could make the short name ambiguous.
 
 The root has an empty wire path. Swift qualification never changes XML, Tool names or State keys.
 
@@ -54,8 +54,8 @@ The root has an empty wire path. Swift qualification never changes XML, Tool nam
 | --- | --- |
 | `System.wait(time: 0.5)` | `wait` |
 | `System.Speech.Playback.setVolume(volume: 0.8)` or `Speech.Playback.setVolume(volume: 0.8)` | `Speech.Playback.setVolume` |
-| `System.Task.update(text: "Review")` | `Task.update` |
-| `System.Task.States.list` | `Task.list` |
+| `System.AgentTask.update(text: "Review")` | `AgentTask.update` |
+| `System.AgentTask.States.list` | `AgentTask.list` |
 
 Read each address from its App down to its leaf, for example `Editor.Files.viewLines`. The diagram follows the compiled App entries and their explicit child definitions. The permanent root also has its own [System members](#root-capability-tree).
 
@@ -74,6 +74,11 @@ System ("")
 ├── wait         [action]
 ├── send         [action, requires a peer messaging port]
 ├── GlobalState  [state]
+├── AgentTask
+│   ├── cancel  [action]
+│   ├── finish  [action]
+│   ├── list  [state]
+│   └── update  [action]
 ├── Album
 │   ├── back  [action]
 │   ├── catalog  [state]
@@ -297,10 +302,6 @@ System ("")
 │   ├── status  [state]
 │   ├── statusChanged  [event]
 │   └── update  [host]
-├── Task
-│   ├── update  [action]
-│   ├── list  [state]
-│   └── finish  [action]
 ├── UI
 │   ├── Island
 │   │   ├── current  [state]
@@ -395,13 +396,13 @@ System ("")
 
 ## Ownership and source layout
 
-[Task](Task/README.md) owns the shared task contract. System.send carries questions and reports. [Workspace](Workspace/README.md) coordinates editing and rendering services for authorized assignments.
+[AgentTask](AgentTask/README.md) owns the shared task contract. System.send carries questions and reports. [Workspace](Workspace/README.md) coordinates editing and rendering services for authorized assignments.
 
 The Tree root owns SystemActions.swift, SystemActionApp.swift, the System send port and Resources/. Domain ports used by the host live with the Node that defines their meaning. Package.swift selects these files for FunctionContracts so callers retain the same import. Each shipped child Node has a directory matching its declared path, including [Speech.Playback](Speech/Playback/) and [Speech.Detection](Speech/Detection/). Shared App services live at the App directory root. Editor and Vim each retain a Files child for file operations; Settings groups Bluetooth, Models and Provider into three independently loadable children. Album has one public Node and owns its native views in a private Presentation directory. The entry class co-locates annotated Action and State methods, their local names and injected implementation dependencies. Commands.swift files implement grouped operations. Readings.swift files read native/business observations and define reflected value structures. Other files own business lifetimes, media, resource arbitration and native adapters. Source filenames carry no runtime identity.
 
 The App root delegates to the same implementation service instances used by native callers. Ordinary services have no @Node, @Action or member @State declarations and no duplicate function catalogs. Reflected fact structures may use @State(fields:) in their owning files. Splitting implementation never requires another model-visible path component.
 
-[Album](Album/README.md), [Camera](Camera/README.md), [Web](Web/README.md), [Editor](Editor/README.md), [Vim](Vim/README.md), [History](History/README.md), [Speech](Speech/README.md), [Task](Task/README.md) and [NexArm](NexArm/README.md) own their business operations. [Expression](Expression/README.md) owns independent expression effects. [Avatar](Avatar/README.md) owns captions, gaze, voice indicators and feedback. [UI](UI/README.md) owns generic GUI operations. [Device](Device/README.md) owns native host State, [Diagnostics](Diagnostics/README.md) owns operational State, and [Settings](Settings/README.md) owns native configuration, safe observation and its [Bluetooth child](Settings/Bluetooth/README.md).
+[Album](Album/README.md), [Camera](Camera/README.md), [Web](Web/README.md), [Editor](Editor/README.md), [Vim](Vim/README.md), [History](History/README.md), [Speech](Speech/README.md), [AgentTask](AgentTask/README.md) and [NexArm](NexArm/README.md) own their business operations. [Expression](Expression/README.md) owns independent expression effects. [Avatar](Avatar/README.md) owns captions, gaze, voice indicators and feedback. [UI](UI/README.md) owns generic GUI operations. [Device](Device/README.md) owns native host State, [Diagnostics](Diagnostics/README.md) owns operational State, and [Settings](Settings/README.md) owns native configuration, safe observation and its [Bluetooth child](Settings/Bluetooth/README.md).
 
 ## Declaration and binding
 
@@ -430,12 +431,12 @@ Editor/
       Editor.Files.xcstrings
       Instructions.en.md
       Instructions.zh-Hans.md
-Task/
-  TaskActionApp.swift
-  TaskTypes.swift
-  TaskPresentation.swift
+AgentTask/
+  AgentTaskActionApp.swift
+  AgentTaskTypes.swift
+  AgentTaskPresentation.swift
   Resources/
-    Task.xcstrings
+    AgentTask.xcstrings
     Instructions.en.md
     Instructions.zh-Hans.md
 ```
@@ -448,6 +449,6 @@ The resource packager recursively finds catalogs and emits language-specific Fou
 
 A Node may provide Resources/Instructions.en.md and Resources/Instructions.zh-Hans.md when sequencing, State interpretation across operations or lifecycle guidance adds value beyond atomic descriptions. Both files start with the same explicit path header, for example `<!-- path: Editor.Files -->`; System uses an empty path. Filenames require an explicit language. The indexer validates nonempty bodies and unique path/language pairs, removes the header and generates localized workflow text. It scans recursively rather than inferring ownership from folders.
 
-Loading a Node selects only the requested language's guide, falling back to English. Child guides appear only when that child is loaded. A Node without a guide emits no Instructions section; whitespace-only supplied text is also omitted by reflection. No empty placeholder guide is needed. Device, Diagnostics and Settings root rely on localized Node/State explanations and have no workflow guide. [Editor.Files](Editor/Files/Resources/), [Settings.Bluetooth](Settings/Bluetooth/Resources/) and [Task](Task/Resources/) own their guides separately from parent Nodes.
+Loading a Node selects only the requested language's guide, falling back to English. Child guides appear only when that child is loaded. A Node without a guide emits no Instructions section; whitespace-only supplied text is also omitted by reflection. No empty placeholder guide is needed. Device, Diagnostics and Settings root rely on localized Node/State explanations and have no workflow guide. [Editor.Files](Editor/Files/Resources/), [Settings.Bluetooth](Settings/Bluetooth/Resources/) and [AgentTask](AgentTask/Resources/) own their guides separately from parent Nodes.
 
 Guides teach tasks rather than repeat parameter catalogs. Follow the [authoring rules](../AGENTS.md#writing-workflow-instructions): explain prerequisites, protocol-neutral steps with canonical Action references, receipt-dependent transitions, relevant States, completion evidence and useful failure recovery. Keep bilingual workflows equivalent and identifiers unchanged. Provider request assembly and model-specific media encoding remain outside these resources.

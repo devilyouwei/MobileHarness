@@ -30,17 +30,21 @@ class ActionAppIndexTests(unittest.TestCase):
         self.put('Speech.swift', '@Node(path: "Speech", doc: "Speech")\npublic final class Voice {}')
         self.put('Editor.swift', '@Node(path: "Editor", doc: "Editor")\npublic final class EditorRoot {}')
         self.put('Files.swift', '@Node(path: "Editor.Files", doc: "Editor.Files")\npublic final class FilesNode {}')
-        self.put('Task.swift', '@Node(path: "Task", doc: "Task")\npublic final class Tasks {}')
+        self.put('AgentTask.swift', '@Node(path: "AgentTask", doc: "AgentTask")\npublic final class Tasks {}')
         code = generate(self.tree)
         self.assertIn('public typealias System = Root.Requests', code)
-        self.assertIn('extension System { public typealias Task = Tasks.Requests }', code)
+        self.assertIn('extension System { public typealias AgentTask = Tasks.Requests }', code)
         self.assertIn('extension System { public typealias Speech = Voice.Requests }', code)
         self.assertIn('public typealias Speech = System.Speech', code)
         self.assertIn('public typealias Editor = System.Editor', code)
+        self.assertIn('public typealias AgentTask = System.AgentTask', code)
         self.assertIn('extension EditorRoot.Requests { public typealias Files = FilesNode.Requests }', code)
         self.assertNotRegex(code, r'(?m)^public typealias (Task|Files) =')
         self.assertNotIn('enum Nodes', code)
         self.assertNotIn('System.System', code)
+        self.put('Task.swift', '@Node(path: "Task", doc: "Task")\npublic final class UnsafeName {}')
+        with self.assertRaisesRegex(ValueError, 'Reserved Swift Task'):
+            generate(self.tree)
 
     def setUp(self):
         temp = TemporaryDirectory()

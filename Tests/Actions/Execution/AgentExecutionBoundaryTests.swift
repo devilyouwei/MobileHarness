@@ -238,8 +238,9 @@ func directExecutionAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: B
     }
     stream.continuation.finish()
     let execution = harness.execution
-    let shell = ActionShell(engine: execution, revision: UUID())
-    let channel = try await shell.register(credential: shell.issue(for: owner))
+    let owners = OwnerRegistry()
+    let shell = ActionShell(engine: execution, revision: UUID(), owners: owners)
+    let channel = try await shell.register(credential: owners.issue(for: owner))
     let handle = try await channel.start(
         roundID: round, context: action.envelope.context, batchID: ExecutionScope.batchID(forRound: round))
     try await AssistantGenerationTransport.consume(stream.stream, publicationChannels: [:]) { envelope in
@@ -335,8 +336,9 @@ func directCallCanOutliveAnActionRoundWithoutJoiningItsLedger() async throws {
     let job = try gatewayJob(id: "input")
     let owner = try #require(job.owner)
     let context = job.envelope.context
-    let shell = ActionShell(engine: harness.execution, revision: UUID())
-    let channel = try await shell.register(credential: shell.issue(for: owner))
+    let owners = OwnerRegistry()
+    let shell = ActionShell(engine: harness.execution, revision: UUID(), owners: owners)
+    let channel = try await shell.register(credential: owners.issue(for: owner))
     let round = try await channel.start(roundID: "correlation")
     let call = NodeInvocation(id: "native", fixturePath: gatewayPath.description)
     let execution = harness.execution
@@ -573,6 +575,47 @@ func visionSessionCallsPresentationToolsAfterCameraRequestReturns() async throws
     try await actions.stop()
     #expect(await poseCalls.count == 1)
     #expect(await gazeCalls.count == 1)
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
+func ownerStateRejectsStopDuringPersistenceLookupWithoutShell() async throws {
+    actor Consumer: Agent, OwnerStateConsumer {
+        nonisolated let descriptor = AgentDescriptor(
+            category: .cognition, id: .writer, name: "Owner fixture", inputs: [], outputs: [])
+        nonisolated let outputs = AsyncStream<OutputEnvelope> { $0.finish() }
+        private(set) var access: OwnerStateAccess?
+        var duringLookup: (@Sendable () async -> Void)?
+
+        func bindStateAccess(_ access: OwnerStateAccess) { self.access = access }
+        func stopOnLookup(_ manager: AgentManager) { duringLookup = { await manager.stopAll() } }
+        func persistence(session: String) async -> OwnerPersistence {
+            await duringLookup?()
+            return .init()
+        }
+        func start() {}
+        func pause() {}
+        func resume() {}
+        func stop() { duringLookup = nil }
+        func status() -> AgentStatus { .init(lifecycle: .running, queuedInputs: 0, processedInputs: 0) }
+        func receive(_ input: AgentInput) throws { throw HarnessError.unsupportedInput }
+    }
+
+    let harness = try await GatewayHarness()
+    try await harness.root.start()
+    let manager = AgentManager()
+    let consumer = Consumer()
+    try await manager.register(consumer, sessionID: "writer")
+    let router = AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager),
+        actions: try AgentActionPorts(harness.actions, scheduling: false), sink: { _ in })
+    _ = try await router.bindExecution(for: consumer)
+    let access = try #require(await consumer.access)
+    let original = try await access.credential("writer")
+    await consumer.stopOnLookup(manager)
+    await #expect(throws: CommunicationError.staleIncarnation) { try await access.credential("writer") }
+    #expect(throws: NodeError.self) { try original.check() }
+    await router.shutdown()
+    try await harness.stop()
 }
 
 @Test(.actionCatalog) @MainActor func directExecutionRejectsRetiredAndStaleOwnersBeforeEffects() async throws {

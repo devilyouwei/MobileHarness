@@ -4,11 +4,13 @@ import Foundation
 import FunctionContracts
 import Gateway
 
-/// Capture the catalog and both execution paths from one installation.
+/// A direct-only host needs the catalog, owner registry and executor from one installation.
 extension AgentActionPorts {
-    @MainActor init(_ actions: ActionsContainer) throws {
+    @MainActor init(_ actions: ActionsContainer, scheduling: Bool = true) throws {
         let ports = try actions.executionPorts
-        self.init(catalog: try actions.catalog(), shell: ports.shell, direct: ports.direct)
+        self.init(
+            catalog: try actions.catalog(), owners: ports.owners, shell: scheduling ? try actions.shell : nil,
+            direct: ports.direct)
     }
 }
 

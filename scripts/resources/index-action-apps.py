@@ -69,6 +69,8 @@ def generate(tree, sources=None, prompt_sources=()):
         if source.suffix == '.swift':
             text = source.read_text(encoding='utf-8')
             for path, owner in re.findall(r'@Node\(\s*path:\s*"([^"]*)"[^)]*\)\s*public final class (\w+)', text):
+                if path == 'Task':
+                    raise ValueError('Reserved Swift Task namespace. Use AgentTask instead.')
                 path = path or 'System'
                 if path in owners or not re.fullmatch(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*', path):
                     raise ValueError(f'Invalid or duplicate Node namespace: {path}')
@@ -104,8 +106,7 @@ def generate(tree, sources=None, prompt_sources=()):
             raise ValueError(f'Missing Node parent: {parent}')
         namespace = owners[parent] + '.Requests' if parent else 'System'
         aliases.append(f'extension {namespace} {{ public typealias {leaf} = {owner}.Requests }}')
-        # Keep Swift concurrency's Task available without qualification.
-        if not parent and leaf != 'Task':
+        if not parent:
             aliases.append(f'public typealias {leaf} = System.{leaf}')
     return ('// Generated from Actions/Tree and Actions/Support/Shell prompts.\nimport FunctionContracts\n'
             'enum CompiledAppIndex {\n'

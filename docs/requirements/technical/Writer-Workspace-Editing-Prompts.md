@@ -115,7 +115,7 @@ sequenceDiagram
 3. **Transfer the original goal** with constraints, requested deliverable and confirmed clarifications. For “the second one”, retain the relevant question, verbatim answer and resolved ID. Exclude ranking guesses, search pages, entry reasoning and unrelated tool transcripts. Keep host-confirmed progress separately from requester text. Include only facts needed for the remaining task.
 4. **Track chronological inputs.** Use the accepted revision count to place each update once in local history. Preserve equal text received at different positions. Carry all accepted revisions in the trailing assignment even after history eviction. Never append the entire task again as a User turn during recovery.
 5. **Park within a delegation.** Keep Entry and up to six recent editing contexts. Evict the least recently used editing context first. Restore only a compatible editing fingerprint, refresh live State and invalidate stale references. Rebuild on mismatch or eviction. Rebuilding retains requirements and verified progress, never foreign call groups.
-6. **End the run.** Discard parked contexts at terminal cleanup. Task.finish and Task.cancel preserve workspace selection and sessions.
+6. **End the run.** Discard parked contexts at terminal cleanup. AgentTask.finish and AgentTask.cancel preserve workspace selection and sessions.
 
 Allow up to 160 messages and 120,000 UTF-8 bytes under the [Writer window accounting](Writer-Context-History.md). Drop the oldest historical pairs, then individual User messages and complete native call groups. Keep the latest receipt group intact. If mandatory content cannot fit, report capacity failure.
 
@@ -142,7 +142,7 @@ Replace the dynamic message on every inference. A viewport move does not erase a
 
 ## Terminal results and later delegations
 
-Task.finish records the summary in agent_tasks. Task.cancel records the cancellation reason instead. Writer execution scopes retain runtime failures and editor evidence. Keep task summaries out of earlier workspace projections. See [shared task routing](Assistant-Writer-Task-Routing.md).
+AgentTask.finish records the summary in agent_tasks. AgentTask.cancel records the cancellation reason instead. Writer execution scopes retain runtime failures and editor evidence. Keep task summaries out of earlier workspace projections. See [shared task routing](Assistant-Writer-Task-Routing.md).
 
 | Terminal evidence | Next delegation's historical projection |
 | --- | --- |

@@ -75,7 +75,7 @@
       "Device",
       "UI",
       "Speech",
-      "Task"
+      "AgentTask"
     ]
   }
 }

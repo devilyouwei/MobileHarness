@@ -446,7 +446,7 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
     let session = UUID().uuidString
     let facts = QwenFacts(scenario: scenario)
     let effects = QwenEffects(scenario: scenario, facts: facts)
-    let task = TaskActionApp()
+    let task = AgentTaskActionApp()
     let assembly = try fixtureActionAssembly(
         states: facts.states() + task.appStates,
         overrides: task.definitions + SystemActionApp.functions

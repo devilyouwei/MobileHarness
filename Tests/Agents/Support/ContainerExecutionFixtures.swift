@@ -46,7 +46,7 @@ func fixtureExecutionPort(actions: [ActionBinding], tools: [ActionBinding] = [])
             actionModules: [FixtureActionModule(definitions: actions)],
             toolModules: [FixtureToolModule(definitions: tools)],
             functions: FunctionRegistry(definitions: Array(definitions.values)),
-            appStates: TaskActionApp().appStates + SpeechActionApp().appStates)
+            appStates: AgentTaskActionApp().appStates + SpeechActionApp().appStates)
         let root = ActionsContainer()
         try root.configure(assembly)
         try root.configureExecution(resources: [])
@@ -78,12 +78,12 @@ func fixtureExecutionPort(actions: [ActionBinding], tools: [ActionBinding] = [])
                 local.directCredential = input.directCredential
             }
             if let original = input.channelLease?.credential ?? input.directCredential,
-                input.call.actionPath.domain == "Task"
+                input.call.actionPath.domain == "AgentTask"
             {
                 // The synthetic recorder is a distinct installation. Never redeem a foreign credential there.
                 var recorder = try original.persistence()
                 recorder.projection = nil
-                local.directCredential = try await root.shell.issue(for: original.owner, persistence: recorder)
+                local.directCredential = try await root.owners.issue(for: original.owner, persistence: recorder)
                 local.channelLease = nil
             }
             return try await port.prepare(local, callProtocol)
@@ -237,10 +237,12 @@ extension AgentOutputRouter {
             direct: DirectExecutionDispatcher(executor: executor, resources: coordinator, admission: fence),
             resources: coordinator)
         let catalog = ActionCatalogSnapshot(revision: UUID(), entries: toolBindings.map(fixtureDescriptor))
+        let owners = OwnerRegistry()
         self.init(
             manager: manager, requests: requests,
             actions: .init(
-                catalog: catalog, shell: ActionShell(engine: engine, revision: catalog.revision), direct: engine),
+                catalog: catalog, owners: owners,
+                shell: ActionShell(engine: engine, revision: catalog.revision, owners: owners), direct: engine),
             policy: policy, observedContracts: observedContracts,
             observeEvent: observeEvent, admission: admission, sink: sink)
     }

@@ -12,7 +12,7 @@ import Testing
     #expect(configuration.version == 17 && configuration.agentID == .assistant)
     #expect(configuration.capabilities.actions.isEmpty && configuration.capabilities.tools.isEmpty)
     let startup = Set(try AgentConfigurations.promptConfiguration(named: "Assistant").startup)
-    #expect(startup == ["Expression", "Device", "UI", "Speech", "Task"])
+    #expect(startup == ["Expression", "Device", "UI", "Speech", "AgentTask"])
     let registry = try AssistantAgent.runtimeCapabilities(configuration.capabilities)
     #expect(
         Set(registry.internalActions.map(\.path.description)) == [

@@ -12,7 +12,7 @@ Composition connects the compiled Apps to one ActionsContainer. The host supplie
 4. CapabilityModules.tree validates ownership and projects installed declarations, States and Events into the System directory. Each directory binds a fresh shared State domain. The generated handlers for set and unset resolve GlobalState there on both routes. Reusing an assembly keeps installations independent. The container joins workers and cleanup and discards managed State on shutdown.
 5. [AppSurfaceInstallation](AppSurfaceInstallation.swift) registers iOS pages and windows from bindings, then from self-contained contributors. A duplicate contributor or failed registration rolls back prior scopes in reverse order. Retirement checks for visible pages and live windows before removing registrations. Rollback failures retain the primary error.
 
-Task binds the shared declarations. Agent-specific services arrive through the invocation. Workspace binds the same ArtifactService, VimService and Web renderer used by the underlying nodes.
+AgentTask binds the shared declarations. The container creates one OwnerRegistry when it installs the tree. Both execution paths use the same credential for private fields. Workspace binds the same ArtifactService, VimService and Web renderer used by the underlying nodes.
 
 ## Live connections
 

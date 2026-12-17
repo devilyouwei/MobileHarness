@@ -632,7 +632,7 @@ func expressionPromptSharesChoicesOnlyWhenBothActionsAreVisible(language: String
 private let loadedAppBudgets: [String: Int] = [
     "Album": 1_650, "Avatar": 2_300, "Camera": 4_200, "Device": 300, "Editor": 5_200,
     "Expression": 950,
-    "History": 1_750, "NexArm": 6_400, "Settings": 500, "Speech": 1_250, "Task": 950, "UI": 2_550,
+    "History": 1_750, "NexArm": 6_400, "Settings": 500, "Speech": 1_250, "AgentTask": 950, "UI": 2_550,
     "Vim": 6_900, "Web": 3_250, "Workspace": 1_150,
 ]
 
@@ -667,8 +667,8 @@ func loadingEachAppStaysWithinItsStaticPromptBudget(language: String) throws {
 }
 
 @Test @MainActor func indexedLocalAppBindsOneDocumentAndRejectsInvalidConnections() async throws {
-    let disabled = ActionAppBinding(TaskActionApp.self, [])
-    let modules = try CapabilityModules.install([disabled], apps: [NotesActionApp.self, TaskActionApp.self])
+    let disabled = ActionAppBinding(AgentTaskActionApp.self, [])
+    let modules = try CapabilityModules.install([disabled], apps: [NotesActionApp.self, AgentTaskActionApp.self])
     let owner = try #require(modules.first as? NotesActionApp)
     #expect(modules.count == 1)
     #expect(owner.definitions.map(\.path.description) == ["Notes.Document.append"])
@@ -688,7 +688,7 @@ func loadingEachAppStaysWithinItsStaticPromptBudget(language: String) throws {
     let snapshot = try await state.read()
     #expect(try JSONDecoder().decode(Int.self, from: snapshot.facts) == 2)
     for (bindings, apps): ([ActionAppBinding], [any CompiledActionApp.Type]) in [
-        ([], [TaskActionApp.self]), ([disabled, disabled], [TaskActionApp.self]), ([disabled], []),
+        ([], [AgentTaskActionApp.self]), ([disabled, disabled], [AgentTaskActionApp.self]), ([disabled], []),
     ] {
         #expect(throws: ActionCapabilityError.self) { try CapabilityModules.install(bindings, apps: apps) }
     }
@@ -874,7 +874,7 @@ func shellRoundRetainsFailureAndRejectsDuplicateCorrelation() async throws {
     try host.start()
     let owner = ExecutionOwner(endpoint: "consumer", incarnation: "one", sessionID: "session")
     let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "input")
-    let channel = try await host.shell.register(credential: host.shell.issue(for: owner))
+    let channel = try await host.shell.register(credential: host.owners.issue(for: owner))
     let round = try await channel.start(roundID: "mixed", context: context, batchID: UUID().uuidString)
     let subscribers = (0..<8).map { _ in round.events }
     var overflow = round.events.makeAsyncIterator()
@@ -929,7 +929,7 @@ func shellRoundRetainsFailureAndRejectsDuplicateCorrelation() async throws {
                 request, output: results, owner: owner, context: context,
                 executionID: UUID().uuidString, attachment: nil)
         })
-    let channel = try await host.shell.register(credential: host.shell.issue(for: owner))
+    let channel = try await host.shell.register(credential: host.owners.issue(for: owner))
     let request: NodeRequest<CounterNode.Requests, Int> = CounterNode.Requests.add(delta: 2)
     let stream = try await client.observe(CounterNode.Requests.States.value)
     let events = try client.listen(CounterNode.Requests.Events.change)
@@ -1030,8 +1030,9 @@ func shellRoundRetainsFailureAndRejectsDuplicateCorrelation() async throws {
     #expect(volume.call.actionPath.description == "Speech.Playback.setVolume")
     #expect(System.Speech.States.speaking.path == Speech.States.speaking.path)
     #expect(System.Speech.Events.speakingChanged.path == Speech.Events.speakingChanged.path)
-    #expect(System.Task.States.list.path.description == "Task.list")
-    #expect(System.Task.update(text: "Review").call.actionPath.description == "Task.update")
+    #expect(System.AgentTask.States.list.path == AgentTask.States.list.path)
+    #expect(AgentTask.States.list.path.description == "AgentTask.list")
+    #expect(AgentTask.update(text: "Review").call.actionPath.description == "AgentTask.update")
     #expect(System.Editor.Files.path == Editor.Files.path)
     #expect(System.path.isEmpty)
     #expect(volume.call.scalarArguments == ["volume": .number(0.8)])
@@ -1086,7 +1087,7 @@ func sharedSpeechGateStopsActiveAndRejectsMutedPlaybackUntilReopened() async thr
     let player = try host.root.node(Speech.Playback.self)
     let shell = try host.shell
     let owner = ExecutionOwner(endpoint: "assistant", incarnation: "active", sessionID: "s")
-    let channel = try await shell.register(credential: shell.issue(for: owner))
+    let channel = try await shell.register(credential: host.owners.issue(for: owner))
     let round = try await channel.start(roundID: "play")
     let cached = Speech.Playback.speak(audioID: UUID().uuidString)
     let file = Speech.Playback.speak(fileID: UUID().uuidString)
@@ -1119,7 +1120,7 @@ func directAndScheduledPlaybackShareOneResourcePermit() async throws {
     let client = try host.root.node(Speech.Playback.self)
     let prompt = try host.root.makePromptTree()
     let channel = try await host.shell.register(
-        credential: host.shell.issue(for: owner), dependencies: .init(agent: prompt))
+        credential: host.owners.issue(for: owner), dependencies: .init(agent: prompt))
     let round = try await channel.start(roundID: "scheduled")
     let request = Speech.Playback.speak(audioID: UUID().uuidString)
     let first = try await round.push(request)
@@ -1167,7 +1168,7 @@ func directPlaybackBlocksConflictingScheduledExecutionWithoutJoiningItsRound() a
     defer { probe.release.continuation.finish() }
     let owner = ExecutionOwner(endpoint: "fixture", incarnation: "one", sessionID: "session")
     let channel = try await host.shell.register(
-        credential: host.shell.issue(for: owner), dependencies: .init(agent: host.root.makePromptTree()))
+        credential: host.owners.issue(for: owner), dependencies: .init(agent: host.root.makePromptTree()))
     let round = try await channel.start(roundID: "conflict")
     try await round.push(request)
     let report = try await round.end().results()
@@ -1207,16 +1208,18 @@ func directPlaybackBlocksConflictingScheduledExecutionWithoutJoiningItsRound() a
     #expect(try await client.read(Speech.Playback.States.volume) == 0.7)
     let prompt = try root.makePromptTree()
     let another = try root.makePromptTree(startup: [Speech.Playback.self])
-    let channel = try await shell.register(credential: shell.issue(for: owner), dependencies: .init(agent: prompt))
+    let channel = try await shell.register(
+        credential: host.owners.issue(for: owner), dependencies: .init(agent: prompt))
     #expect(
-        try await shell.register(credential: shell.issue(for: owner), dependencies: .init(agent: prompt)) === channel)
+        try await shell.register(credential: host.owners.issue(for: owner), dependencies: .init(agent: prompt))
+            === channel)
     await #expect(throws: ActionExecutionError.invalidInvocation) {
-        try await shell.register(credential: shell.issue(for: owner), dependencies: .init(agent: another))
+        try await shell.register(credential: host.owners.issue(for: owner), dependencies: .init(agent: another))
     }
     await #expect(throws: ActionExecutionError.invalidInvocation) {
-        try await shell.register(credential: shell.issue(for: other), dependencies: .init(agent: prompt))
+        try await shell.register(credential: host.owners.issue(for: other), dependencies: .init(agent: prompt))
     }
-    let peer = try await shell.register(credential: shell.issue(for: other), dependencies: .init(agent: another))
+    let peer = try await shell.register(credential: host.owners.issue(for: other), dependencies: .init(agent: another))
     let round = try await channel.start(roundID: "shared")
     let foreign = try await peer.start(roundID: "shared")
     #expect(round.rootChannelID != foreign.rootChannelID)
@@ -1228,7 +1231,8 @@ func directPlaybackBlocksConflictingScheduledExecutionWithoutJoiningItsRound() a
     #expect(await volume.effects == [0.7, 0.7])
     try await channel.close()
     await #expect(throws: NodeError.self) { try await channel.start(roundID: "closed") }
-    let replacement = try await shell.register(credential: shell.issue(for: owner), dependencies: .init(agent: prompt))
+    let replacement = try await shell.register(
+        credential: host.owners.issue(for: owner), dependencies: .init(agent: prompt))
     #expect(replacement.id != channel.id)
     try await host.stop()
     #expect { try client.docs() } throws: { error in
@@ -1265,7 +1269,7 @@ func directPlaybackBlocksConflictingScheduledExecutionWithoutJoiningItsRound() a
     #expect(!prompt.isLoaded(Speech.Playback.self))
     #expect(try client === root.node(Speech.Playback.self))
     let channel = try await host.shell.register(
-        credential: host.shell.issue(for: owner), dependencies: .init(agent: prompt))
+        credential: host.owners.issue(for: owner), dependencies: .init(agent: prompt))
     let manifest = try ActionTreePrompt(view: view).manifest
     let registry = try CapabilityRegistry(
         actions: view.declarations.map { .init(alias: $0.path.description, declaration: $0) })
@@ -1400,15 +1404,15 @@ private final class InjectionFixture: Sendable {
 @Test(.actionCatalog) @MainActor
 func directTaskAccessRequiresTheIssuedCredential() async throws {
     let host = ActionsContainer()
-    try host.configure(BehaviorAssembly(capabilityModules: [TaskActionApp()]))
+    try host.configure(BehaviorAssembly(capabilityModules: [AgentTaskActionApp()]))
     let executor = try host.configureExecution(resources: [])
     try host.start()
-    let node = try host.root.node(System.Task.self)
-    let update = System.Task.update(text: "work")
+    let node = try host.root.node(AgentTask.self)
+    let update = AgentTask.update(text: "work")
     #expect(update.call.parameters == ["text": "work"])
     await #expect(throws: (any Error).self) { try await node.call(update) }
     let owner = ExecutionOwner(endpoint: "writer", incarnation: "test", sessionID: "session")
-    let credential = try await host.shell.issue(for: owner)
+    let credential = try host.owners.issue(for: owner)
     let tools = ToolDispatcher(
         catalog: try host.catalog(), executor: executor, feedback: .init(manager: AgentManager()))
     let call = update.identified(id: "provider")
@@ -1420,16 +1424,18 @@ func directTaskAccessRequiresTheIssuedCredential() async throws {
         let bound = try await tools.dispatch(call, envelope: envelope, owner: owner, credential: credential)
         #expect(bound?.isError == false && bound?.callID == call.id)
     }
+    let directory = try host.installedTree().directory
+    #expect(try await credential.read(AgentTask.States.list, in: directory).first?.requirements == ["work"])
     let channel = try await host.shell.register(credential: credential)
-    #expect(try await channel.read(System.Task.States.list).first?.requirements == ["work"])
+    #expect(try await channel.read(AgentTask.States.list).first?.requirements == ["work"])
     let round = try await channel.start(roundID: "check")
     for reason in ["   ", String(repeating: "字", count: 1400)] {
-        let handle = try await round.push(System.Task.cancel(reason: reason))
+        let handle = try await round.push(AgentTask.cancel(reason: reason))
         await #expect(throws: NodeError.self) { try await handle.wait() }
     }
-    try await round.push(System.Task.cancel(reason: "stop")).wait()
+    try await round.push(AgentTask.cancel(reason: "stop")).wait()
     #expect(try await round.end().results().status == .partialFailure)
-    #expect(try await channel.read(System.Task.States.list).isEmpty)
+    #expect(try await channel.read(AgentTask.States.list).isEmpty)
 
     let fixture = InjectionFixture()
     var invocation = authoringInvocation([:])
@@ -1466,7 +1472,7 @@ func injectedDependenciesFailLocallyAndStayBoundToTheirChannel() async throws {
     #expect(Set(send.call.parameters.keys) == ["agent_id", "text"])
     #expect(Set(load.call.parameters.keys) == ["path"])
     let owner = ExecutionOwner(endpoint: "fixture", incarnation: "one", sessionID: "s")
-    let empty = try await shell.register(credential: shell.issue(for: owner))
+    let empty = try await shell.register(credential: host.owners.issue(for: owner))
     let mixed = try await empty.start(roundID: "missing")
     let typed = try await mixed.push(load)
     let resolved = try await mixed.push(manifest.resolve(load.call))
@@ -1483,11 +1489,14 @@ func injectedDependenciesFailLocallyAndStayBoundToTheirChannel() async throws {
     try await empty.close()
 
     let sender = ChannelSender()
-    let channel = try await shell.register(credential: shell.issue(for: owner), dependencies: .init(gateway: sender))
+    let channel = try await shell.register(
+        credential: host.owners.issue(for: owner), dependencies: .init(gateway: sender))
     #expect(
-        try await shell.register(credential: shell.issue(for: owner), dependencies: .init(gateway: sender)) === channel)
+        try await shell.register(credential: host.owners.issue(for: owner), dependencies: .init(gateway: sender))
+            === channel)
     await #expect(throws: ActionExecutionError.invalidInvocation) {
-        try await shell.register(credential: shell.issue(for: owner), dependencies: .init(gateway: ChannelSender()))
+        try await shell.register(
+            credential: host.owners.issue(for: owner), dependencies: .init(gateway: ChannelSender()))
     }
     let next = try await channel.start(roundID: "gateway")
     await #expect { try await root.call(send) } throws: { error in

@@ -6,7 +6,7 @@
 
 Actions organizes business capabilities, reflected model context and scheduled execution around canonical Node paths. The capability tree defines the installed inventory, the prompt tree projects it for each caller, and the Channel tree routes Action calls to their owning Nodes.
 
-[ActionsContainer](ActionsContainer.swift) owns one installation. Callers navigate the shared System Node through `root` and register owner Channels through `shell`. A role can create a sparse [PromptTree](PromptTree.swift) for its own model context. The host uses the package-only `executionPorts` pair for authenticated Tool calls and scheduled Actions from that same installation.
+[ActionsContainer](ActionsContainer.swift) owns one installation. Callers navigate the shared System Node through `root` and register owner Channels through `shell`. A role can create a sparse [PromptTree](PromptTree.swift) for its own model context. The package-only `executionPorts` pair supplies the owner registry and direct executor for authenticated Tool calls. Scheduling hosts also obtain the Shell from that installation.
 
 Actions assembles capability context from bound declarations, Node-owned documentation and State readers. Agents consumes that context and owns model-request assembly, provider encoding and role policy. Domain services use injected foundation capabilities. Actions imports neither AgentCore, Agents, Gateway nor App.
 
@@ -15,6 +15,7 @@ Ordinary Node operations require only the live installation. Native calls bypass
 ~~~swift
 let root = try actions.root
 let shell = try actions.shell
+let credential = try actions.owners.issue(for: owner)
 let prompt = try root.makePromptTree()
 try prompt.load(Speech.Playback.self)
 let playback = try root.node(Speech.Playback.self)
@@ -34,19 +35,19 @@ do {
 }
 ~~~
 
-The trusted router obtains an opaque OwnerCredential after checking endpoint, incarnation and session. The Shell validates the object against its registry. Pass that credential to register. For a host with additional services, pass `dependencies: .init(agent: agent, gateway: gateway)`. Registration reads each protocol property once. `@Inject(.agent.prompt)` gives a synchronous command a staged transaction. Scheduled and explicitly bound direct handlers request narrow business ports, including `.gateway.sender` and `.agent.workspace`. A plain direct call inherits no services. The generated requests and model schemas contain only business arguments. Missing dependencies fail the affected execution before resource acquisition.
+The container creates its [OwnerRegistry](Support/Contracts/ManagedState.swift) alongside the installed tree, before execution configuration. The trusted router obtains an opaque OwnerCredential after checking endpoint, incarnation and session. The Shell validates the object against its registry. Pass that credential to register. For a host with additional services, pass `dependencies: .init(agent: agent, gateway: gateway)`. Registration reads each protocol property once. `@Inject(.agent.prompt)` gives a synchronous command a staged transaction. Scheduled and explicitly bound direct handlers request narrow business ports, including `.gateway.sender` and `.agent.workspace`. A plain direct call inherits no services. The generated requests and model schemas contain only business arguments. Missing dependencies fail the affected execution before resource acquisition.
 
-Reuse the prompt and channel across inputs until the role closes. In trusted package code the router calls `shell.issue(for:persistence:)` after validating the producer. It validates again before returning the grant. Channel closure ends that lease and its streams. A new Channel for the same live credential can resume reading the same private values. Retiring the credential ends that lifetime.
+Reuse the prompt and channel across inputs until the role closes. The trusted router validates the producer before and after obtaining its persistence configuration. It calls `owners.issue(for:persistence:)` without yielding after the final check. Channel closure ends that lease and its streams. A new Channel for the same live credential can resume reading the same private values. Retiring the credential ends that lifetime. Direct callers can use the same grant for a typed read or an authenticated Tool without registering a Channel. The registry revokes all grants on container shutdown, including those never used for scheduling.
 
-For a Channel whose prompt includes Task, all three reads use the same owner domain.
+For a Channel whose prompt includes AgentTask, all three reads use the same owner domain.
 
 ~~~swift
-let tasks = try await channel.read(System.Task.States.list)
-let updates = try await channel.observe(System.Task.States.list)
+let tasks = try await channel.read(System.AgentTask.States.list)
+let updates = try await channel.observe(System.AgentTask.States.list)
 let current = try await channel.snapshot(prompt)
 ~~~
 
-Use `round.push(System.Task.update(text: text))` to submit a mutation. The owner comes from the admitted invocation. No provider or model argument can select a different domain.
+Use `round.push(System.AgentTask.update(text: text))` to submit a mutation. The owner comes from the admitted invocation. No provider or model argument can select a different domain.
 
 ## Direct relationships
 
@@ -131,7 +132,7 @@ flowchart TB
 
 `ActionTreePrompt` walks the projected view in deterministic depth-first order. Each Node's section groups its selected Actions, States and workflow sections whose referenced Actions are available and then recurses into child headings. Empty groups and missing or blank guides are omitted. Action entries include canonical XML signatures, supported single/paired forms, parameter requiredness and constraints, documented results and controls. State entries include schemas, field meanings, hints for missing sampled keys and sampled values. An unexpanded heading shows its summary, expansion status and recursive member counts. Localization selects the request language with English fallback. `ActionTreePrompt.Options` controls the included content, and an explicit UTF-8 byte budget rejects overflow. See the [prompt renderer](Support/Contracts/CapabilityTree/ActionTreePrompt.swift).
 
-`ActionCapabilityDirectory.snapshot(_:)` projects a selection, reads each presented State once and renders it. The resulting `ActionCapabilitySnapshot` carries the view, the sampled `ActionTreePrompt` and its `ActionCallManifest`. `markdown` carries the tree text, and `media` carries described raw image/audio attachments associated with State paths. A failed State read appears as a JSON string in that State's Value and sampling continues. Request cancellation propagates. App-owned readers observe shared service facts. System’s `GlobalState` samples the installed dictionary, initially empty and shared by all roles and sessions. Read shared State such as Speech.speaking and Speech.listening through the Node or Channel. Use `channel.read` for private Task.list or `channel.snapshot(prompt)` to sample both scopes before opening a round. See the [System root](Tree/README.md#root-capability-tree).
+`ActionCapabilityDirectory.snapshot(_:)` projects a selection, reads each presented State once and renders it. The resulting `ActionCapabilitySnapshot` carries the view, the sampled `ActionTreePrompt` and its `ActionCallManifest`. `markdown` carries the tree text, and `media` carries described raw image/audio attachments associated with State paths. A failed State read appears as a JSON string in that State's Value and sampling continues. Request cancellation propagates. App-owned readers observe shared service facts. System’s `GlobalState` samples the installed dictionary, initially empty and shared by all roles and sessions. Read shared State such as Speech.speaking and Speech.listening through the Node or Channel. Use `channel.read` for private AgentTask.list or `channel.snapshot(prompt)` to sample both scopes before opening a round. See the [System root](Tree/README.md#root-capability-tree).
 
 The same frozen snapshot exposes structured declarations, `view.toolContexts(under:)`, scoped Instructions and Markdown subtree, alternative-selection and size queries. Tool contexts contain canonical paths, localized descriptions and scalar parameter schemas. Actions therefore supports both Action call text and native Tool definitions from one projection, and the caller chooses which to present. Agents selects provider names, assembles its request and encodes media. Actions supplies a separate `ActionShellPrompt` describing call forms, ordering, wait and failures for the tree that follows. See the [prompt interfaces](Support/ActionShellPrompt.swift).
 
@@ -207,7 +208,7 @@ The root contains the authoring and runtime interfaces.
 | [NexArm](Tree/NexArm/README.md) | Connection recovery, finite motion, manual control, person following from published pose observations, motor arbitration and actual feedback. |
 | [System root app](Tree/README.md) | Owns the shared GlobalState dictionary, its observable reader and its set/unset Actions. The Channel supplies the PromptContext transaction for load and unload. Wait runs on the source root Channel. `send` delivers peer messages through an injected port. The [execution Shell](Support/Shell/README.md) owns ordering, cancellation and settlement for scheduled Actions. |
 | [Speech](Tree/Speech/README.md) | Speaking policy, playback, listening, detection and native voice sessions. |
-| [Task](Tree/Task/README.md) | Session task list and authenticated requirement and result updates |
+| [AgentTask](Tree/AgentTask/README.md) | Session task list and authenticated requirement and result updates |
 | [UI](Tree/UI/README.md) | Callable presentation and interaction facades using UI-owned protocols. Generic GUI observations remain app-owned; feature observations live with their feature Apps. |
 | [Web](Tree/Web/README.md) | Remote navigation, observation and screenshot execution. |
 | [Editor](Tree/Editor/README.md) | Workspace catalog, open editing sessions and selection, files, streaming edits and source windows. |
@@ -234,7 +235,11 @@ flowchart TB
     Caller -->|navigate| Root
     Directory --> Context["Snapshot · sampled ActionTreePrompt, manifest and Tool contexts"]
     Context --> Caller
-    Caller -->|register owner and optional providers| Shell["Shared ActionShell"]
+    Tree -->|one per installation| Registry["OwnerRegistry"]
+    Caller -->|verified identity| Registry
+    Registry -->|credential| Caller
+    Caller -->|register credential and optional providers| Shell["Shared ActionShell"]
+    Caller -->|authenticated Tool call| Direct
     Shell --> Channel["RootChannel"]
     Channel -->|bound prompt transaction| Prompt
     Channel -->|optional workspace and peer ports| Services["Owner services"]
@@ -264,7 +269,7 @@ The [capability tree](#capability-tree) records the functions installed by the h
 
 `prepare` resolves the call view, validates envelope shape and any explicitly supplied pure validator, resolves dynamic resources and budget, and retains the invocation behind a single-use PreparedAction. The credential is bound to the root's catalog revision. The [execution Shell](Support/Shell/README.md) owns Channel ordering and paired-phase dependencies. Shared Execution arbitrates resources and supplies the resource execution context. `execute` consumes the credential, verifies a live permit for declared resources and rechecks current business conditions through the actual handler. The same FunctionExecutor validates inputs, deadlines, completion/report/value output and cancellation for both call protocols.
 
-Actions checks service availability, execution session/generation, native ownership, business preconditions and permits; it does not authorize role names. Shared App media has no per-role grant filter. [Managed State](Support/Contracts/ManagedState.swift) resolves shared values by installation and private values by OwnerCredential. Speech shares its speaking and listening controls across all callers. Task.list is private. Both scopes support typed Channel read, observe and prompt sampling. Only a live Action can mutate its Node’s managed fields.
+Actions checks service availability, execution session/generation, native ownership, business preconditions and permits; it does not authorize role names. Shared App media has no per-role grant filter. [Managed State](Support/Contracts/ManagedState.swift) resolves shared values by installation and private values by OwnerCredential. Speech shares its speaking and listening controls across all callers. AgentTask.list is private. Both scopes support typed Channel read, observe and prompt sampling. Only a live Action can mutate its Node’s managed fields.
 
 Direct consumers can observe installed App State paths through [State observation](Support/Contracts/README.md#observing-installed-state). An App can bind its committed changes to the same reader used by prompts. Prompt selections affect reflection only.
 
@@ -331,7 +336,7 @@ setSceneActive joins native scene service invalidation. The Actions root and unr
 
 ## Business workflows and execution bindings
 
-[Web](Tree/Web/README.md) owns remote browsing, inspection, navigation and screenshot execution, and the workspace render windows with their render evidence. [Editor](Tree/Editor/README.md) owns the workspace catalog page, each caller's focused workspace, current workspace files, streaming edit transactions and source windows. [Vim](Tree/Vim/README.md) edits the same caller sessions through the FunctionContracts `WorkspaceDraftAccess` port that ArtifactService implements; it owns buffers, commands, references and its window, and commits whole text-file sets at the draft generation it read. ActionsBusinessAssembly injects foundation ports and returns a task-bound streaming continuation; short literal patches validate fresh read ownership and unique matches before atomic replacement; no development model runs inside Actions. The [Workspace Node](Tree/Workspace/README.md) coordinates editor selection and Web operations through their existing services. The [Task Node](Tree/Task/README.md) records requirements and completion. Writer reads live States and owns model decisions and task settlement. Assistant delegates the goal. Workspace focuses the caller’s editor before opening its companion Web window. Web renders the current source through a host-injected `WorkspaceRendering` port and reports the rendered fingerprint, while Writer selects explicit rendering or per-edit streaming previews. Actions owns and joins scene preview restoration separately from scene admission, and a failed restoration is reported at its window.
+[Web](Tree/Web/README.md) owns remote browsing, inspection, navigation and screenshot execution, and the workspace render windows with their render evidence. [Editor](Tree/Editor/README.md) owns the workspace catalog page, each caller's focused workspace, current workspace files, streaming edit transactions and source windows. [Vim](Tree/Vim/README.md) edits the same caller sessions through the FunctionContracts `WorkspaceDraftAccess` port that ArtifactService implements; it owns buffers, commands, references and its window, and commits whole text-file sets at the draft generation it read. ActionsBusinessAssembly injects foundation ports and returns a task-bound streaming continuation; short literal patches validate fresh read ownership and unique matches before atomic replacement; no development model runs inside Actions. The [Workspace Node](Tree/Workspace/README.md) coordinates editor selection and Web operations through their existing services. The [AgentTask Node](Tree/AgentTask/README.md) records requirements and completion. Writer reads live States and owns model decisions and task settlement. Assistant delegates the goal. Workspace focuses the caller’s editor before opening its companion Web window. Web renders the current source through a host-injected `WorkspaceRendering` port and reports the rendered fingerprint, while Writer selects explicit rendering or per-edit streaming previews. Actions owns and joins scene preview restoration separately from scene admission, and a failed restoration is reported at its window.
 
 Camera and Web provide their icons when creating UI windows. The foundation UI Window component owns icon admission, minimized size and native rendering.
 
@@ -359,7 +364,7 @@ Camera uses memory-only preview_N references independently of saved media_N. IDs
 
 History.clearLogs physically deletes optional logs for one request_N or the shared database. Memory invokes the function and handles its result. Storage retains conversations, messages and business request records. UI refreshes prompt availability.
 
-[Task](Tree/Task/README.md) exposes update, finish, cancel and the authenticated owner’s active tasks. Actions scopes every read and mutation. Only the host presentation aggregates tasks across roles. Completion records a summary. Cancellation records a reason. Only runtime code can report failure. No task mutation changes conversation history, workspaces or message delivery. A sender uses the root send Action. The recipient admits new work, amendments and cancellation. Writer uses send for questions and verified reports. Its next empty tool turn after a question yields until a follow-up arrives. The successful retirement signal closes tracking without a second announcement.
+[AgentTask](Tree/AgentTask/README.md) exposes update, finish, cancel and the authenticated owner’s active tasks. Actions scopes every read and mutation. Only the host presentation aggregates tasks across roles. Completion records a summary. Cancellation records a reason. Only runtime code can report failure. No task mutation changes conversation history, workspaces or message delivery. A sender uses the root send Action. The recipient admits new work, amendments and cancellation. Writer uses send for questions and verified reports. Its next empty tool turn after a question yields until a follow-up arrives. The successful retirement signal closes tracking without a second announcement.
 
 The history UI facade receives read, pagination, summary, deletion and log-cleanup ports. Archived replies are displayed from recorded evidence.
 

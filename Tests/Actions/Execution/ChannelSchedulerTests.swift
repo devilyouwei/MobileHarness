@@ -682,9 +682,10 @@ private func boundary(_ input: AgentInput) -> ExecutionEnvelope {
     let engine = try ActionExecutionCoordinator(
         executor: fixtureExecutionPort(actions: registry.bindings), resources: [])
     engine.open()
-    let shell = ActionShell(engine: engine, revision: UUID())
+    let owners = OwnerRegistry()
+    let shell = ActionShell(engine: engine, revision: UUID(), owners: owners)
     let owner = ExecutionOwner(endpoint: "assistant", incarnation: "worker", sessionID: "session")
-    let channel = try await shell.register(credential: shell.issue(for: owner))
+    let channel = try await shell.register(credential: owners.issue(for: owner))
     let first = try await channel.start(roundID: "full")
     let next = try await channel.start(roundID: "next")
     @Sendable func push(_ round: Round) async throws {

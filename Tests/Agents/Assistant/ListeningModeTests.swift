@@ -221,7 +221,7 @@ func modelCanEnterQuietAndSettleBeforeTheNextSpeechInput(literal: Bool) async th
     let speechNode = try ActionCapabilityNode(
         path: "Speech", summary: "Speech",
         children: ActionCapabilityNode.modules(for: "Speech", actions: speechDeclarations, states: speechApp.appStates))
-    let otherStartupNodes = try ["Expression", "Device", "UI", "Task"].map {
+    let otherStartupNodes = try ["Expression", "Device", "UI", "AgentTask"].map {
         try ActionCapabilityNode(path: $0, summary: $0)
     }
     let mounted = try AgentPromptRegistry(

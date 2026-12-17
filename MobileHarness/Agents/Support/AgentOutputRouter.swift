@@ -22,22 +22,22 @@ protocol DirectDependenciesProviding: Sendable {
 
 struct OwnerStateAccess: Sendable {
     let credential: @Sendable (String) async throws -> OwnerCredential
-    private weak var shell: ActionShell?
+    private weak var owners: OwnerRegistry?
     private let agent: AgentID
     private let incarnation: String
 
     init(
-        shell: ActionShell, agent: AgentID, incarnation: String,
+        owners: OwnerRegistry, agent: AgentID, incarnation: String,
         credential: @escaping @Sendable (String) async throws -> OwnerCredential
     ) {
-        self.shell = shell
+        self.owners = owners
         self.agent = agent
         self.incarnation = incarnation
         self.credential = credential
     }
 
     func invalidate<N, T>(_ key: StateKey<N, T>, session: String) async {
-        await shell?.invalidateSample(
+        await owners?.invalidateSample(
             key, for: ExecutionOwner(agent: agent, incarnation: incarnation, sessionID: session))
     }
 }
@@ -72,8 +72,9 @@ private enum OutputDispatchOwnership {
 
 struct AgentActionPorts: Sendable {
     let catalog: ActionCatalogSnapshot
-    let shell: ActionShell
-    let direct: any DirectNodeExecuting
+    let owners: OwnerRegistry
+    let shell: ActionShell?
+    let direct: any DirectNodeExecuting & ActionExecutionManagement
 }
 
 /// Coordinates bound output identities, execution scopes, cancellation and diagnostics.
@@ -232,7 +233,8 @@ public actor AgentOutputRouter {
     let manager: AgentManager
     private let shell: ActionShell?
     private let tools: ToolDispatcher?
-    private var execution: (any ActionExecutionManagement)? { shell?.engine }
+    private let execution: (any ActionExecutionManagement)?
+    private let owners: OwnerRegistry?
     private let sink: Sink
     private let lifecycleObserverID = UUID().uuidString
     private var lifecycleBound = false
@@ -248,6 +250,8 @@ public actor AgentOutputRouter {
         self.requests = requests
         let feedback = AgentExecutionFeedbackDelivery(manager: manager)
         self.feedback = feedback
+        self.owners = actions?.owners
+        self.execution = actions?.direct
         self.shell = actions?.shell
         self.tools = actions.map { ToolDispatcher(catalog: $0.catalog, executor: $0.direct, feedback: feedback) }
         self.policy = policy
@@ -259,29 +263,24 @@ public actor AgentOutputRouter {
 
     private static func stateCredential(
         for owner: ExecutionOwner, consumer: (any OwnerStateConsumer)?,
-        manager: AgentManager, shell: ActionShell
+        manager: isolated AgentManager, owners: OwnerRegistry
     ) async throws -> OwnerCredential {
-        try await manager.validate(owner.agent, incarnation: owner.incarnation, sessionID: owner.sessionID)
+        try manager.validate(owner.agent, incarnation: owner.incarnation, sessionID: owner.sessionID)
         let backing = await consumer?.persistence(session: owner.sessionID) ?? .init()
-        let credential = try await shell.issue(for: owner, persistence: backing)
-        do {
-            try await manager.validate(owner.agent, incarnation: owner.incarnation, sessionID: owner.sessionID)
-            return credential
-        } catch {
-            await shell.retire { $0 == owner }
-            throw error
-        }
+        // A stop during persistence lookup must win before a grant can be issued.
+        try manager.validate(owner.agent, incarnation: owner.incarnation, sessionID: owner.sessionID)
+        return try owners.issue(for: owner, persistence: backing)
     }
 
     private func bindStateAccess(_ producer: any Agent, incarnation: String) async {
-        guard let shell, let consumer = producer as? any OwnerStateConsumer else { return }
+        guard let owners, let consumer = producer as? any OwnerStateConsumer else { return }
         let id = producer.descriptor.id
         await consumer.bindStateAccess(
-            OwnerStateAccess(shell: shell, agent: id, incarnation: incarnation) {
-                [weak consumer, weak shell, weak manager] session in
-                guard let consumer, let shell, let manager else { throw CommunicationError.scopeClosed }
+            OwnerStateAccess(owners: owners, agent: id, incarnation: incarnation) {
+                [weak consumer, weak owners, weak manager] session in
+                guard let consumer, let owners, let manager else { throw CommunicationError.scopeClosed }
                 let owner = ExecutionOwner(agent: id, incarnation: incarnation, sessionID: session)
-                return try await Self.stateCredential(for: owner, consumer: consumer, manager: manager, shell: shell)
+                return try await Self.stateCredential(for: owner, consumer: consumer, manager: manager, owners: owners)
             })
     }
 
@@ -373,7 +372,7 @@ public actor AgentOutputRouter {
             }
             await direct
             _ = await jobs
-            await self?.shell?.retire { $0.endpoint == agent.rawValue && $0.incarnation == incarnation }
+            await self?.retireOwners { $0.endpoint == agent.rawValue && $0.incarnation == incarnation }
         }
         lifecycleBound = true
     }
@@ -549,7 +548,7 @@ public actor AgentOutputRouter {
             }
         }
         if await scheduled == false { failure = failure ?? "Scheduled Action cleanup was not confirmed" }
-        await shell?.retire { $0 == owner }
+        await retireOwners { $0 == owner }
         do { try await started } catch { failure = String(describing: error) }
         for transition in ending {
             do { try await transition.task.value } catch { failure = String(describing: error) }
@@ -646,19 +645,24 @@ public actor AgentOutputRouter {
         async let cleanup: Void? = execution?.closeResources(sessionID: sessionID)
         for execution in direct { _ = await execution.task.result }
         _ = await cancelled
-        await shell?.retire { $0.sessionID == sessionID }
+        await retireOwners { $0.sessionID == sessionID }
         _ = try await cleanup
     }
 
+    private func retireOwners(where matches: @Sendable (ExecutionOwner) -> Bool) async {
+        guard let revoked = owners?.retire(where: matches), !revoked.isEmpty else { return }
+        await shell?.retire(revoked)
+    }
+
     private func retireChannels(closeResources: Bool) async {
-        guard let shell else { return }
+        guard let execution else { return }
         for descriptor in await manager.descriptors() {
             let id = descriptor.id
             guard let identity = try? await manager.identity(id) else { continue }
-            await shell.engine.cancel(agent: id, incarnation: identity)
-            await shell.retire { $0.endpoint == id.rawValue && $0.incarnation == identity }
+            await execution.cancel(agent: id, incarnation: identity)
+            await retireOwners { $0.endpoint == id.rawValue && $0.incarnation == identity }
             if closeResources {
-                do { try await shell.engine.closeResources(agent: id, incarnation: identity) } catch {
+                do { try await execution.closeResources(agent: id, incarnation: identity) } catch {
                     recordResourceFailure(error, source: id)
                 }
             }
@@ -720,7 +724,9 @@ public actor AgentOutputRouter {
         case .communication:
             if !Self.isCleanupCommunication(output) { try admission?.check() }
         case .control, .rejectedCall: break
-        case .actionCall, .actionControl, .nodeRequest, .roundStarted, .actionsSubmitted, .roundFinished, .roundAborted:
+        case .nodeRequest:
+            guard tools != nil, owners != nil else { throw ActionSchedulingError.unavailable }
+        case .actionCall, .actionControl, .roundStarted, .actionsSubmitted, .roundFinished, .roundAborted:
             guard shell != nil else { throw ActionSchedulingError.unavailable }
         }
     }
@@ -1051,10 +1057,10 @@ public actor AgentOutputRouter {
                     endingRounds[key] == nil
                 else { throw CancellationError() }
             }
-            guard let shell else { throw ActionSchedulingError.unavailable }
+            guard let owners else { throw ActionSchedulingError.unavailable }
             let credential = try await Self.stateCredential(
                 for: owner, consumer: producer as? any OwnerStateConsumer,
-                manager: manager, shell: shell)
+                manager: manager, owners: owners)
             if let scope = envelope.taskScope {
                 guard taskCalls.count < 32 || taskCalls[scope.id] != nil,
                     taskCalls[scope.id, default: [:]].count < 16
@@ -1105,12 +1111,12 @@ public actor AgentOutputRouter {
             defer { opening.remove(key) }
             guard !isCancelled(OutputScope(envelope)) else { throw CancellationError() }
             do {
-                guard let shell else { throw ActionSchedulingError.unavailable }
+                guard let shell, let owners else { throw ActionSchedulingError.unavailable }
                 let bindings =
                     try await dependencySource?.channelBindings(session: owner.sessionID) ?? ChannelBindings()
                 let credential = try await Self.stateCredential(
                     for: owner, consumer: producer as? any OwnerStateConsumer,
-                    manager: manager, shell: shell)
+                    manager: manager, owners: owners)
                 let rootID = try await manager.acquireRootChannel(for: owner, execution: shell.engine)
                 let channel = try await shell.install(credential: credential, id: rootID, bindings: bindings)
                 let handle = try await channel.start(

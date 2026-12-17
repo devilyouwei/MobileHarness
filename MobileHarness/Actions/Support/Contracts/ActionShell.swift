@@ -1,97 +1,11 @@
 import Foundation
 import Synchronization
 
-/// Object identity is the grant. A serialized ExecutionOwner alone cannot redeem it.
-public final class OwnerCredential: Sendable {
-    public let owner: ExecutionOwner
-    let domain = StateDomain()
-    private let installation: ActionCapabilityDirectory.InstallationIdentity?
-    private let backing: Mutex<OwnerPersistence?>
-    private let lifetime: @Sendable () throws -> @Sendable () throws -> Void
-
-    fileprivate init(
-        owner: ExecutionOwner, directory: ActionCapabilityDirectory?, backing: OwnerPersistence,
-        lifetime: @escaping @Sendable () throws -> @Sendable () throws -> Void
-    ) {
-        self.owner = owner
-        installation = directory?.identity ?? backing.projection
-        self.backing = Mutex(backing)
-        self.lifetime = lifetime
-    }
-
-    func persistence() throws -> OwnerPersistence {
-        try backing.withLock { value in
-            guard let value else { throw NodeError.staleReference }
-            return value
-        }
-    }
-    package func check(_ directory: ActionCapabilityDirectory? = nil) throws {
-        if let directory, directory.identity !== installation { throw NodeError.staleReference }
-        _ = try lifetime()
-        _ = try persistence()
-    }
-    fileprivate func revoke() {
-        backing.withLock { $0 = nil }
-        domain.discard()
-    }
-
-    package func sample(_ state: BoundAppState, in directory: ActionCapabilityDirectory) async throws
-        -> MultimodalContextSnapshot
-    {
-        let validate = try lifetime()
-        try check(directory)
-        let value = try await directory.state(state.declaration.path).resolved(for: self).read()
-        try validate()
-        try check(directory)
-        return value
-    }
-
-    @MainActor package func read<N, T>(_ key: StateKey<N, T>, in directory: ActionCapabilityDirectory) async throws -> T
-    {
-        let validate = try lifetime()
-        try check(directory)
-        let value = try await directory.state(key.path).resolved(for: self).value(for: key)
-        try validate()
-        try check(directory)
-        return value
-    }
-}
-
-/// One registry per host. The engine owns admission, resources and root lease generations.
+/// Scheduling and root leases for a single installation. Credentials are supplied by the host.
 public actor ActionShell {
     package nonisolated let engine: any ActionScheduling
     package nonisolated let revision: UUID
-    private var credentials: [ExecutionOwner: OwnerCredential] = [:]
-
-    /// Only trusted composition calls this after validating the producer and live session.
-    package func issue(for owner: ExecutionOwner, persistence: OwnerPersistence = .init()) throws -> OwnerCredential {
-        try check(owner, prompt: nil)
-        guard [owner.endpoint, owner.incarnation, owner.sessionID].allSatisfy({ !$0.isEmpty && $0.utf8.count <= 128 })
-        else { throw ActionExecutionError.invalidInvocation }
-        if let installation, let projection = persistence.projection, projection !== installation.identity {
-            throw NodeError.staleReference
-        }
-        if let existing = credentials[owner] { return existing }
-        guard credentials.count < FunctionContractLimits.rootChannels else { throw NodeError.capacity }
-        let credential = OwnerCredential(
-            owner: owner, directory: installation, backing: persistence, lifetime: lifetime)
-        credentials[owner] = credential
-        return credential
-    }
-
-    /// A committed host change can wake existing observers, including during cleanup.
-    /// Never create credentials or cells on the notification path.
-    package func invalidateSample<N, T>(_ key: StateKey<N, T>, for owner: ExecutionOwner) async {
-        await credentials[owner]?.domain.invalidate(key)
-    }
-
-    package func revoke(_ credential: OwnerCredential) async throws {
-        guard credentials[credential.owner] === credential else { throw NodeError.staleReference }
-        credentials[credential.owner] = nil
-        credential.revoke()
-        if let channel = channels[credential.owner] { try await unregister(channel) }
-    }
-
+    private let owners: OwnerRegistry
     private var channels: [ExecutionOwner: RootChannel] = [:]
     private var retiring: Set<ExecutionOwner> = []
     private var closed = false
@@ -101,10 +15,12 @@ public actor ActionShell {
     private let release: @Sendable (ExecutionOwner, UUID) -> Void
 
     package init(
-        engine: any ActionScheduling, revision: UUID, installation: ActionCapabilityDirectory? = nil,
+        engine: any ActionScheduling, revision: UUID, owners: OwnerRegistry,
+        installation: ActionCapabilityDirectory? = nil,
         lifetime: @escaping @Sendable () throws -> @Sendable () throws -> Void = { {} },
         release: @escaping @Sendable (ExecutionOwner, UUID) -> Void = { _, _ in }
     ) {
+        self.owners = owners
         self.installation = installation
         self.lifetime = lifetime
         self.release = release
@@ -128,14 +44,14 @@ public actor ActionShell {
         credential: OwnerCredential, id suppliedID: UUID? = nil, bindings: ChannelBindings
     ) throws -> RootChannel {
         let owner = credential.owner
-        guard credentials[owner] === credential else { throw NodeError.staleReference }
+        try owners.validate(credential)
         try credential.check(installation)
         try check(owner, prompt: bindings.prompt)
         guard channels[owner] != nil || channels.count < FunctionContractLimits.rootChannels else {
             throw NodeError.capacity
         }
         let id = try suppliedID ?? engine.acquireRootChannel(for: owner)
-        if let existing = channels[owner], existing.id == id {
+        if let existing = channels[owner], existing.id == id, existing.bindings.credential === credential {
             guard try existing.bindings.snapshot().matches(bindings) else {
                 throw ActionExecutionError.invalidInvocation
             }
@@ -171,14 +87,21 @@ public actor ActionShell {
         try result.get()
     }
 
-    package func retire(where matches: @Sendable (ExecutionOwner) -> Bool) async {
-        for owner in credentials.keys.filter(matches) { credentials.removeValue(forKey: owner)?.revoke() }
-        let removed = channels.filter { matches($0.key) }
-        for (owner, channel) in removed {
+    package func unregister(credential: OwnerCredential) async throws {
+        guard let channel = channels[credential.owner], channel.bindings.credential === credential else { return }
+        try await unregister(channel)
+    }
+
+    /// The execution host has already cancelled these owners. Leave replacement leases intact.
+    package func retire(_ credentials: [OwnerCredential]) async {
+        var removed: [RootChannel] = []
+        for credential in credentials {
+            guard let channel = channels[credential.owner], channel.bindings.credential === credential else { continue }
             channel.invalidate()
-            channels[owner] = nil
+            channels[credential.owner] = nil
+            removed.append(channel)
         }
-        for channel in removed.values { await channel.bindings.observations.cancelAll() }
+        for channel in removed { await channel.bindings.observations.cancelAll() }
     }
 
     package func suspendObservers() async {
@@ -190,8 +113,6 @@ public actor ActionShell {
 
     package func shutdown() async throws {
         closed = true
-        for credential in credentials.values { credential.revoke() }
-        credentials.removeAll()
         installation = nil
         let active = Array(channels.values)
         channels.removeAll()

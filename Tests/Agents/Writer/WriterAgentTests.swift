@@ -54,18 +54,18 @@ func writerProjectsSharedTaskAndSendActions(language: String) throws {
         let vim = try WriterToolProjection.editing(directory, backend: .vim)
         let ready = try WriterToolProjection.ready(directory)
         #expect(Set(ready.registry.tools.map(\.alias)) == ["send", "update", "workspace.close"])
-        #expect(!entry.registry.tools.contains { $0.path.hasPrefix("Task.") })
+        #expect(!entry.registry.tools.contains { $0.path.hasPrefix("AgentTask.") })
         #expect(Set(entry.registry.tools.map(\.alias)) == WriterCohesionModel.entryTools)
         for layer in [editor, vim] {
             let paths = Dictionary(uniqueKeysWithValues: layer.registry.tools.map { ($0.alias, $0.path) })
             #expect(paths["send"] == "send" && paths["update"] == nil)
-            #expect(!layer.instructions.contains("Task.update"))
+            #expect(!layer.instructions.contains("AgentTask.update"))
             #expect(!layer.instructions.contains("用 update 登记") && !layer.instructions.contains("Use update"))
             let policy = try AgentPrompts.text("Writer/Prompts", "control.editing")
-            #expect(!policy.contains("update") && policy.contains("Task.list"))
+            #expect(!policy.contains("update") && policy.contains("AgentTask.list"))
             let amendment = try AgentPrompts.text("Writer/Prompts", "control.amendment", ["workspaceID": "workspace_9"])
             #expect(amendment.contains("update") && amendment.contains("workspace_9"))
-            #expect(paths["finish"] == "Task.finish" && paths["cancel"] == "Task.cancel")
+            #expect(paths["finish"] == "AgentTask.finish" && paths["cancel"] == "AgentTask.cancel")
             let cancel = try #require(try layer.definitions().first { $0.name == "cancel" })
             let cancelSchema = try JSONDecoder().decode(NativeToolDefinition.self, from: cancel.declaration).function
             #expect(Set(cancelSchema.parameters.properties.keys) == ["reason"])
@@ -452,7 +452,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
         records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs))
     let assembly = try BehaviorAssembly(
         capabilityModules: [
-            TaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
+            AgentTaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
             EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
             UIIsland(activities: IslandActivities(island: islandService)),
         ], rootFunctions: SystemActionApp.functions)
@@ -483,7 +483,8 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     try await gateway.start()
     let failureOutput = WriterFailureOutputProbe()
     let output = AgentOutputRouter(
-        manager: manager, requests: input, actions: try await AgentActionPorts(actions), policy: policy,
+        manager: manager, requests: input, actions: try await AgentActionPorts(actions, scheduling: false),
+        policy: policy,
         admission: transport.admission,
         sink: { await failureOutput.append($0) })
     try await output.bindCommunications(records.agentMessages)
@@ -1850,7 +1851,7 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
     let models = WriterModelCount()
     let assembly = try BehaviorAssembly(
         capabilityModules: [
-            TaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
+            AgentTaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
             EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
             UIIsland(activities: IslandActivities(island: islandService)),
         ], rootFunctions: SystemActionApp.functions)
@@ -2745,7 +2746,7 @@ private actor WriterCohesionModel: ChatCapability {
         let state = try #require(request.messages.last)
         let prompt = state.content
         #expect(!policy.contains("Use update") && !policy.contains("Active workspace:"))
-        #expect(prompt.contains("Task.list") == request.tools.contains { $0.name == "finish" })
+        #expect(prompt.contains("AgentTask.list") == request.tools.contains { $0.name == "finish" })
         let names = Set(request.tools.map(\.name))
         let lastTool = request.messages.last { $0.role == .tool }?.content ?? ""
         // Both layers end every request with one State message; the tool set follows the selected workspace.
@@ -2966,7 +2967,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     await island.setAvailable(true)
     let assembly = try BehaviorAssembly(
         capabilityModules: [
-            TaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
+            AgentTaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
             EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
             UIIsland(activities: IslandActivities(island: await IslandPresentationService(state: island))),
         ], rootFunctions: SystemActionApp.functions)

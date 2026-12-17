@@ -1,5 +1,129 @@
 import Synchronization
 
+/// Object identity is the grant. A serialized ExecutionOwner alone cannot redeem it.
+public final class OwnerCredential: Sendable {
+    public let owner: ExecutionOwner
+    let domain = StateDomain()
+    private let installation: ActionCapabilityDirectory.InstallationIdentity?
+    private let backing: Mutex<OwnerPersistence?>
+    private let lifetime: @Sendable () throws -> @Sendable () throws -> Void
+
+    fileprivate init(
+        owner: ExecutionOwner, installation: ActionCapabilityDirectory.InstallationIdentity?, backing: OwnerPersistence,
+        lifetime: @escaping @Sendable () throws -> @Sendable () throws -> Void
+    ) {
+        self.owner = owner
+        self.installation = installation ?? backing.projection
+        self.backing = Mutex(backing)
+        self.lifetime = lifetime
+    }
+
+    func persistence() throws -> OwnerPersistence {
+        try backing.withLock { value in
+            guard let value else { throw NodeError.staleReference }
+            return value
+        }
+    }
+    package func check(_ directory: ActionCapabilityDirectory? = nil) throws {
+        if let directory, directory.identity !== installation { throw NodeError.staleReference }
+        _ = try lifetime()
+        _ = try persistence()
+    }
+    fileprivate func revoke() {
+        backing.withLock { $0 = nil }
+        domain.discard()
+    }
+
+    package func sample(_ state: BoundAppState, in directory: ActionCapabilityDirectory) async throws
+        -> MultimodalContextSnapshot
+    {
+        let validate = try lifetime()
+        try check(directory)
+        let value = try await directory.state(state.declaration.path).resolved(for: self).read()
+        try validate()
+        try check(directory)
+        return value
+    }
+
+    @MainActor package func read<N, T>(_ key: StateKey<N, T>, in directory: ActionCapabilityDirectory) async throws -> T
+    {
+        let validate = try lifetime()
+        try check(directory)
+        let value = try await directory.state(key.path).resolved(for: self).value(for: key)
+        try validate()
+        try check(directory)
+        return value
+    }
+}
+
+/// One installation owns both scheduled and direct callers. A grant never retains the directory.
+package final class OwnerRegistry: Sendable {
+    private let installation: ActionCapabilityDirectory.InstallationIdentity?
+    private let lifetime: @Sendable () throws -> @Sendable () throws -> Void
+    private let live = Mutex<[ExecutionOwner: OwnerCredential]?>([:])
+
+    package init(
+        installation: ActionCapabilityDirectory? = nil,
+        lifetime: @escaping @Sendable () throws -> @Sendable () throws -> Void = { {} }
+    ) {
+        self.installation = installation?.identity
+        self.lifetime = lifetime
+    }
+
+    /// The trusted host verifies the producer and session before requesting a grant.
+    package func issue(for owner: ExecutionOwner, persistence: OwnerPersistence = .init()) throws -> OwnerCredential {
+        guard [owner.endpoint, owner.incarnation, owner.sessionID].allSatisfy({ !$0.isEmpty && $0.utf8.count <= 128 })
+        else { throw ActionExecutionError.invalidInvocation }
+        if let installation, let projection = persistence.projection, projection !== installation {
+            throw NodeError.staleReference
+        }
+        _ = try lifetime()
+        return try live.withLock { entries in
+            guard let count = entries?.count else { throw NodeError.staleReference }
+            if let existing = entries?[owner] { return existing }
+            guard count < FunctionContractLimits.owners else { throw NodeError.capacity }
+            let credential = OwnerCredential(
+                owner: owner, installation: installation, backing: persistence, lifetime: lifetime)
+            entries?[owner] = credential
+            return credential
+        }
+    }
+
+    func validate(_ credential: OwnerCredential) throws {
+        guard live.withLock({ $0?[credential.owner] === credential }) else { throw NodeError.staleReference }
+    }
+
+    /// Cleanup notifications must never issue a new credential.
+    @MainActor package func invalidateSample<N, T>(_ key: StateKey<N, T>, for owner: ExecutionOwner) {
+        live.withLock { $0?[owner] }?.domain.invalidate(key)
+    }
+
+    package func revoke(_ credential: OwnerCredential) throws {
+        try live.withLock { entries in
+            guard entries?[credential.owner] === credential else { throw NodeError.staleReference }
+            entries?[credential.owner] = nil
+        }
+        credential.revoke()
+    }
+
+    package func retire(where matches: (ExecutionOwner) -> Bool) -> [OwnerCredential] {
+        let removed = live.withLock { entries in
+            let selected = entries?.keys.filter(matches) ?? []
+            return selected.compactMap { entries?.removeValue(forKey: $0) }
+        }
+        for credential in removed { credential.revoke() }
+        return removed
+    }
+
+    package func shutdown() {
+        let removed = live.withLock { entries in
+            defer { entries = nil }
+            return entries
+        }
+        if let removed { for credential in removed.values { credential.revoke() } }
+    }
+}
+
 public enum StateScope: Sendable { case shared, owner }
 
 /// An immutable declaration. Only a live invocation can obtain a writer.

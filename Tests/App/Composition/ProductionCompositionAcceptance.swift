@@ -50,14 +50,14 @@
             }
             let disabled = ActionAppBinding(EditorActionApp.self, []).installingSurfaces(contribute)
             try require(disabled.surfaceInstaller == nil, "A disabled App contributed native surfaces")
-            let binding = TaskActionApp.bind().installingSurfaces(contribute)
+            let binding = AgentTaskActionApp.bind().installingSurfaces(contribute)
             do {
                 try AppSurfaceInstallation.installAll(
                     bindings: [binding, binding], modules: [], navigation: navigation, windows: windows,
                     execution: execution)
                 throw CompositionAcceptanceFailure.assertion("Accepted duplicate surface contributors")
             } catch ActionCapabilityError.invalidNode(let id) {
-                try require(id == TaskActionApp.id, "Misidentified the duplicate surface owner")
+                try require(id == AgentTaskActionApp.id, "Misidentified the duplicate surface owner")
             }
             try require(navigation.settingsPages.isEmpty, "Duplicate owner left a menu entry")
             try scope.install(contribute)

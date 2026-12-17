@@ -1,7 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Task.summary": {
+    "AgentTask.summary": {
       "extractionState": "manual",
       "localizations": {
         "en": {

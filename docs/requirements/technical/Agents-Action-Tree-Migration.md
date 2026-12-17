@@ -2,7 +2,7 @@
 
 Possession of ActionsContainer gives the caller access to every installed Action and State. A mount controls prompt presentation only. The root exposes load, unload, set, unset, wait and send.
 
-Speech exposes the speaking policy and its optional wake condition. Quiet mode keeps listening active. The Task App projects active tasks to the Dynamic Island and State. Agents forward committed changes from shared task storage. Actions composition binds task presentation to a stable UI slot and joins cleanup before UI teardown.
+Speech exposes the speaking policy and its optional wake condition. Quiet mode keeps listening active. The AgentTask App projects active tasks to the Dynamic Island and State. Agents forward committed changes from shared task storage. Actions composition binds task presentation to a stable UI slot and joins cleanup before UI teardown.
 
 The root send Action accepts a target agent ID and text. Composition supplies a dedicated delivery port. The messaging implementation correlates replies to the original interaction and uses Gateway for peer delivery. A successful send confirms delivery. The executor reports task completion separately.
 
@@ -10,13 +10,13 @@ Actions exposes the complete installed catalog through ActionsContainer. Prompt 
 
 In the consumer phase, inject the container into Agents, migrate role workflows, remove execution channel bindings and grant configuration, and retain Gateway for peer messages. Writer uses native tool calling. Validate direct calls and State reads before and after unloading a prompt node. Run integration and device acceptance after the consumer migration.
 
-App's ModuleRegistration passes the configured ActionsContainer to AgentContainer. AgentRuntimeAssembly binds the Actions feedback callbacks to the existing role input projection and supplies the direct execution engine to AgentOutputRouter. Started, control and terminal receipts retain their execution owner and original call/round identifiers. Role Agent.json files list startup visibility and peer channels. Assistant applies mount changes through its own Actions mount and uses the Task, Speech and bare send declarations from the tree. Writer selects Artifacts tools for its current workflow from installed declarations and retains its role-local native tools.
+App's ModuleRegistration passes the configured ActionsContainer to AgentContainer. AgentRuntimeAssembly binds the Actions feedback callbacks to the existing role input projection and supplies the direct execution engine to AgentOutputRouter. Started, control and terminal receipts retain their execution owner and original call/round identifiers. Role Agent.json files list startup visibility and peer channels. Assistant applies mount changes through its own Actions mount and uses the AgentTask, Speech and bare send declarations from the tree. Writer selects Artifacts tools for its current workflow from installed declarations and retains its role-local native tools.
 
 In-flight Tool identity remains unique within the original owner, input and batch. The direct dispatcher rejects duplicate admissions before the handler starts. Regression fixtures use the direct execution path for receipts, retries, owner checks and cancellation, and assert that Gateway has no Actions endpoint.
 
 ModelKit's neutral ChatMessage must carry request-only audio bytes when the selected backend accepts audio input. Its Responses adapter currently handles text and images. Preserve the State reference and an explicit unsupported delivery status for other backends. Do not insert Base64 in Markdown or persist request audio in conversation history.
 
-Speech.speaking and Speech.listening are shared per installation. Speech.setSpeaking controls playback and Assistant Chat admission. The interaction session saves a restart snapshot. Task.list shows only the authenticated owner’s active work. Task.update, Task.finish and Task.cancel affect only the authenticated caller. Their Node-owned bilingual resources explain these workflows.
+Speech.speaking and Speech.listening are shared per installation. Speech.setSpeaking controls playback and Assistant Chat admission. The interaction session saves a restart snapshot. AgentTask.list shows only the authenticated owner’s active work. AgentTask.update, AgentTask.finish and AgentTask.cancel affect only the authenticated caller. Their Node-owned bilingual resources explain these workflows.
 
 ## Role resource ownership
 
@@ -28,7 +28,7 @@ Update Package.swift, Xcode navigator groups, AgentConfigurations, AgentPrompts,
 
 ## Role State ownership and authoring
 
-Role descriptors declare identity, peer channels, and startup visibility. Remove the `states` field from every descriptor and reject it in the strict v17 schema. Actions Apps declare and reflect the model-facing State tree. Speech and Task mutations enter through their typed Actions and use the existing conversation and persistence services for native effects, task lifecycle, and history association. Remove the parallel variable table, trigger registry, and private log projection. Assistant retains typed conversation data for quiet mode and task history. Archives without a typed speaking policy start with speech enabled. The runtime log displays mounted Actions States.
+Role descriptors declare identity, peer channels, and startup visibility. Remove the `states` field from every descriptor and reject it in the strict v17 schema. Actions Apps declare and reflect the model-facing State tree. Speech and AgentTask mutations enter through their typed Actions and use the existing conversation and persistence services for native effects, task lifecycle, and history association. Remove the parallel variable table, trigger registry, and private log projection. Assistant retains typed conversation data for quiet mode and task history. Archives without a typed speaking policy start with speech enabled. The runtime log displays mounted Actions States.
 
 Place the role template and development examples in Agents/AGENTS.md. Describe configuration, localization, and data flow in Agents/README.md, and update build and documentation references. Verify that every role descriptor uses the same field set, that the old field is rejected, and that quiet-mode policy, task history, and mounted State reads retain their behavior.
 
@@ -38,7 +38,7 @@ AgentRuntime binds the Assistant's active session to AgentRuntimeLogWorkflow. Us
 
 UI/Components/RuntimeLog/RuntimeLogState.swift and RuntimeLogView.swift must expose an expandable row for every sample, including `null`, `""`, `[]` and `{}`. Keep the bounded JSON display and render the same sample's actual image attachments in order. Release the samples when leaving the tab or sheet. Keep this data in memory and independent of request history.
 
-Cover session-bound Speech and Task reads, visibility, empty values, failed reads, image replacement and cleanup in Tests/Agents/Core and Tests/UI/Presentation. Update the architecture, Actions Injection, Agents and its Support and Context guides, UI RuntimeLog and the corresponding test READMEs.
+Cover shared Speech and owner-scoped AgentTask reads, visibility, empty values, failed reads, image replacement and cleanup in Tests/Agents/Core and Tests/UI/Presentation. Update the architecture, Actions Injection, Agents and its Support and Context guides, UI RuntimeLog and the corresponding test READMEs.
 
 ## Foreground State triggers
 
@@ -56,7 +56,7 @@ Validate coalesced State notifications, first-read ordering, cancellation, busy/
 
 Publish scheduled channels and caller-local mount dispatch on installed Actions declarations. Parse mount commands as ordinary XML Action calls, then dispatch them synchronously against the initiating role's Actions mount. The same projection validates the candidate catalog before a mount mutation commits. Preserve call identity, receipt ordering and lexical group rejection. Remove the retired Agent control-call catalog and avoid changing execution pause, resume and interruption messages.
 
-The Task App validates request text and the Speech App validates and projects speaking policy. Agent ports bind session, caller and lifetime. Storage enforces task transitions. The Gateway port authenticates System.send.
+The AgentTask App validates request text and the Speech App validates and projects speaking policy. Agent ports bind session, caller and lifetime. Storage enforces task transitions. The Gateway port authenticates System.send.
 
 ## Assistant task boundaries and speaking admission
 
@@ -108,7 +108,7 @@ Keep the PlatformContainer native memory-warning event subscription for the App-
 Bind native navigation and Album presentation from UIContainer directly to App presentation. Pass the Actions-owned Writer export port to App presentation during execution binding and release it during teardown. Bind runtime resource definitions in App alongside the export port, leaving both out of the Agent business bindings.
 
 Keep the full State media selection in Actions. The shared Chat request adapter preserves existing request attachments and includes the newest eligible State media within the ModelKit count and byte limits. The request manifest identifies omitted attachments so a large Camera or screenshot State can still produce a valid model request.
-Use the complete Chat request budget for mounted Actions Markdown. Read active requirements through Task.list and evict older conversation groups as the request grows.
+Use the complete Chat request budget for mounted Actions Markdown. Read active requirements through AgentTask.list and evict older conversation groups as the request grows.
 
 Link the WebKit simulator acceptance host against the compiled UI module and its resource bundle. This exercises the same renderer as the App after removal of the old UI State snapshot source. Wait for the scripted UIKit scroll to reach the WebKit content viewport before measuring whether a document patch preserves it.
 Preserve the most recent visual viewport when applying a local WebKit document patch at non-default zoom. When the reading anchor survives, correct its position relative to the visible viewport after WebKit has applied its own scroll anchoring. Use the previous absolute viewport only when the anchor was removed. Keep touch, wheel and native scroll gestures in control while they are active. Verify the iOS pinch-zoom case and macOS page zoom with content inserted above the anchor.
@@ -133,7 +133,7 @@ For the v17 descriptors, scoped Swift verification exercised the exact field dec
 
 Foreground Trigger verification passed five isolated Swift tests using the shipped State contracts and Agent runtime. They cover coalescing and cancellation, busy retry with two dependencies, loss of a matching value, scheduled expiration and a late background read. Swift syntax, Xcode project validation and 22 offline Python checks passed. The standard check stopped at SwiftPM manifest sandbox initialization. A repository Swift retry with cached packages stopped at the existing NexArmBluetooth telemetry compile error, before the Assistant integration fixture ran. The iOS build stopped during GitHub dependency resolution. Native UI, real models and physical devices were not exercised.
 
-Assistant call dispatch passed 28 isolated Swift tests using the production tree and parser contracts, Task and Speech transition policies and Trigger runtime. Swift parsing, scoped formatting, the generated Actions index, the bilingual feedback keys, Xcode project lint and 22 offline Python checks passed. The standard repository check stopped at SwiftPM sandbox initialization. The cached Swift run reached the existing NexArmBluetooth telemetry errors before the Agents integration tests could run. The iOS build stopped during dependency resolution because GitHub was unreachable. Research tooling, real models and physical devices were not exercised.
+Assistant call dispatch passed 28 isolated Swift tests using the production tree and parser contracts, AgentTask and Speech transition policies and Trigger runtime. Swift parsing, scoped formatting, the generated Actions index, the bilingual feedback keys, Xcode project lint and 22 offline Python checks passed. The standard repository check stopped at SwiftPM sandbox initialization. The cached Swift run reached the existing NexArmBluetooth telemetry errors before the Agents integration tests could run. The iOS build stopped during dependency resolution because GitHub was unreachable. Research tooling, real models and physical devices were not exercised.
 
 Speaking admission passed two isolated Swift checks using the production state reader and gate methods with host substitutes. They cover re-reading a changed speaking policy without a prompt mount and fencing the reader on context close. Swift parsing, scoped formatting, Xcode project lint and 22 offline Python checks passed. The repository check stopped at SwiftPM sandbox initialization. The cached Swift run stopped at the existing NexArmBluetooth telemetry errors, so the expanded Assistant quiet-mode integration scenario could not run. The iOS build stopped during GitHub dependency resolution. Research tooling, real models and physical devices were not exercised.
 

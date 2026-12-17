@@ -33,7 +33,7 @@ final class AssistantInvocationPorts<State: AssistantChatState>: PeerMessageSend
 
     func persistence(projection: ActionCapabilityDirectory?) -> OwnerPersistence {
         var backing = OwnerPersistence(projection: projection)
-        backing.persistTasks(System.Task.States.list) { [self] session in
+        backing.persistTasks(AgentTask.States.list) { [self] session in
             guard let assistant = worker() else { throw CommunicationError.unavailableTarget }
             return try await assistant.conversations.tasks.list(session: session)
         }

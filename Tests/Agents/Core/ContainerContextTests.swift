@@ -87,7 +87,7 @@ private final class MountedStateFixture: Sendable {
 
 @Test @MainActor func installedStateReadsAreIndependentOfTheRoleMount() async throws {
     let actions = ActionsContainer()
-    try actions.configure(BehaviorAssembly(capabilityModules: [TaskActionApp()]))
+    try actions.configure(BehaviorAssembly(capabilityModules: [AgentTaskActionApp()]))
     let context = try AgentPromptRegistry(actions.installedTree())
     try context.open(session: "one")
     let startup = PromptTree.Configuration(startup: [])
@@ -95,31 +95,31 @@ private final class MountedStateFixture: Sendable {
     #expect(
         try ActionTreePrompt(view: context.existing("one", "assistant").node()).states.map {
             $0.declaration.path.description
-        }.contains("Task.list") == false)
+        }.contains("AgentTask.list") == false)
     try actions.configureExecution(resources: [])
     try actions.start()
     let owner = ExecutionOwner(endpoint: "assistant", incarnation: "fixture", sessionID: "one")
-    let channel = try await actions.shell.register(credential: actions.shell.issue(for: owner))
+    let channel = try await actions.shell.register(credential: actions.owners.issue(for: owner))
     let round = try await channel.start(roundID: "register")
-    try await round.push(System.Task.update(text: "Review the notes")).wait()
+    try await round.push(AgentTask.update(text: "Review the notes")).wait()
     #expect(try await round.end().results().status == .succeeded)
     await #expect(throws: NodeError.self) {
-        try await context.capabilities.directory.readState(path: "Task.list")
+        try await context.capabilities.directory.readState(path: "AgentTask.list")
     }
-    let initial = try await channel.read(System.Task.States.list)
+    let initial = try await channel.read(AgentTask.States.list)
     #expect(initial.first?.agent == "assistant")
 
-    try context.tree(session: "one", role: "assistant", configuration: startup).load(path: "Task")
+    try context.tree(session: "one", role: "assistant", configuration: startup).load(path: "AgentTask")
     #expect(
         try ActionTreePrompt(view: context.existing("one", "assistant").node()).states.map {
             $0.declaration.path.description
-        }.contains("Task.list"))
-    try context.tree(session: "one", role: "assistant", configuration: startup).unload(path: "Task")
+        }.contains("AgentTask.list"))
+    try context.tree(session: "one", role: "assistant", configuration: startup).unload(path: "AgentTask")
     #expect(
         try ActionTreePrompt(view: context.existing("one", "assistant").node()).states.map {
             $0.declaration.path.description
-        }.contains("Task.list") == false)
-    let afterUnload = try await channel.read(System.Task.States.list)
+        }.contains("AgentTask.list") == false)
+    let afterUnload = try await channel.read(AgentTask.States.list)
     try await actions.stop()
     #expect(
         afterUnload.first?.requirements.first
@@ -135,31 +135,31 @@ private final class MountedStateFixture: Sendable {
     var displayed: [ActiveAgentTask] = []
     let publication = AgentTaskPublication { displayed = $0.tasks }
     let speech = SpeechActionApp()
-    let task = TaskActionApp()
+    let task = AgentTaskActionApp()
     let actions = ActionsContainer()
     try actions.configure(BehaviorAssembly(capabilityModules: [speech, task]))
 
     let context = try AgentPromptRegistry(actions.installedTree())
     try context.open(session: "conversation")
     _ = try context.tree(
-        session: "conversation", role: "assistant", configuration: .init(startup: ["Speech.speaking", "Task"]))
+        session: "conversation", role: "assistant", configuration: .init(startup: ["Speech.speaking", "AgentTask"]))
     let assistant = try AssistantAgent(
         promptRegistry: context, chat: FixedTextChat(), conversations: history,
         context: try AgentContextRepository(
             agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()),
         taskPublication: publication)
     let speakingPath = try #require(ActionIdentifier(path: "Speech.speaking"))
-    let taskPath = try #require(ActionIdentifier(path: "Task.list"))
+    let taskPath = try #require(ActionIdentifier(path: "AgentTask.list"))
     try actions.configureExecution(resources: [])
     try actions.start()
     try await assistant.start()
     let provider = await AssistantDependencies(
         prompt: try context.existing("conversation", "assistant"), ports: assistant.ports(for: "conversation"))
-    let credential = try await actions.shell.issue(
+    let credential = try actions.owners.issue(
         for: .init(endpoint: "assistant", incarnation: "fixture", sessionID: "conversation"),
-        persistence: assistant.persistence(session: "conversation"))
+        persistence: await assistant.persistence(session: "conversation"))
     await assistant.bindStateAccess(
-        OwnerStateAccess(shell: try actions.shell, agent: .assistant, incarnation: "fixture") { _ in credential })
+        OwnerStateAccess(owners: try actions.owners, agent: .assistant, incarnation: "fixture") { _ in credential })
     let channel = try await actions.shell.register(credential: credential, dependencies: .init(agent: provider))
     let log = RuntimeLogState()
     let workflow = AgentRuntimeLogWorkflow(log: log)
@@ -178,19 +178,19 @@ private final class MountedStateFixture: Sendable {
     #expect(try await events.next()?.wakeCondition == policy.wakeCondition)
     #expect(!policy.enabled && policy.wakeCondition == "literal:wake")
 
-    try await round.push(System.Task.update(text: "Review the notes")).wait()
+    try await round.push(AgentTask.update(text: "Review the notes")).wait()
     #expect(observation.revision == 2)
     #expect(displayed.first?.requirements == ["Review the notes"])
     let trigger = AgentTriggerInvocation(
         ruleID: "fixture", occurrenceID: UUID(), sample: .init(time: .now, states: [:]), canStart: { true })
     #expect(try await assistant.admitTrigger(trigger) { _ in Issue.record("A user goal was still open") } == .busy)
-    let rejected = try await round.push(System.Task.update(text: ""))
+    let rejected = try await round.push(AgentTask.update(text: ""))
     await #expect(throws: NodeError.self) { try await rejected.wait() }
-    let first = try await channel.read(System.Task.States.list)
+    let first = try await channel.read(AgentTask.States.list)
     #expect(
         first.first?.requirements.first
             == "Review the notes")
-    try await round.push(System.Task.update(text: "Write a summary"))
+    try await round.push(AgentTask.update(text: "Write a summary"))
         .wait()
 
     let prompt = try await channel.snapshot(context.existing("conversation", "assistant")).markdown
@@ -199,34 +199,34 @@ private final class MountedStateFixture: Sendable {
     #expect(!prompt.contains("agents.assistant"))
     await log.refreshStateVariables()
     let speaking = try #require(log.stateVariables.first { $0.path == "Speech.speaking" })
-    let tasks = try #require(log.stateVariables.first { $0.path == "Task.list" })
+    let tasks = try #require(log.stateVariables.first { $0.path == "AgentTask.list" })
     #expect(!speaking.isFailure && speaking.value.contains("literal:wake"))
     #expect(!tasks.isFailure && tasks.value.contains("Write a summary"))
 
-    try await round.push(System.Task.finish(summary: "Summary written")).wait()
-    let finished = try await channel.read(System.Task.States.list)
+    try await round.push(AgentTask.finish(summary: "Summary written")).wait()
+    let finished = try await channel.read(AgentTask.States.list)
     #expect(finished.isEmpty)
     await log.refreshStateVariables()
-    #expect(log.stateVariables.first { $0.path == "Task.list" }?.value == "[]")
+    #expect(log.stateVariables.first { $0.path == "AgentTask.list" }?.value == "[]")
     await workflow.shutdown()
-    try await round.push(System.Task.update(text: "Second task")).wait()
-    try await round.push(System.Task.cancel(reason: "User withdrew the request")).wait()
+    try await round.push(AgentTask.update(text: "Second task")).wait()
+    try await round.push(AgentTask.cancel(reason: "User withdrew the request")).wait()
     #expect(displayed.isEmpty)
     let cancelled = try #require(try database.agentTasks.history(agent: "assistant", before: nil, limit: 1).first)
     #expect(cancelled.status == .cancelled && cancelled.reason == "User withdrew the request")
     #expect(cancelled.summary == nil)
-    let other = try await actions.shell.issue(
+    let other = try actions.owners.issue(
         for: .init(endpoint: "assistant", incarnation: "fixture", sessionID: "other"),
-        persistence: assistant.persistence(session: "other"))
+        persistence: await assistant.persistence(session: "other"))
     let isolated = try await actions.shell.register(credential: other)
     let isolatedChanges = try isolated.observeState(paths: [speakingPath, taskPath])
     #expect(try await !isolated.read(Speech.States.speaking).enabled)
     #expect(try await !assistant.allowsChat())
-    try await round.push(System.Task.update(text: "Aborted work")).wait()
+    try await round.push(AgentTask.update(text: "Aborted work")).wait()
     let revision = observation.revision
     try await assistant.failTask(session: "conversation", reason: "Runtime ended")
     #expect(observation.revision == revision + 1)
-    #expect(try await channel.read(System.Task.States.list).isEmpty)
+    #expect(try await channel.read(AgentTask.States.list).isEmpty)
     try await assistant.updateSpeakingFromHost(true)
     #expect(observation.revision == revision + 2)
     #expect(isolatedChanges.revision == 1)

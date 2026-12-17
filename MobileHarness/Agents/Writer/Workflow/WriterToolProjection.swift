@@ -54,9 +54,9 @@ struct WriterToolProjection {
 
     static func ready(_ directory: ActionCapabilityDirectory) throws -> Self {
         try .init(
-            directory: directory, selections: [["Workspace"], ["Task"]],
+            directory: directory, selections: [["Workspace"], ["AgentTask"]],
             aliases: [
-                "send": "send", "Task.update": "update", WriterWorkspaceActions.close: "workspace.close",
+                "send": "send", "AgentTask.update": "update", WriterWorkspaceActions.close: "workspace.close",
             ])
     }
 
@@ -74,12 +74,12 @@ struct WriterToolProjection {
                 WriterEditingBackend.editingAliases.first { $0.value == path.function }?.key ?? path.function
         }
         aliases["send"] = "send"
-        aliases["Task.finish"] = "finish"
-        aliases["Task.cancel"] = "cancel"
+        aliases["AgentTask.finish"] = "finish"
+        aliases["AgentTask.cancel"] = "cancel"
         aliases[WriterWorkspaceActions.render] = "render"
         if backend == .vim { aliases[Vim.Members.prepareInsert.path.description] = "generateInsert" }
         return try .init(
-            directory: directory, selections: [[backend.root, backend.files], ["Web"], ["Workspace"], ["Task"]],
+            directory: directory, selections: [[backend.root, backend.files], ["Web"], ["Workspace"], ["AgentTask"]],
             aliases: aliases,
             instructions: try AgentPrompts.text("Writer/Prompts", "editingGuide." + backend.rawValue))
     }

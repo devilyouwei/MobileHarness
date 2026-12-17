@@ -105,7 +105,7 @@
                 summarizeTitle: request.summarizeTitle, titlePositions: request.titlePositions)
             ui.modelResources.state.didApplySnapshot = request.maintenance.resourcesPresented
             let island = IslandPresentationService(state: ui.island)
-            let taskPresentation = TaskPresentation(island: ui.island, failures: request.failures)
+            let taskPresentation = AgentTaskPresentation(island: ui.island, failures: request.failures)
             let workspaceDisk = try files.file(files.workspaces)
             let editor = EditorAssembly(
                 disk: workspaceDisk, catalog: try dependencies.workspaces(), windows: ui.windows,
@@ -151,7 +151,7 @@
                 SpeechActionApp.bind(
                     ui: ui, listening: endpoints.speech, playback: endpoints.speech,
                     listeningGesture: endpoints.speech, detection: endpoints.speech, events: endpoints.speech.events),
-                TaskActionApp.bind(),
+                AgentTaskActionApp.bind(),
                 UIActionApp.bind(
                     windows: windowExecution, presentationInteraction: presentationInteraction, island: island,
                     ui: ui),

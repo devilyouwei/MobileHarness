@@ -99,10 +99,10 @@ import Testing
 }
 
 @Test(.actionCatalog) func delegationToolUsesOnlyInstalledBusinessArguments() throws {
-    let registry = try AgentConfigurations.registry([.init(path: "Task.update", alias: "ask")], root: .tool)
-    let parameters = TaskActionApp.finishDeclaration.toolContext.parameters
+    let registry = try AgentConfigurations.registry([.init(path: "AgentTask.update", alias: "ask")], root: .tool)
+    let parameters = AgentTaskActionApp.finishDeclaration.toolContext.parameters
     #expect(parameters.required == ["summary"])
-    #expect(registry.tools.map(\.path) == ["Task.update"])
+    #expect(registry.tools.map(\.path) == ["AgentTask.update"])
     #expect(registry.tools.first?.requiredParameters == ["text"])
     #expect(registry.tools.first?.optionalParameters.isEmpty == true)
     #expect(throws: AgentConfigurationError.self) {
@@ -294,7 +294,7 @@ func globalStateSharesCommittedValuesAcrossSessionsOnlyWithinOneInstallation() a
     var iterator = stream.makeAsyncIterator()
     #expect(try await iterator.next() == [:])
     let writer = try await host.shell.register(
-        credential: host.shell.issue(for: .init(endpoint: "writer", incarnation: "one", sessionID: "first")))
+        credential: host.owners.issue(for: .init(endpoint: "writer", incarnation: "one", sessionID: "first")))
     let round = try await writer.start(roundID: "write")
     let request = System.set(key: "topic", value: "相册")
     let handle = try await round.push(original.manifest.resolve(request.call))
@@ -312,7 +312,7 @@ func globalStateSharesCommittedValuesAcrossSessionsOnlyWithinOneInstallation() a
     try prompt.reset()
     let reader = try root.makePromptTree()
     let peer = try await host.shell.register(
-        credential: host.shell.issue(for: .init(endpoint: "assistant", incarnation: "two", sessionID: "second")),
+        credential: host.owners.issue(for: .init(endpoint: "assistant", incarnation: "two", sessionID: "second")),
         dependencies: .init(agent: reader)
     )
     let frozen = try await reader.snapshot()
@@ -537,10 +537,37 @@ private func assertAppHierarchy(
     #expect(try directory.markdown(.init(), language: "fr").contains(action.doc))
 }
 
+@Test(.actionCatalog) @MainActor
+func ownerStateDoesNotRequireExecutionOrShell() async throws {
+    let host = ActionsContainer()
+    try host.configure(BehaviorAssembly(capabilityModules: [AgentTaskActionApp()]))
+    try host.start()
+    #expect(throws: ActionsContainerError.self) { try host.shell }
+    let owners = try host.owners
+    let directory = try host.installedTree().directory
+    let owner = ExecutionOwner(endpoint: "writer", incarnation: "live", sessionID: "s")
+    var store = OwnerPersistence()
+    store.persistTasks(AgentTask.States.list) { session in
+        [.init(id: session, agent: "writer", requirements: ["draft"])]
+    }
+    let grant = try owners.issue(for: owner, persistence: store)
+    #expect(try owners.issue(for: owner) === grant)
+    #expect(try await grant.read(AgentTask.States.list, in: directory).first?.requirements == ["draft"])
+    try await host.revoke(grant)
+    await #expect(throws: NodeError.self) { try await grant.read(AgentTask.States.list, in: directory) }
+    let replacement = try owners.issue(for: owner)
+    #expect(replacement !== grant)
+    await #expect(throws: NodeError.self) { try await host.revoke(grant) }
+    #expect(try await replacement.read(AgentTask.States.list, in: directory).isEmpty)
+    try await host.stop()
+    #expect(throws: NodeError.self) { try owners.issue(for: owner) }
+    await #expect(throws: NodeError.self) { try await replacement.read(AgentTask.States.list, in: directory) }
+}
+
 @Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
 func ownerStateIsolatedAcrossChannelsPromptsAndRevocation() async throws {
     let assembly = try BehaviorAssembly(
-        capabilityModules: [TaskActionApp(), SpeechActionApp()], rootFunctions: SystemActionApp.functions)
+        capabilityModules: [AgentTaskActionApp(), SpeechActionApp()], rootFunctions: SystemActionApp.functions)
     let host = ActionsContainer()
     let other = ActionsContainer()
     for container in [host, other] {
@@ -550,23 +577,23 @@ func ownerStateIsolatedAcrossChannelsPromptsAndRevocation() async throws {
     }
     let shell = try host.shell
     let owner = ExecutionOwner(endpoint: "assistant", incarnation: "one", sessionID: "s")
-    let grant = try await shell.issue(for: owner)
-    let second = try await shell.issue(for: .init(endpoint: "writer", incarnation: "two", sessionID: "s"))
-    let left = try host.root.makePromptTree(startup: [System.Task.self, Speech.self])
-    let right = try host.root.makePromptTree(startup: [System.Task.self, Speech.self])
+    let grant = try host.owners.issue(for: owner)
+    let second = try host.owners.issue(for: .init(endpoint: "writer", incarnation: "two", sessionID: "s"))
+    let left = try host.root.makePromptTree(startup: [AgentTask.self, Speech.self])
+    let right = try host.root.makePromptTree(startup: [AgentTask.self, Speech.self])
     let a = try await shell.register(credential: grant, dependencies: .init(agent: left))
     let b = try await shell.register(credential: second, dependencies: .init(agent: right))
     let foreignDirectory = try other.installedTree().directory
-    await #expect(throws: NodeError.self) {
-        try await shell.issue(for: owner, persistence: .init(projection: foreignDirectory))
+    #expect(throws: NodeError.self) {
+        try host.owners.issue(for: owner, persistence: .init(projection: foreignDirectory))
     }
     await #expect(throws: NodeError.self) {
-        try await grant.read(System.Task.States.list, in: foreignDirectory)
+        try await grant.read(AgentTask.States.list, in: foreignDirectory)
     }
     await #expect(throws: NodeError.self) { try await other.shell.register(credential: grant) }
     await #expect(throws: NodeError.self) { try await b.snapshot(left) }
     let policy = Speech.States.speaking
-    let tasks = System.Task.States.list
+    let tasks = AgentTask.States.list
     let bare = try host.root.node(Speech.self)
     #expect(try await bare.read(policy).enabled)
     var shared = try await bare.observe(policy).makeAsyncIterator()
@@ -577,7 +604,7 @@ func ownerStateIsolatedAcrossChannelsPromptsAndRevocation() async throws {
     let original = try await a.snapshot(left)
     let round = try await a.start(roundID: "private")
     try await round.push(Speech.setSpeaking(enabled: false, wakeCondition: "shared-condition")).wait()
-    try await round.push(System.Task.update(text: "secret-task")).wait()
+    try await round.push(AgentTask.update(text: "secret-task")).wait()
     _ = try await round.push(System.set(key: "public", value: "common")).wait()
     #expect(try await round.end().results().status == .succeeded)
     #expect(try await changes.next()?.enabled == false)
@@ -600,11 +627,11 @@ func ownerStateIsolatedAcrossChannelsPromptsAndRevocation() async throws {
     let replacement = try await shell.register(credential: grant)
     #expect(try await replacement.read(policy).enabled == false)
     let subscription = try replacement.observeState(paths: [policy.path])
-    try await shell.revoke(grant)
+    try await host.revoke(grant)
     #expect(subscription.isCancelled)
     await #expect(throws: NodeError.self) { try await replacement.read(policy) }
     await #expect(throws: NodeError.self) { try await shell.register(credential: grant) }
-    let fresh = try await shell.register(credential: shell.issue(for: owner))
+    let fresh = try await shell.register(credential: host.owners.issue(for: owner))
     #expect(try await !fresh.read(policy).enabled)
     #expect(try await fresh.read(tasks).isEmpty)
     #expect(!observer.isCancelled)
@@ -616,11 +643,11 @@ func ownerStateIsolatedAcrossChannelsPromptsAndRevocation() async throws {
 @Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
 func ownerStateFiltersDurableTasksBeforeReflectionAndRejectsUnscopedWrites() async throws {
     let host = ActionsContainer()
-    try host.configure(BehaviorAssembly(capabilityModules: [TaskActionApp(), SpeechActionApp()]))
+    try host.configure(BehaviorAssembly(capabilityModules: [AgentTaskActionApp(), SpeechActionApp()]))
     try host.configureExecution(resources: [])
     try host.start()
     let shell = try host.shell
-    let key = System.Task.States.list
+    let key = AgentTask.States.list
     var store = OwnerPersistence()
     store.persistTasks(key) { session in
         [
@@ -628,11 +655,11 @@ func ownerStateFiltersDurableTasksBeforeReflectionAndRejectsUnscopedWrites() asy
             .init(id: "other", agent: "assistant", requirements: ["unrelated"]),
         ]
     }
-    let first = try await shell.issue(
+    let first = try host.owners.issue(
         for: .init(endpoint: "writer", incarnation: "a", sessionID: "one"), persistence: store)
-    let second = try await shell.issue(
+    let second = try host.owners.issue(
         for: .init(endpoint: "writer", incarnation: "a", sessionID: "two"), persistence: store)
-    let tree = try host.root.makePromptTree(startup: [System.Task.self])
+    let tree = try host.root.makePromptTree(startup: [AgentTask.self])
     let a = try await shell.register(credential: first, dependencies: .init(agent: tree))
     let b = try await shell.register(credential: second)
     #expect(try await a.read(key).map(\.id) == ["one"])
@@ -641,7 +668,7 @@ func ownerStateFiltersDurableTasksBeforeReflectionAndRejectsUnscopedWrites() asy
     #expect(markdown.contains("personal-one") && !markdown.contains("unrelated"))
     let observation = try a.observeState(paths: [key.path, Speech.States.speaking.path])
     let round = try await a.start(roundID: "scoped")
-    let denied = try await round.push(System.Task.update(text: "no writer"))
+    let denied = try await round.push(AgentTask.update(text: "no writer"))
     await #expect(throws: NodeError.self) { try await denied.wait() }
     try await round.push(Speech.setSpeaking(enabled: true, wakeCondition: nil)).wait()
     #expect(observation.revision == 0)

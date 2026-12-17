@@ -128,7 +128,7 @@ private func fixtureAssembly(_ endpoint: BehaviorEndpoint, interaction: Presenta
             providerSettings: UnusedProviderSettings()),
         SpeechActionApp.bind(
             ui: nil, listening: nil, playback: endpoint, listeningGesture: nil, detection: nil),
-        TaskActionApp.bind(),
+        AgentTaskActionApp.bind(),
         UIActionApp.bind(windows: endpoint, presentationInteraction: interaction, island: endpoint, ui: nil),
         VimActionApp.bind(vim: nil),
         .init(VisionActionApp.self, []),
@@ -564,11 +564,11 @@ func sharedSpeechGatePreservesListeningAcrossSessions() async throws {
     try host.start()
     let shell = try host.shell
     let first = try await shell.register(
-        credential: shell.issue(
+        credential: host.owners.issue(
             for:
                 .init(endpoint: "assistant", incarnation: "one", sessionID: "root")))
     let second = try await shell.register(
-        credential: shell.issue(
+        credential: host.owners.issue(
             for:
                 .init(endpoint: "writer", incarnation: "two", sessionID: "other")))
     let node = try host.root.node(Speech.self)

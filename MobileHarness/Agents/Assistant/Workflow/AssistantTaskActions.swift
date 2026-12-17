@@ -28,7 +28,7 @@ extension AssistantChatWorker {
             session: session, agent: descriptor.id.rawValue, outcome: .failed(String(reason.prefix(512))),
             ifActive: true)
         taskSessions.remove(session)
-        if settled { await stateAccess?.invalidate(System.Task.States.list, session: session) }
+        if settled { await stateAccess?.invalidate(AgentTask.States.list, session: session) }
         try await taskPublication?.publish(session: session, from: conversations.tasks)
     }
 

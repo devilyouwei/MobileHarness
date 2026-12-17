@@ -28,6 +28,21 @@ import Synchronization
     private var definitions: [ActionIdentifier: [ActionBinding]] = [:]
     private var tree: CapabilityTree?
     private var installedShell: ActionShell?
+    private var installedOwners: OwnerRegistry?
+    package var owners: OwnerRegistry {
+        get throws {
+            guard let installedOwners, state == .configured || state == .running || state == .suspended else {
+                throw ActionsContainerError.unavailable
+            }
+            return installedOwners
+        }
+    }
+
+    package func revoke(_ credential: OwnerCredential) async throws {
+        try owners.revoke(credential)
+        try await installedShell?.unregister(credential: credential)
+    }
+
     public var root: Node<System> { get throws { try installedTree().node(System.self) } }
     public var shell: ActionShell {
         get throws {
@@ -37,9 +52,9 @@ import Synchronization
             return installedShell
         }
     }
-    /// Both ports come from this installation. Only the host binds authenticated Tool calls.
-    package var executionPorts: (shell: ActionShell, direct: any DirectNodeExecuting) {
-        get throws { (try shell, try engine()) }
+    /// Direct execution and owner access require no scheduling lease.
+    package var executionPorts: (owners: OwnerRegistry, direct: any DirectNodeExecuting & ActionExecutionManagement) {
+        get throws { (try owners, try engine()) }
     }
     private let stateObservations = ActionStateObservationRegistry()
     private var snapshot: ActionCatalogSnapshot?
@@ -108,7 +123,8 @@ import Synchronization
                 onExecutionSnapshot: onExecutionSnapshot)
             let installation = try installedTree()
             installedShell = ActionShell(
-                engine: engine, revision: installation.directory.generation, installation: installation.directory,
+                engine: engine, revision: installation.directory.generation, owners: try owners,
+                installation: installation.directory,
                 lifetime: { [weak installation] in
                     guard let installation else { throw NodeError.staleReference }
                     return try installation.validator()
@@ -176,6 +192,10 @@ import Synchronization
                     guard let self, self.state == .running else { throw ActionsContainerError.unavailable }
                     return try self.observeState(paths: [path])
                 })
+            installedOwners = OwnerRegistry(installation: installed) { [weak tree] in
+                guard let tree else { throw NodeError.staleReference }
+                return try tree.validator()
+            }
             definitions = grouped
             snapshot = ActionCatalogSnapshot(
                 revision: installed.generation, entries: grouped.values.flatMap { $0.map(\.descriptor) })
@@ -366,6 +386,7 @@ import Synchronization
         }
         state = .stopping
         tree?.invalidate()
+        installedOwners?.shutdown()
         tree?.directory.root.visit { node in for event in node.events { event.close() } }
         let selected = fenceExecution()
         let vision = self.vision
@@ -408,6 +429,7 @@ import Synchronization
         snapshot = nil
         tree = nil
         installedShell = nil
+        installedOwners = nil
         prepared.removeAll()
         cleanup.removeAll()
         workers.removeAll()

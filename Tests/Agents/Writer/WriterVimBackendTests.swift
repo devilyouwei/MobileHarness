@@ -213,7 +213,7 @@ final class VimWriterHost: @unchecked Sendable {
         self.renderer = renderer
         let assembly = try BehaviorAssembly(
             capabilityModules: [
-                TaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: vim, renderer: renderer),
+                AgentTaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: vim, renderer: renderer),
                 EditorActionApp(workspace: artifacts), VimActionApp(service: vim), WebActionApp(workspaces: renderer),
                 UIIsland(activities: IslandActivities(island: island)),
             ], rootFunctions: SystemActionApp.functions)
@@ -242,7 +242,7 @@ final class VimWriterHost: @unchecked Sendable {
             manager: manager, policy: policy, signals: transport.signals, admission: transport.admission)
         try await gateway.start()
         let output = AgentOutputRouter(
-            manager: manager, requests: input, actions: try await AgentActionPorts(actions),
+            manager: manager, requests: input, actions: try await AgentActionPorts(actions, scheduling: false),
             policy: policy,
             admission: transport.admission, sink: { _ in })
         try await output.bindCommunications(records.agentMessages)
@@ -807,7 +807,7 @@ private func runAfterCounter(_ steps: [VimWriterStep], goal: String, host: VimWr
         let policy = try #require(messages.first).content
         let system = try #require(messages.last).content
         #expect(!policy.contains("Vim editing guide") && !policy.contains("看一下计数器"))
-        #expect(system.contains("Task.list") && system.contains("看一下计数器"))
+        #expect(system.contains("AgentTask.list") && system.contains("看一下计数器"))
         #expect(system.contains("Vim editing guide") && !system.contains("```xml") && !system.contains("<Vim."))
         #expect(system.contains("read(path=\"game.js\", line=1, count=40)") && system.contains("For replace use"))
         #expect(

@@ -44,7 +44,7 @@ enum WriterLayer: Equatable, Sendable {
     }
 }
 
-/// Raw inputs rebuild each layer’s history and seed content generation. Task.list supplies active requirements.
+/// Raw inputs rebuild each layer’s history and seed content generation. AgentTask.list supplies active requirements.
 struct WriterAssignment {
     let policy: ChatMessage
     let original: String

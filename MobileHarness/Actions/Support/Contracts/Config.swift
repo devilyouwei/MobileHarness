@@ -10,7 +10,8 @@ package enum FunctionContractLimits {
     // Action identifiers and named business Channels share this UTF-8 name grammar.
     static let identifierBytes = 64
 
-    // Per-installation root leases and per-Channel round history. Overflow rejects new work.
+    // Independent per-installation owner and root lease bounds, plus per-Channel round history. Overflow rejects new work.
+    package static let owners = 64
     package static let rootChannels = 64
     static let roundIDBytes = 256
     static let activeRounds = 128

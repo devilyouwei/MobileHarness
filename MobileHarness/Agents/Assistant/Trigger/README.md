@@ -5,8 +5,8 @@
 Assistant exposes typed admission for a role-owned foreground workflow. The application currently starts no Trigger subscriptions. Engineering fixtures exercise admission and the shared runtime with synthetic State and time.
 
 ```swift
-let speaking = ActionIdentifier(domain: "Speech", module: "", function: "speaking")
-let currentTask = ActionIdentifier(domain: "Task", module: "", function: "list")
+let speaking = Speech.States.speaking.path
+let currentTask = AgentTask.States.list.path
 
 AgentTriggerRule(
     id: "taskReady",

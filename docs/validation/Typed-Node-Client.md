@@ -256,6 +256,18 @@ The engineering script `./scripts/check.sh` exited successfully with 29 Python c
 
 All five simulator builds passed. The isolated production composition test reported 31 installed Nodes, 181 Actions, 65 States and 17 host entries. It recorded `Task.update`, `Task.list`, `Speech.setSpeaking` and `Speech.speaking` once each and no `System.` prefix. The 54 offline Assistant research-tool tests passed. Real-model and physical-device acceptance were outside this run.
 
+## AgentTask and installation-owned credentials on 2026-12-17
+
+The [AgentTask requirement](../requirements/technical/Typed-Node-Client.md#agenttask-and-installation-owned-credentials) follows checkpoint eab0b2ae. The [source index](../../scripts/resources/index-action-apps.py) exposes every first-level App under System and under its short name. The [authoring tests](../../Tests/Actions/Contracts/ActionAuthoringTests.swift) check that AgentTask and System.AgentTask identify the same State and that typed requests emit AgentTask.update. [Assistant fixtures](../../Tests/Agents/Core/AgentTaskSkillTests.swift) send unqualified XML paths.
+
+The first test compilation found two asynchronous persistence lookups that had relied on the enclosing Shell call's await. The fixtures now await the lookup directly. Fourteen focused Swift tests passed, including all 19 scripted Writer workflow modes with scheduling omitted. The [container test](../../Tests/Actions/Contracts/ActionDeclarationTests.swift) starts without execution configuration, reads a durable projection, replaces a revoked credential and checks shutdown against both the registry and a retained credential.
+
+All five simulator schemes built with `./scripts/build-ios.sh`. The isolated `./scripts/simulator/test-composition.sh` run passed with 31 Nodes, 181 Actions, 65 States and 17 host entries. The inventory contains AgentTask, AgentTask.update, AgentTask.finish, AgentTask.cancel and AgentTask.list once each. It contains no Task App paths or System prefix. The subsequent change to perform final validation and issuance together on the manager actor passed the five simulator builds again. All 15 focused tests passed on that revision. The added [stop during persistence lookup](../../Tests/Actions/Execution/AgentExecutionBoundaryTests.swift) case confirmed rejection of the pending request and revocation of the original grant without scheduling.
+
+The engineering script `./scripts/check.sh` exited successfully. It passed 29 Python checks, formatting and project metadata checks, 1,364 integration tests and 224 real-time tests. The integration phase compiled before the final manager isolation adjustment and the additional stop case, which were covered by the focused rerun above. NativePresentationTests recorded ten passes and stopped reporting at the first Web case. All four Web cases passed in an isolated follow-up after the real-time suite.
+
+All 54 offline Assistant research-tool tests passed. No real-model experiments, interactive UI acceptance or physical-device tests ran for this change.
+
 ## Remaining acceptance
 
 The generated Swift surface uses namespaced factories and typed keys. Custom computed argument inventories retain their dynamic decoder. Host discovery is paged. Role tree queries use a mapped view, and a frozen publication supplies the manifest for one generation. Speech startup, acknowledged semantic input, diagnostics and joined teardown still use their dedicated session contracts. Removing those ports requires the parity checks listed in section 6.3 of the requirement.
