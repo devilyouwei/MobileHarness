@@ -34,7 +34,6 @@ MODELS = {
 PROVIDERS = {'aliyun': ('ALIYUN_API_URL', 'ALIYUN_API_KEY'), 'openai': (None, 'OPENAI_API_KEY')}
 MARKDOWN = re.compile(r'(\*\*|__|`|^\s{0,3}#{1,6}\s|^\s*[-*•]\s|\[[^\]]+\]\([^)]+\)|[\U0001F300-\U0001FAFF\u2600-\u27BF])', re.M)
 DEFAULT_DURATIONS = {'default': 0.5, 'Speech.Playback.speak': 1.5, 'send': 0.1}
-MOUNT_RECEIPTS = {'load': 'path', 'set': 'key', 'unset': 'key'}
 WRAPPER = re.compile(r'</?tool_call>')
 
 
@@ -63,11 +62,40 @@ def loc(value, language):
 
 
 # Host ----------------------------------------------------------------------------------------------------------
-class Host:
-    """Scripted Action results plus the real caller-local commands."""
+class GlobalState:
+    """Shared by every caller in one simulated installation."""
 
-    def __init__(self, case, language, mount):
+    def __init__(self):
+        self._values = {}
+
+    def snapshot(self):
+        return self._values.copy()
+
+    def set(self, key, value):
+        self._validate_key(key)
+        if len(value.encode()) > 1024:
+            raise ValueError('invalidValue("value")')
+        candidate = {**self._values, key: value}
+        if len(candidate) > 32 or len(prompt.json_text(candidate).encode()) > 4096:
+            raise ValueError('capacityExceeded')
+        self._values = candidate
+
+    def unset(self, key):
+        self._validate_key(key)
+        self._values.pop(key, None)
+
+    @staticmethod
+    def _validate_key(key):
+        if not 1 <= len(key.encode()) <= 64:
+            raise ValueError('invalidValue("key")')
+
+
+class Host:
+    """Scripted Actions, shared System state and caller-local prompt selections."""
+
+    def __init__(self, case, language, mount, global_state):
         self.language, self.mount, self.scripts = language, mount, {}
+        self.global_state = global_state
         self.installed = calls.installed_catalog(mount.snapshot)
         self.sent, self.counts = [], {}
         for path, spec in case.get('host', {}).items():
@@ -110,14 +138,17 @@ class Host:
             if path == 'unload':
                 self.mount.unload(params['path'], params.get('recursive') == 'true')
                 return None
-            if path == 'set':
-                self.mount.set_value(params['key'], params['value'])
-                return prompt.entry_value(path, params['key'])
-            if path == 'unset':
-                self.mount.unset_value(params['key'])
-                return prompt.entry_value(path, params['key'])
         except prompt.MountError as error:
             return prompt.entry_failed(path, 'mountActionFailed', error.description, 'unknown')
+        if path in ('set', 'unset'):
+            try:
+                if path == 'set':
+                    self.global_state.set(params['key'], params['value'])
+                else:
+                    self.global_state.unset(params['key'])
+            except ValueError as error:
+                return prompt.entry_failed(path, 'handlerFailed', str(error), 'notStarted')
+            return prompt.entry_value(path, dict(operation=path, key=params['key']))
         if path == 'wait':
             return None
         if path == 'send':
@@ -174,11 +205,11 @@ async def chat(model, messages, attempts=5):
 
 async def run_case(case, language, model, snapshot, max_rounds=5, offline=None, cap=None, strip_wrappers=False):
     lang = snapshot['languages'][language]
-    mount = prompt.Mount(lang, max_loads=case.get('mount', {}).get('cap', prompt.DEFAULT_MAX_LOADS),
+    global_state = GlobalState()
+    mount = prompt.Mount(lang, read_globals=global_state.snapshot,
+                         max_loads=case.get('mount', {}).get('cap', prompt.DEFAULT_MAX_LOADS),
                          seed=case.get('mount', {}).get('seed', []))
-    for key, value in case.get('mount', {}).get('globals', {}).items():
-        mount.globals[key] = value
-    host = Host(case, language, mount)
+    host = Host(case, language, mount, global_state)
     messages = history_messages(case.get('history', []), language)
     durations = dict(DEFAULT_DURATIONS, **case.get('durations', {}))
     usage = dict(input=0, output=0)
@@ -230,7 +261,7 @@ async def run_case(case, language, model, snapshot, max_rounds=5, offline=None, 
             messages.append(prompt.observations_message(language, entries))
         else:
             rounds[-1]['roundLimit'] = True
-        turns.append(dict(input=text, rounds=rounds, loadedAfter=sorted(mount.selections), globals=dict(mount.globals),
+        turns.append(dict(input=text, rounds=rounds, loadedAfter=sorted(mount.selections), globals=global_state.snapshot(),
                           mountEvents=list(mount.events), sent=list(host.sent)))
         mount.events.clear()
         host.sent = []

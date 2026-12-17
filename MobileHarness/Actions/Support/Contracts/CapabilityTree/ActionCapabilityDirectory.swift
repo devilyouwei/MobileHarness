@@ -289,7 +289,7 @@ public final class ActionCapabilityDirectory: Sendable {
             }
         }
         include(base, scope)
-        let view = project(footprint: footprint, language: language, globalState: [:], base: base)
+        let view = project(footprint: footprint, language: language, base: base)
         let docs = try view.docs(scope: scope, maximumBytes: maximumBytes)
         let guides = view.instructions(scope: scope)
         guard guides.reduce(docs.utf8.count, { $0 + $1.utf8.count }) <= maximumBytes else {
@@ -336,16 +336,15 @@ public final class ActionCapabilityDirectory: Sendable {
 
     public func project(
         _ selection: ActionCapabilitySelection, language: String = "en",
-        translations: [String: ActionTranslation] = [:], globalState: [String: String] = [:]
+        translations: [String: ActionTranslation] = [:]
     ) throws -> ActionCapabilityView {
         try project(
-            footprint: footprint(of: selection), language: language, translations: translations,
-            globalState: globalState)
+            footprint: footprint(of: selection), language: language, translations: translations)
     }
 
     package func project(
         footprint: ActionCapabilityFootprint, language: String,
-        translations: [String: ActionTranslation] = [:], globalState: [String: String],
+        translations: [String: ActionTranslation] = [:],
         base: ActionCapabilityNode? = nil
     ) -> ActionCapabilityView {
         func project(_ node: ActionCapabilityNode) -> ActionCapabilityView {
@@ -374,10 +373,7 @@ public final class ActionCapabilityDirectory: Sendable {
                 description: expose ? (node.descriptions[language] ?? node.descriptions["en"]) : nil, expanded: expose,
                 visible: visible,
                 actions: actions,
-                states: expose
-                    ? (node.states + (node.globalStateProjection.map { [$0.bound(to: globalState)] } ?? [])).map {
-                        $0.localized(language)
-                    } : [],
+                states: expose ? node.states.map { $0.localized(language) } : [],
                 instructions: expose ? (node.instructions[language] ?? node.instructions["en"]) : nil,
                 leafKind: node.leafKind,
                 children: children.map(project),
@@ -389,13 +385,10 @@ public final class ActionCapabilityDirectory: Sendable {
 
     // MARK: Sample
 
-    /// Read only the requested installed State. GlobalState reads the supplied values.
-    @MainActor package func readState(path: String, globalState: [String: String] = [:]) async throws
+    /// Read only the requested installed State.
+    @MainActor package func readState(path: String) async throws
         -> MultimodalContextSnapshot
     {
-        if let state = root.globalStateProjection, state.declaration.path.description == path {
-            return try await state.read(globalState)
-        }
         guard let id = ActionIdentifier(path: path), let state = states[id] else {
             throw ActionCapabilityError.unknownNode(path)
         }

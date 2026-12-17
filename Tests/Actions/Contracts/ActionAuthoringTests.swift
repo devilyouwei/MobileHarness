@@ -362,7 +362,7 @@ private final class PausableOwner: Sendable {
 
 @Test @MainActor func systemUsesGeneratedInstanceFunctionsAndPropertyState() async throws {
     let node = SystemActions()
-    #expect(Set(node.nodeFunctions.map { $0.path.description }) == ["wait", "send"])
+    #expect(Set(node.nodeFunctions.map { $0.path.description }) == ["wait", "send", "set", "unset"])
     #expect(SystemActions.nodeDefinition.declarations().count == 6)
     let state = try #require(node.nodeStates.first)
     #expect(node.nodeStates.count == 1)

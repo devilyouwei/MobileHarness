@@ -16,7 +16,7 @@ The target also compiles public domain contracts from their owning Tree director
 
 [ChannelPrompt](ChannelBindings.swift) carries prompt identity, the installation directory, owner validation and an atomic mutation closure. The [provider conversion](../Injection/Dependencies.swift) places it alongside optional delegation, workspace, task, speaking and peer ports in ChannelBindings. ChannelLease creates the private event source once at installation and releases the directory and service references and closes the event source on retirement. Prepared actions carry required slot identifiers. Only scheduled invocations receive the lease. The Shell has no dependency on Agents or the concrete PromptTree. A Round carries the original ActionExecutionContext and validates its Channel and lifetime on admission.
 
-The [System root](../../CapabilityTree.swift) owns navigation. [PromptTree](../../PromptTree.swift) exposes selection, GlobalState, projected documentation and snapshots. Native callers read `prompt.globalState` and mutate the target instance directly. A bare Node rejects context-only commands.
+The [System root](../../CapabilityTree.swift) owns navigation. [PromptTree](../../PromptTree.swift) exposes selection, projected documentation and snapshots. Native clients read and observe GlobalState through the typed System key. Root calls support set and unset. Only load and unload require the registered prompt transaction during round admission.
 
 [NodeClient](NodeClient.swift) binds a generated namespace to a direct invocation closure, an installed State lookup and an Event source. A runtime client binds exactly one ActionIdentifier. Its package call overload accepts a FunctionRequest, checks the bound member and returns the full ActionCompletion for receipt projection. Typed calls decode the declared result. Both use the same invocation closure contract. Command-only voice and provider bindings reject reads and subscriptions. A typed read preserves nil and returns the provider value under MainActor isolation. Observation attaches before the first read and coalesces later invalidations. Cancelling or releasing the stream detaches its source. A scoped event iterator checks validity again before returning buffered values.
 
@@ -234,4 +234,4 @@ Nodes supply member addresses; prompt invocation examples use those canonical pa
 
 ### Root global-variable projection
 
-Projection binds the root dictionary reader to the GlobalState values the caller supplies. Each view counts that reader once. The common State renderer displays its name and schema, and sampling supplies its JSON value. Actions stores no values; the caller's later set/unset calls affect the values it passes to subsequent projections.
+The installed System Node binds GlobalState as an ordinary observable map. Each view counts that reader once. The common State renderer displays its name and schema. Sampling reads the committed dictionary once for that snapshot.

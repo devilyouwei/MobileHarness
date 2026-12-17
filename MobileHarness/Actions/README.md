@@ -83,7 +83,7 @@ ActionsBusinessAssembly binds compiled definitions to the host’s services. Cap
 ```mermaid
 flowchart TB
     System["System · empty root path"]
-    System --> RootMembers["Root Actions and State<br/>wait · load · unload · GlobalState"]
+    System --> RootMembers["Root Actions and State<br/>wait · load · unload · set · unset · GlobalState"]
     System --> Speech["Speech · Node"]
     Speech --> Policy["Direct members<br/>setSpeaking · listening"]
     Speech --> Playback["Speech.Playback · Node"]
@@ -104,7 +104,7 @@ BehaviorAssembly builds a single FunctionRegistry from the installed catalog. Pr
 
 ### Prompt tree
 
-The prompt tree is a caller's projection of the capability tree. The caller passes an explicit `ActionCapabilitySelection`; the root is always presented, and required children follow their selected parent. The directory keeps no selection, load history, usage count or GlobalState value between calls. Agents supplies role configuration, ordered model references and verified usage. PromptTree owns transactional System commands and delegates automatic loading, residency, usage counts and eviction to [PromptSelection](Support/Contracts/CapabilityTree/PromptSelection/README.md). See the [directory design](Support/Contracts/CapabilityTree/README.md) and [Agent context](../Agents/Support/Context/README.md).
+The prompt tree is a caller's projection of the capability tree. The caller passes an explicit `ActionCapabilitySelection`; the root is always presented, and required children follow their selected parent. The directory keeps no selection, load history or usage count between calls. The System Node owns the shared GlobalState. Agents supplies role configuration, ordered model references and verified usage. PromptTree owns transactional load and unload commands and delegates automatic loading, residency, usage counts and eviction to [PromptSelection](Support/Contracts/CapabilityTree/PromptSelection/README.md). See the [directory design](Support/Contracts/CapabilityTree/README.md) and [Agent context](../Agents/Support/Context/README.md).
 
 Selecting a Node exposes its direct bound Actions, States and Instructions and lists its child summaries. Selecting `Web`, for example, exposes its operations and screenshot State. An exact member or deep Node path includes its ancestors as navigation context. Overlapping paths merge once, so removing one path keeps members another path still presents. Selection changes prompt visibility only. Business services follow the execution root's lifetime, and installed functions remain independently callable.
 
@@ -121,7 +121,7 @@ flowchart TB
 
 `ActionTreePrompt` walks the projected view in deterministic depth-first order. Each Node's section groups its selected Actions, States and workflow sections whose referenced Actions are available and then recurses into child headings. Empty groups and missing or blank guides are omitted. Action entries include canonical XML signatures, supported single/paired forms, parameter requiredness and constraints, documented results and controls. State entries include schemas, field meanings, hints for missing sampled keys and sampled values. An unexpanded heading shows its summary, expansion status and recursive member counts. Localization selects the request language with English fallback. `ActionTreePrompt.Options` controls the included content, and an explicit UTF-8 byte budget rejects overflow. See the [prompt renderer](Support/Contracts/CapabilityTree/ActionTreePrompt.swift).
 
-`ActionCapabilityDirectory.snapshot(_:)` projects a selection, reads each presented State once and renders it. The resulting `ActionCapabilitySnapshot` carries the view, the sampled `ActionTreePrompt` and its `ActionCallManifest`. `markdown` carries the tree text, and `media` carries described raw image/audio attachments associated with State paths. A failed State read appears as a JSON string in that State's Value and sampling continues. Request cancellation propagates. App-owned readers observe shared service facts. System's `GlobalState` renders the string dictionary the caller supplies, including an empty map. Read shared State directly. Use `channel.read` for Task.list and Speech.speaking, or `prompt.snapshot(agent: agent)` to sample the selected private States before opening a round. See the [System root](Tree/README.md#root-capability-tree).
+`ActionCapabilityDirectory.snapshot(_:)` projects a selection, reads each presented State once and renders it. The resulting `ActionCapabilitySnapshot` carries the view, the sampled `ActionTreePrompt` and its `ActionCallManifest`. `markdown` carries the tree text, and `media` carries described raw image/audio attachments associated with State paths. A failed State read appears as a JSON string in that State's Value and sampling continues. Request cancellation propagates. App-owned readers observe shared service facts. System’s `GlobalState` samples the installed dictionary, initially empty and shared by all roles and sessions. Read shared State directly. Use `channel.read` for Task.list and Speech.speaking, or `prompt.snapshot(agent: agent)` to sample the selected private States before opening a round. See the [System root](Tree/README.md#root-capability-tree).
 
 The same frozen snapshot exposes structured declarations, `view.toolContexts(under:)`, scoped Instructions and Markdown subtree, alternative-selection and size queries. Tool contexts contain canonical paths, localized descriptions and scalar parameter schemas. Actions therefore supports both Action call text and native Tool definitions from one projection, and the caller chooses which to present. Agents selects provider names, assembles its request and encodes media. Actions supplies a separate `ActionShellPrompt` describing call forms, ordering, wait and failures for the tree that follows. See the [prompt interfaces](Support/ActionShellPrompt.swift).
 
@@ -170,7 +170,7 @@ The root contains the authoring and runtime interfaces.
 | --- | --- |
 | [ActionsContainer](ActionsContainer.swift) | Installs one shared root and Shell, controls execution admission, and joins shutdown. |
 | [CapabilityTree](CapabilityTree.swift) | Resolves paths and caches one Node per installed path. |
-| [PromptTree](PromptTree.swift) | Projects a caller’s selected Nodes and GlobalState, stages edits and samples publications. |
+| [PromptTree](PromptTree.swift) | Projects a caller’s selected Nodes, stages selection edits and samples publications. |
 | [ActionMacros](ActionMacros.swift) | Declares Node, Action, State and Event authoring APIs. |
 | [ActionsFailure](ActionsFailure.swift) | Exposes lifecycle failures and cleanup evidence. |
 | [Config](Config.swift) | Bounds container-owned work and preparation. |
@@ -195,7 +195,7 @@ The root contains the authoring and runtime interfaces.
 | [History](Tree/History/README.md) | Record queries, full reads, mutations, title jobs and archive change notifications. |
 | [Vision](Tree/Vision/README.md) | Native frame admission, single-flight pose inference, gaze, typed observations and joined session cleanup. |
 | [NexArm](Tree/NexArm/README.md) | Connection recovery, finite motion, manual control, person following from published pose observations, motor arbitration and actual feedback. |
-| [System root app](Tree/README.md) | Declares the App directory and GlobalState schema. The Channel supplies the PromptContext transaction for load, unload, set and unset. Wait runs on the source root Channel. `send` delivers peer messages through an injected port. The [execution Shell](Support/Shell/README.md) owns ordering, cancellation and settlement for scheduled Actions. |
+| [System root app](Tree/README.md) | Owns the shared GlobalState dictionary, its observable reader and its set/unset Actions. The Channel supplies the PromptContext transaction for load and unload. Wait runs on the source root Channel. `send` delivers peer messages through an injected port. The [execution Shell](Support/Shell/README.md) owns ordering, cancellation and settlement for scheduled Actions. |
 | [Speech](Tree/Speech/README.md) | Speaking policy, playback, listening, detection and native voice sessions. |
 | [Task](Tree/Task/README.md) | Session task list and authenticated requirement and result updates |
 | [UI](Tree/UI/README.md) | Callable presentation and interaction facades using UI-owned protocols. Generic GUI observations remain app-owned; feature observations live with their feature Apps. |
@@ -220,7 +220,7 @@ flowchart TB
     Tree --> Directory["ActionCapabilityDirectory · stateless projection"]
     Directory --> Root["Canonical System root and Nodes"]
     Caller["Caller"] -->|owns| Prompt["PromptTree"]
-    Prompt -->|explicit selection and GlobalState| Directory
+    Prompt -->|explicit selection| Directory
     Caller -->|navigate| Root
     Directory --> Context["Snapshot · sampled ActionTreePrompt, manifest and Tool contexts"]
     Context --> Caller

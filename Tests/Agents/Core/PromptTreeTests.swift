@@ -46,11 +46,11 @@ private struct WindowDirectory {
 extension PromptSelection {
     /// Business declarations; the root context commands are always presented.
     fileprivate func declarations() throws -> [ActionIdentifier] {
-        try view(globalState: [:]).declarations.map(\.path).filter { !$0.domain.isEmpty }
+        try view().declarations.map(\.path).filter { !$0.domain.isEmpty }
     }
 
     fileprivate func statePaths() throws -> Set<ActionIdentifier> {
-        Set(try ActionTreePrompt(view: view(globalState: [:])).states.map(\.declaration.path))
+        Set(try ActionTreePrompt(view: view()).states.map(\.declaration.path))
     }
 }
 
@@ -116,10 +116,10 @@ private actor ContextReadCounter {
     try selection.load("UI.Window")
     selection.publish()
     selection.record(try #require(selection.credit(for: fixture.focus.path)))
-    let snapshot = try selection.view(globalState: [:])
+    let snapshot = try selection.view()
 
     try selection.load("UI.Window.status")
-    let app = try #require(try selection.view(globalState: [:]).children.first)
+    let app = try #require(try selection.view().children.first)
     #expect(!app.expanded)
     #expect(try selection.declarations().contains(fixture.focus.path))
     #expect(try selection.statePaths().count == 2)
@@ -242,7 +242,7 @@ private actor ContextReadCounter {
     let text = try directory.markdown(selection.selection)
     #expect(text.contains(String(repeating: "b", count: 4000)))
     #expect(text.contains(String(repeating: "c", count: 500)) == false)
-    #expect(try selection.view(globalState: [:]).children.first { $0.path == "A" }?.expanded == true)
+    #expect(try selection.view().children.first { $0.path == "A" }?.expanded == true)
 }
 
 @Test func configurationValidatesDynamicCapacityAndTieBreak() throws {
@@ -273,55 +273,27 @@ private actor ContextReadCounter {
     }
 }
 
-@Test @MainActor func failedContextCommandsLeaveSelectionAndGlobalStateUnchanged() async throws {
+@Test @MainActor func failedContextCommandsLeaveSelectionUnchanged() throws {
     let fixture = WindowDirectory()
     let root = try ActionCapabilityNode(
         path: "", summary: "Root.", actions: SystemActionApp.contextCommands,
-        children: fixture.directory().root.children, globalStateProjection: SystemActionApp.globalStateProjection)
+        children: fixture.directory().root.children)
     let sessions = try AgentPromptRegistry(fixtureCapabilityTree(ActionCapabilityDirectory(root: root)))
     try sessions.open(session: "s")
     let configuration = PromptTree.Configuration(startup: [])
     struct Rejected: Error {}
-    func globalState() async throws -> [String: String] {
-        let snapshot = try await sessions.existing("s", "r").snapshot()
-        let facts = try #require(snapshot.prompt.samples[SystemActionApp.globalStateProjection.declaration.path]?.facts)
-        return try JSONDecoder().decode([String: String].self, from: facts)
-    }
-    let set = SystemActions.setDeclaration.path
     let tree = try sessions.tree(session: "s", role: "r", configuration: configuration)
-    let receipt = try tree.apply(
-        .init(actionPath: set, parameters: ["key": "task", "value": "one"]))
-    #expect(receipt == .value(#"{"key":"task","operation":"set"}"#))
+    let revision = tree.revision
     #expect(throws: Rejected.self) {
         try tree.apply(
             .init(actionPath: SystemActions.loadDeclaration.path, parameters: ["path": "UI.Window"]),
             validate: { _ in throw Rejected() })
     }
-    #expect(throws: Rejected.self) {
-        try tree.apply(
-            .init(actionPath: set, parameters: ["key": "task", "value": "two"]),
-            validate: { _ in throw Rejected() })
+    #expect(tree.revision == revision)
+    #expect(try !tree.node(at: "UI").expanded)
+    #expect(throws: ActionExecutionError.invalidInvocation) {
+        try tree.apply(System.set(key: "task", value: "two").call)
     }
-    #expect(throws: ActionArguments.ValidationError.invalidValue("key")) {
-        try tree.apply(
-            .init(actionPath: set, parameters: ["key": "", "value": "x"]))
-    }
-    for index in 0..<31 {
-        _ = try tree.apply(
-            .init(actionPath: set, parameters: ["key": "k\(index)", "value": "v"]))
-    }
-    #expect(throws: PromptTree.GlobalStateError.capacityExceeded) {
-        try tree.apply(
-            .init(actionPath: set, parameters: ["key": "overflow", "value": "v"]))
-    }
-    let values = try await globalState()
-    #expect(values.count == 32 && values["task"] == "one")
-    #expect(
-        try ActionTreePrompt(view: sessions.existing("s", "r").node()).states.map { $0.declaration.path.description }
-            == ["GlobalState"])
-    _ = try sessions.tree(session: "s", role: "other", configuration: configuration)
-    let other = try await sessions.existing("s", "other").snapshot()
-    #expect(other.prompt.samples[SystemActionApp.globalStateProjection.declaration.path]?.facts == Data("{}".utf8))
 }
 
 @Test func unloadedXMLActionsUseInstalledSchemasWithoutExpandingToolGrants() throws {
@@ -662,9 +634,12 @@ private actor ContextReadCounter {
     #expect(try first.node(at: "Vision").expanded)
     #expect(try !before.node(at: "Vision").expanded)
     #expect(try !second.node(at: "Vision").expanded)
-    try await round.push(System.set(key: "note", value: "first"))
-    #expect(try first.globalState == ["note": "first"])
-    #expect(try second.globalState.isEmpty)
+    let write = try await round.push(System.set(key: "note", value: "first"))
+    #expect(try await write.wait() == ["operation": "set", "key": "note"])
+    for tree in [first, second] {
+        let snapshot = try await tree.snapshot()
+        #expect(snapshot.markdown.contains(#""note":"first""#))
+    }
     try await round.push(System.unload(path: "Vision"))
     #expect(try !first.node(at: "Vision").expanded)
     let invalid = try await round.push(System.load(path: "Missing"))
@@ -672,36 +647,38 @@ private actor ContextReadCounter {
     let report = try await round.end().results()
     #expect(report.executions.map(\.path.function) == ["load", "set", "unload", "load"])
     #expect(report.status == .partialFailure)
-    #expect(try first.globalState == ["note": "first"])
+    #expect(try await system.read(System.States.GlobalState) == ["note": "first"])
     let active = try await channel.start(roundID: "active")
     sessions.close(session: "s")
     try sessions.open(session: "s")
     #expect(throws: PromptTree.SessionError.closed) { try first.docs() }
+    let replacement = try sessions.tree(session: "s", role: "first", configuration: .init(startup: []))
+    #expect(try await replacement.snapshot().markdown.contains(#""note":"first""#))
     await #expect(throws: PromptTree.SessionError.closed) { try await active.push(System.wait()) }
     try await active.cancel()
     try await host.stop()
 }
 
-@Test @MainActor func diagnosticStateUsesOnlyTheBoundRolePrompt() async throws {
-    let root = try ActionCapabilityNode(
-        path: "", summary: "System", actions: SystemActionApp.contextCommands,
-        globalStateProjection: SystemActionApp.globalStateProjection)
-    let registry = try AgentPromptRegistry(fixtureCapabilityTree(ActionCapabilityDirectory(root: root)))
+@Test @MainActor func diagnosticStateReadsSharedSystemValuesForBothRoles() async throws {
+    let host = ActionsContainer()
+    try host.configure(BehaviorAssembly(capabilityModules: [], rootFunctions: SystemActionApp.functions))
+    try host.configureExecution(resources: [])
+    try host.start()
+    let registry = try AgentPromptRegistry(host.installedTree())
     try registry.open(session: "shared")
+    _ = try await host.root.call(System.set(key: "topic", value: "shared"))
     for role in [AgentID.assistant, .writer] {
-        let tree = try registry.tree(session: "shared", role: role.rawValue, configuration: .init(startup: []))
-        try tree.set(role.rawValue, for: "owner")
-    }
-    for role in [AgentID.assistant, .writer] {
+        _ = try registry.tree(session: "shared", role: role.rawValue, configuration: .init(startup: []))
         let log = RuntimeLogState()
         let workflow = AgentRuntimeLogWorkflow(log: log)
         workflow.bindActionsStateLog(context: registry, role: role) { "shared" }
         await log.refreshStateVariables()
         let item = try #require(log.stateVariables.first { $0.path == "GlobalState" })
         let json = item.value
-        #expect(try JSONDecoder().decode([String: String].self, from: Data(json.utf8)) == ["owner": role.rawValue])
+        #expect(try JSONDecoder().decode([String: String].self, from: Data(json.utf8)) == ["topic": "shared"])
         await workflow.shutdown()
     }
+    try await host.stop()
 }
 
 @Test @MainActor func diagnosticStatePreservesJSONAndAttachedImagesOnlyWhileMounted() async throws {

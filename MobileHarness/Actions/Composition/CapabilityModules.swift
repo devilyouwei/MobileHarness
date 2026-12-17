@@ -102,6 +102,12 @@ extension CapabilityModules {
     public static func tree(for assembly: BehaviorAssembly, requiredApps: Set<String> = []) throws
         -> ActionCapabilityNode
     {
+        try tree(for: assembly, system: SystemActions(), requiredApps: requiredApps)
+    }
+
+    static func tree(for assembly: BehaviorAssembly, system: SystemActions, requiredApps: Set<String> = []) throws
+        -> ActionCapabilityNode
+    {
         var identities: Set<String> = [SystemActionApp.id]
         let eventsByApp = Dictionary(grouping: assembly.nodeEvents, by: { $0.path.domain })
         let statesByApp = Dictionary(grouping: assembly.appStates, by: { $0.declaration.path.domain })
@@ -157,16 +163,12 @@ extension CapabilityModules {
         let rootActions = (SystemActionApp.contextCommands + scheduled).sorted {
             $0.path.description < $1.path.description
         }
-        let globalStateProjection = SystemActionApp.globalStateProjection
-        let rootStates = SystemActions().nodeStates.filter {
-            $0.declaration.path != globalStateProjection.declaration.path
-        }
         return try ActionCapabilityNode(
             path: "", summary: SystemActionApp.summary, localizedSummaries: SystemActions.nodeDefinition.summaries,
             descriptions: SystemActions.nodeDefinition.descriptions,
-            actions: rootActions, states: rootStates, events: eventsByApp[""] ?? [],
+            actions: rootActions, states: system.states, events: eventsByApp[""] ?? [],
             instructions: CompiledAppIndex.instructions[""] ?? [:], children: children,
-            requiredChildren: requiredApps, globalStateProjection: globalStateProjection,
+            requiredChildren: requiredApps,
             actionTranslations: try ActionLocalization.translations(for: installedDeclarations + rootActions))
     }
 

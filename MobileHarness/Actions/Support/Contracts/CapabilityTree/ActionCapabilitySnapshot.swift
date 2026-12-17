@@ -17,7 +17,6 @@ public struct ActionCapabilitySnapshot: Sendable {
     public let view: ActionCapabilityView
     public let prompt: ActionTreePrompt
     let translations: [String: ActionTranslation]
-    let globalState: [String: String]
     let options: ActionTreePrompt.Options
     let maximumBytes: Int
 
@@ -48,7 +47,7 @@ public struct ActionCapabilitySnapshot: Sendable {
             return [
                 (
                     try directory.project(
-                        selection, language: language, translations: translations, globalState: globalState), 0
+                        selection, language: language, translations: translations), 0
                 )
             ]
         case .subtrees(let paths):
@@ -71,18 +70,18 @@ extension ActionCapabilityDirectory {
     /// Project a selection, read its States once and render it. Cancellation stops sampling.
     @MainActor public func snapshot(
         _ selection: ActionCapabilitySelection, language: String = "en",
-        translations: [String: ActionTranslation] = [:], globalState: [String: String] = [:],
+        translations: [String: ActionTranslation] = [:],
         options: ActionTreePrompt.Options = .init(), maximumBytes: Int = .max
     ) async throws -> ActionCapabilitySnapshot {
-        let view = try project(selection, language: language, translations: translations, globalState: globalState)
+        let view = try project(selection, language: language, translations: translations)
         return try await snapshot(
             selection, view: view, language: language, translations: translations,
-            globalState: globalState, options: options, maximumBytes: maximumBytes)
+            options: options, maximumBytes: maximumBytes)
     }
 
     @MainActor package func snapshot(
         _ selection: ActionCapabilitySelection, view: ActionCapabilityView, language: String,
-        translations: [String: ActionTranslation] = [:], globalState: [String: String],
+        translations: [String: ActionTranslation] = [:],
         options: ActionTreePrompt.Options = .init(), maximumBytes: Int = .max,
         reader: (@MainActor (BoundAppState) async throws -> MultimodalContextSnapshot)? = nil
     ) async throws -> ActionCapabilitySnapshot {
@@ -92,17 +91,17 @@ extension ActionCapabilityDirectory {
             view: view, maximumBytes: maximumBytes, options: options, reader: reader)
         return ActionCapabilitySnapshot(
             directory: self, selection: selection, language: language, view: view, prompt: prompt,
-            translations: translations, globalState: globalState, options: options, maximumBytes: maximumBytes)
+            translations: translations, options: options, maximumBytes: maximumBytes)
     }
 
     /// Action call Markdown without State values; no State reader runs.
     public func markdown(
         _ selection: ActionCapabilitySelection, language: String = "en",
-        translations: [String: ActionTranslation] = [:], globalState: [String: String] = [:],
+        translations: [String: ActionTranslation] = [:],
         options: ActionTreePrompt.Options = .init(), maximumBytes: Int = .max
     ) throws -> String {
         try ActionTreePrompt(
-            view: project(selection, language: language, translations: translations, globalState: globalState),
+            view: project(selection, language: language, translations: translations),
             maximumBytes: maximumBytes, options: options
         ).markdown
     }
@@ -110,11 +109,11 @@ extension ActionCapabilityDirectory {
     /// UTF-8 size of a selection using previously sampled State sizes. Unsampled States contribute declared hints.
     public func measure(
         _ selection: ActionCapabilitySelection, language: String = "en",
-        translations: [String: ActionTranslation] = [:], globalState: [String: String] = [:],
+        translations: [String: ActionTranslation] = [:],
         options: ActionTreePrompt.Options = .init(), sampledStateBytes: [ActionIdentifier: Int]
     ) throws -> Int {
         try ActionTreePrompt(
-            roots: [(project(selection, language: language, translations: translations, globalState: globalState), 0)],
+            roots: [(project(selection, language: language, translations: translations), 0)],
             maximumBytes: .max, options: options, samples: [:], countingWith: sampledStateBytes
         ).utf8Bytes
     }

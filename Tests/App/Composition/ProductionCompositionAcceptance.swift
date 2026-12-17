@@ -114,7 +114,6 @@
                 let localStates = node.states.map { $0.declaration.path.description }
                 commands += localActions
                 states += localStates
-                if let state = node.globalStateProjection { states.append(state.declaration.path.description) }
                 if !node.path.isEmpty && !localActions.contains(node.path) && !localStates.contains(node.path) {
                     nodes.append(node.path)
                 }

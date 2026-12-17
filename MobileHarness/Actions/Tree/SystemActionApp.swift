@@ -19,32 +19,18 @@ public enum SystemActionApp {
     ) throws -> ActionCompletion {
         let node = SystemActions()
         let input = ActionArguments(arguments)
-        let subject: String?
         switch command {
-        case SystemActions.setDeclaration.path:
-            try node.setFromArguments(input, prompt: prompt)
-            subject = "key"
-        case SystemActions.unsetDeclaration.path:
-            try node.unsetFromArguments(input, prompt: prompt)
-            subject = "key"
         case SystemActions.loadDeclaration.path:
             try node.loadFromArguments(input, prompt: prompt)
-            subject = "path"
         case SystemActions.unloadDeclaration.path:
             try node.unloadFromArguments(input, prompt: prompt)
-            subject = nil
+            return .completed
         default:
             throw ActionExecutionError.invalidInvocation
         }
-        guard let subject else { return .completed }
-        let receipt = ["operation": command.description, subject: arguments[subject] ?? ""]
+        let receipt = ["operation": command.description, "path": arguments["path"] ?? ""]
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return .value(String(decoding: try encoder.encode(receipt), as: UTF8.self))
-    }
-
-    /// The prompt's GlobalState, rendered through the common State projection with caller-supplied values.
-    static var globalStateProjection: ReadOnlyAppState<[String: String]> {
-        SystemActions.globalStateState.projecting { SystemActions(globalValues: $0) }
     }
 }

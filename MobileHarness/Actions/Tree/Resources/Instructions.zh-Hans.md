@@ -6,7 +6,7 @@
 [[unload]] 默认释放一次显式加载。recursive=true 释放动态分支；窗口与设备连接由各自的操作管理。
 
 # 记住一个值
-用 [[set]] 将观察到的 mediaID 等短字符串存在 selectedMedia。下一轮看 GlobalState，用完通过 [[unset]] 移除。
+所有智能体和会话共享 GlobalState。用 [[set]] 写入 selectedMedia 等共享键，用 [[unset]] 移除。不要存入私密信息。
 
 # 委托
 [[send]] 使用对方真实标识和用户要求。送达回执只确认已送达，完成情况由对方报告。

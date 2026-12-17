@@ -18,15 +18,12 @@ public final class ActionCapabilityNode: Sendable {
     /// Available declarations in this entire subtree, independent of any caller selection.
     public let actionCount: Int
     public let stateCount: Int
-    /// A root State whose value the caller supplies at projection, such as GlobalState.
-    public let globalStateProjection: ReadOnlyAppState<[String: String]>?
     public let requiredChildren: Set<String>
 
     public init(
         path: String, summary: String, localizedSummaries: [String: String] = [:], descriptions: [String: String] = [:],
         actions: [ActionDeclaration] = [], states: [BoundAppState] = [], events: [BoundNodeEvent] = [],
         instructions: [String: String] = [:], children: [ActionCapabilityNode] = [], requiredChildren: Set<String> = [],
-        globalStateProjection: ReadOnlyAppState<[String: String]>? = nil,
         actionTranslations: [String: [String: ActionTranslation]] = [:]
     ) throws {
         let parts = path.split(separator: ".", omittingEmptySubsequences: false)
@@ -40,8 +37,7 @@ public final class ActionCapabilityNode: Sendable {
                 $0.path == prefix + $1 && ActionIdentifier.validName($1, allowDots: false)
             })
         else { throw ActionCapabilityError.invalidNode(path) }
-        guard globalStateProjection == nil || path.isEmpty,
-            Set(actions.map(\.path)).count == actions.count,
+        guard Set(actions.map(\.path)).count == actions.count,
             Set(states.map(\.declaration.path)).count == states.count
         else { throw ActionCapabilityError.invalidNode(path) }
         guard Set(events.map(\.path)).count == events.count, events.allSatisfy({ $0.path.nodePath == path })
@@ -53,14 +49,6 @@ public final class ActionCapabilityNode: Sendable {
             try state.declaration.validateDocumentation()
             for localized in state.translations.values { try localized.validateDocumentation() }
         }
-        if let globalStateProjection {
-            guard !states.contains(where: { $0.declaration.path == globalStateProjection.declaration.path }) else {
-                throw ActionCapabilityError.invalidNode(path)
-            }
-            try globalStateProjection.declaration.validateDocumentation()
-            for localized in globalStateProjection.translations.values { try localized.validateDocumentation() }
-        }
-        self.globalStateProjection = globalStateProjection
         self.path = path
         self.descriptions = descriptions
         self.localizedSummaries = localizedSummaries
@@ -71,7 +59,7 @@ public final class ActionCapabilityNode: Sendable {
         self.instructions = instructions
         self.children = children.sorted { $0.path < $1.path }
         actionCount = actions.count + children.reduce(0) { $0 + $1.actionCount }
-        stateCount = states.count + (globalStateProjection == nil ? 0 : 1) + children.reduce(0) { $0 + $1.stateCount }
+        stateCount = states.count + children.reduce(0) { $0 + $1.stateCount }
         self.requiredChildren = requiredChildren
     }
 

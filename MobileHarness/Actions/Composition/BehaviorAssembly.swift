@@ -23,6 +23,21 @@ public struct BehaviorAssembly: Sendable {
         appLifetimes = capabilityModules.compactMap { ($0 as? any ActionAppLifetimeProviding)?.appLifetime }
     }
 
+    /// Assemblies can be reused. Bind the System writers to the same installation as their reader.
+    func installedBindings(system: SystemActions) -> [ActionBinding] {
+        let writers = system.nodeFunctions.filter {
+            $0.path == SystemActions.setDeclaration.path || $0.path == SystemActions.unsetDeclaration.path
+        }
+        return bindings.map { binding in
+            guard binding.path.domain.isEmpty, let writer = writers.first(where: { $0.path == binding.path }) else {
+                return binding
+            }
+            return ActionBinding(
+                function: writer, protocols: binding.protocols, executionPolicy: binding.executionPolicy,
+                directResultPolicy: binding.directResultPolicy)
+        }
+    }
+
     package init(bindings: [ActionBinding], functions: FunctionRegistry, appStates: [BoundAppState]) throws {
         self.functions = functions
         self.bindings = try bindings.map {

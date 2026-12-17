@@ -60,9 +60,9 @@ private struct Presentation {
     }
 
     func view(
-        language: String = "en", translations: [String: ActionTranslation] = [:], globalState: [String: String] = [:]
+        language: String = "en", translations: [String: ActionTranslation] = [:]
     ) throws -> ActionCapabilityView {
-        try directory.project(selection, language: language, translations: translations, globalState: globalState)
+        try directory.project(selection, language: language, translations: translations)
     }
 
     func markdown(language: String = "en", options: ActionTreePrompt.Options = .init()) throws -> String {
@@ -258,40 +258,40 @@ extension ActionTreePrompt {
     @Test @MainActor func globalStateUsesTheCommonProjection() async throws {
         let global = ReadOnlyAppState<[String: String]>(
             path: .init(domain: "", module: "", function: "GlobalState"),
-            doc: "Caller cache.", schema: .map(.string)
+            doc: "Shared variables.", schema: .map(.string)
         ) { values in .init(facts: try JSONEncoder().encode(values)) }
-        let root = try ActionCapabilityNode(path: "", summary: "System", globalStateProjection: global)
+        let values = ["task": "one", "mood": "two"]
+        let root = try ActionCapabilityNode(path: "", summary: "System", states: [global.bound(to: values)])
         #expect(throws: ActionCapabilityError.invalidNode("")) {
             try ActionCapabilityNode(
-                path: "", summary: "System", states: [global.bound(to: [:])], globalStateProjection: global)
+                path: "", summary: "System", states: [global.bound(to: [:]), global.bound(to: values)])
         }
         let mount = try Presentation(root: root)
-        let values = ["task": "one", "mood": "two"]
-        for (view, expected) in [(try mount.view(), [:]), (try mount.view(globalState: values), values)] {
-            #expect(view.stateCount == 1)
-            let prompt = try await ActionTreePrompt.sampled(view: view)
-            #expect(prompt.markdown.contains("- `GlobalState`") && prompt.markdown.contains("Value:"))
-            let facts = try #require(prompt.samples[global.declaration.path]?.facts)
-            #expect(try JSONDecoder().decode([String: String].self, from: facts) == expected)
-            var options = ActionTreePrompt.Options()
-            options.stateValues = false
-            let hidden = try ActionTreePrompt(view: view, options: options)
-            #expect(hidden.markdown.contains("- `GlobalState`") && !hidden.markdown.contains("Value:"))
-        }
+        let view = try mount.view()
+        #expect(view.stateCount == 1)
+        let prompt = try await ActionTreePrompt.sampled(view: view)
+        #expect(prompt.markdown.contains("- `GlobalState`") && prompt.markdown.contains("Value:"))
+        let facts = try #require(prompt.samples[global.declaration.path]?.facts)
+        #expect(try JSONDecoder().decode([String: String].self, from: facts) == values)
+        var options = ActionTreePrompt.Options()
+        options.stateValues = false
+        let hidden = try ActionTreePrompt(view: view, options: options)
+        #expect(hidden.markdown.contains("- `GlobalState`") && !hidden.markdown.contains("Value:"))
     }
 
     @Test func subtreeCountsIncludeDirectMembersDescendantsAndRootState() throws {
         let fixture = WindowDirectory()
         let wait = ActionDeclaration(path: .init(domain: "", module: "", function: "wait"), doc: "Wait.")
         let global = ReadOnlyAppState<[String: String]>(
-            path: .init(domain: "", module: "", function: "GlobalState"), doc: "Caller cache.", schema: .map(.string)
+            path: .init(domain: "", module: "", function: "GlobalState"), doc: "Shared variables.",
+            schema: .map(.string)
         ) { _ in
             Issue.record("Counting sampled root State")
             return .init(facts: Data())
         }
         let root = try ActionCapabilityNode(
-            path: "", summary: "System", actions: [wait], children: fixture.tree().children,
-            globalStateProjection: global)
+            path: "", summary: "System", actions: [wait], states: [global.bound(to: [:])],
+            children: fixture.tree().children)
         #expect(root.actionCount == 3 && root.stateCount == 3)
         let restricted = try Presentation(root: root)
         let view = try restricted.view()

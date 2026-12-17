@@ -45,8 +45,6 @@ public final class PromptInjection: PromptContext {
     package func require<T>(_ path: DependencyPath<PromptInjection, T>) throws -> T { try path.resolve(self) }
     public func load(_ path: String) throws { try port().load(path) }
     public func unload(_ path: String, recursive: Bool) throws { try port().unload(path, recursive: recursive) }
-    public func set(_ value: String, for key: String) throws { try port().set(value, for: key) }
-    public func unset(_ key: String) throws { try port().unset(key) }
 }
 
 /// Released by the generated adapter on every return, even if a handler saved a capability.

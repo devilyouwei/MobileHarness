@@ -218,13 +218,10 @@ import Testing
 
 /// Records the mutations that a root context command forwards to the prompt transaction.
 private final class RecordingPromptContext: PromptContext, @unchecked Sendable {
-    var globalValues: [String: String] = [:]
     var loads: [String] = []
     var unloads: [(path: String, recursive: Bool)] = []
     func load(_ path: String) throws { loads.append(path) }
     func unload(_ path: String, recursive: Bool) throws { unloads.append((path, recursive)) }
-    func set(_ value: String, for key: String) throws { globalValues[key] = value }
-    func unset(_ key: String) throws { globalValues[key] = nil }
 }
 
 @Test(.actionCatalog) func rootContextCommandsValidateArgumentsBeforeMutation() async throws {
@@ -248,35 +245,13 @@ private final class RecordingPromptContext: PromptContext, @unchecked Sendable {
     #expect(!markdown.contains("`System.") && !markdown.contains("<System."))
     #expect(ActionIdentifier(path: "System..wait") == nil)
 
-    let session = RecordingPromptContext()
-    let set = SystemActions.setDeclaration.path
-    let delete = SystemActions.unsetDeclaration.path
-    #expect(
-        try SystemActionApp.apply(set, arguments: ["key": "topic", "value": "相册"], prompt: session)
-            == .value(#"{"key":"topic","operation":"set"}"#))
-    #expect(throws: ActionArguments.ValidationError.missing("key")) {
-        try SystemActionApp.apply(delete, arguments: ["path": "topic"], prompt: session)
+    #expect(Set(SystemActionApp.contextCommands.map { $0.path.description }) == ["load", "unload"])
+    for request in [System.set(key: "topic", value: "相册").call, System.unset(key: "topic").call, System.wait().call] {
+        #expect(throws: ActionExecutionError.invalidInvocation) {
+            try SystemActionApp.apply(
+                request.actionPath, arguments: request.parameters, prompt: RecordingPromptContext())
+        }
     }
-    #expect(throws: ActionArguments.ValidationError.invalidValue("value")) {
-        try SystemActionApp.apply(
-            set, arguments: ["key": "topic", "value": String(repeating: "a", count: 1025)], prompt: session)
-    }
-    #expect(throws: ActionArguments.ValidationError.invalidValue("key")) {
-        try SystemActionApp.apply(
-            set, arguments: ["key": String(repeating: "k", count: 65), "value": "a"], prompt: session)
-    }
-    #expect(throws: ActionExecutionError.invalidInvocation) {
-        try SystemActionApp.apply(SystemActions.waitDeclaration.path, arguments: [:], prompt: session)
-    }
-    #expect(session.globalValues == ["topic": "相册"])
-    let reader = try #require(try directory.project(.init(), globalState: session.globalValues).states.first)
-    let snapshot = try await reader.read()
-    #expect(try JSONDecoder().decode([String: String].self, from: snapshot.facts) == ["topic": "相册"])
-    #expect(
-        try await directory.snapshot(.init(), globalState: session.globalValues).markdown.contains(
-            #""topic":"相册""#))
-    #expect(try SystemActionApp.apply(delete, arguments: ["key": "topic"], prompt: session) != .completed)
-    #expect(session.globalValues.isEmpty)
 }
 
 @Test(.actionCatalog) func appDirectoryPublishesAnnotatedSettingsAndHistoryOperations() throws {
@@ -301,20 +276,97 @@ private final class RecordingPromptContext: PromptContext, @unchecked Sendable {
     }
 }
 
-@Test(.actionCatalog) @MainActor func globalStateRendersOnlyTheValuesTheCallerSupplies() async throws {
-    let root = try CapabilityModules.tree(
-        for: BehaviorAssembly(capabilityModules: [], rootFunctions: SystemActionApp.functions))
-    let directory = try ActionCapabilityDirectory(root: root)
-    #expect(try directory.project(.init()).states.map { $0.declaration.path.description } == ["GlobalState"])
-    for expected in [["selected": "one"], [:]] {
-        let state = try #require(
-            try directory.project(.init(), globalState: expected).states.first {
-                $0.declaration.path.description == "GlobalState"
-            })
-        let value = try await state.read()
-        #expect(try JSONDecoder().decode([String: String].self, from: value.facts) == expected)
+@Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
+func globalStateSharesCommittedValuesAcrossSessionsOnlyWithinOneInstallation() async throws {
+    let assembly = try BehaviorAssembly(capabilityModules: [], rootFunctions: SystemActionApp.functions)
+    let host = ActionsContainer()
+    let other = ActionsContainer()
+    for container in [host, other] {
+        try container.configure(assembly)
+        try container.configureExecution(resources: [])
+        try container.start()
     }
-    #expect(SystemActions.waitDeclaration.tagForm == .both)
+    let root = try host.root
+    let key = System.States.GlobalState
+    let prompt = try root.makePromptTree()
+    let original = try await prompt.snapshot()
+    let stream = try await root.observe(key)
+    var iterator = stream.makeAsyncIterator()
+    #expect(try await iterator.next() == [:])
+    let writer = try await host.shell.register(
+        owner: .init(endpoint: "writer", incarnation: "one", sessionID: "first"))
+    let round = try await writer.start(roundID: "write")
+    let request = System.set(key: "topic", value: "相册")
+    let handle = try await round.push(original.manifest.resolve(request.call))
+    guard case .value(let receipt) = try await handle.wait() else {
+        Issue.record("Expected the set receipt")
+        return
+    }
+    #expect(
+        try JSONDecoder().decode([String: String].self, from: Data(receipt.utf8)) == [
+            "key": "topic", "operation": "set",
+        ])
+    #expect(try await round.end().results().status == .succeeded)
+    #expect(try await iterator.next() == ["topic": "相册"])
+    try await writer.close()
+    try prompt.reset()
+    let reader = try root.makePromptTree()
+    let peer = try await host.shell.register(
+        owner: .init(endpoint: "assistant", incarnation: "two", sessionID: "second"), dependencies: .init(agent: reader)
+    )
+    let frozen = try await reader.snapshot()
+    #expect(frozen.markdown.contains(#""topic":"相册""#))
+    #expect(original.prompt.samples[key.path]?.facts == Data("{}".utf8))
+    #expect(try await root.read(key) == ["topic": "相册"])
+    #expect(try await other.root.read(key).isEmpty)
+    _ = try await root.call(System.set(key: "topic", value: "next"))
+    #expect(try await iterator.next() == ["topic": "next"])
+    let next = try await peer.start(roundID: "remove")
+    let removal = try await next.push(System.unset(key: "topic"))
+    #expect(try await removal.wait() == ["key": "topic", "operation": "unset"])
+    #expect(try await next.end().results().status == .succeeded)
+    #expect(try await iterator.next() == [:])
+    #expect(try await root.read(key).isEmpty)
+    #expect(try frozen.markdown(.selection(.init())).contains(#""topic":"相册""#))
+    _ = try await root.call(System.set(key: "topic", value: "live"))
+    try await host.setForeground(false)
+    #expect(try await iterator.next() == nil)
+    try await host.setForeground(true)
+    #expect(try await root.read(key) == ["topic": "live"])
+    try await host.stop()
+    await #expect(throws: NodeError.self) { try await root.read(key) }
+    try await other.stop()
+}
+
+@Test(.actionCatalog) @MainActor func globalStateRejectsInvalidWritesWithoutPublishing() async throws {
+    let host = ActionsContainer()
+    try host.configure(BehaviorAssembly(capabilityModules: [], rootFunctions: SystemActionApp.functions))
+    try host.configureExecution(resources: [])
+    try host.start()
+    let root = try host.root
+    let key = System.States.GlobalState
+    let observation = try host.observeState(paths: [key.path])
+    let large = String(repeating: "a", count: 1024)
+    for i in 0..<3 { _ = try await root.call(System.set(key: "k\(i)", value: large)) }
+    let previous = try await root.read(key)
+    let revision = observation.revision
+    _ = try await root.call(System.set(key: "k0", value: large))
+    _ = try await root.call(System.unset(key: "absent"))
+    for (name, value) in [("", "x"), (String(repeating: "键", count: 22), "v"), ("k0", large + "z"), ("k3", large)] {
+        await #expect(throws: (any Error).self) { try await root.call(System.set(key: name, value: value)) }
+    }
+    await #expect(throws: (any Error).self) { try await root.call(System.unset(key: "")) }
+    #expect(observation.revision == revision)
+    #expect(try await root.read(key) == previous)
+    for i in 3..<32 { _ = try await root.call(System.set(key: "k\(i)", value: "v")) }
+    let full = try await root.read(key)
+    #expect(full.count == 32)
+    await #expect(throws: (any Error).self) { try await root.call(System.set(key: "extra", value: "v")) }
+    #expect(try await root.read(key) == full)
+    _ = try await root.call(System.unset(key: "k0"))
+    _ = try await root.call(System.set(key: "extra", value: "v"))
+    #expect(try await root.read(key)["extra"] == "v")
+    try await host.stop()
 }
 
 @Test(.actionCatalog) func systemOwnsPermanentRootAndContextCommands() throws {

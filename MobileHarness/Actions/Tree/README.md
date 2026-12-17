@@ -14,11 +14,11 @@ The root path is the empty string. The labels below show the names callers use. 
 System ("")
 ├── load         [caller-local action]
 ├── unload       [caller-local action]
-├── set          [caller-local action]
-├── unset        [caller-local action]
+├── set          [scheduled action]
+├── unset        [scheduled action]
 ├── wait         [scheduled action]
 ├── send         [scheduled action, requires a peer messaging port]
-├── GlobalState  [session state]
+├── GlobalState  [shared state]
 └── Album, Editor, Avatar, Camera, Device, Diagnostics, Expression,
     History, NexArm, Settings, Speech, Task, UI, Vim, Vision, Web, Workspace  [direct App nodes when bound]
 ```
@@ -26,15 +26,17 @@ System ("")
 | Command | Observable effect |
 | --- | --- |
 | `load` / `unload` | Change the app, module or Action paths visible to this role and session on its next request. Loading includes ancestors and required children. A module opens its direct actions, and an exact Action path selects that leaf. Load returns an operation/path receipt. Unload releases the named dynamic selection and completes without a value. Pass `recursive="true"` to also release descendant selections. By default other loads continue to expose their members and ancestor headings. |
-| `set` / `unset` | Set or remove a string in the root’s `GlobalState` map. Loaded apps share the same role/session scope. A fresh session starts empty. |
+| `set` / `unset` | Set or remove a string in the root’s `GlobalState` map. All agents and sessions in one installation share the map. Scheduled and direct calls return the operation and key on success. |
 | `wait` | Delay or join scheduled work on the current source. The [execution scheduler](../Support/Shell/README.md) owns ordering, cancellation and settlement. |
 | `send` | Deliver text to a peer Agent through the injected messaging port. This Action is present only when the host binds that port; Gateway remains the peer transport. |
 
-[SystemActions](SystemActions.swift) implements the root commands. The wait declaration directly names startWait and endWait. Its macro builds the internal phase adapter. startWait delegates directly to wait, which owns duration parsing and sleeping. The initializer injects the clock once; generated run and start callbacks capture the same Node instance. Both a single call and an opening accept an optional duration. An absent duration completes immediately; a supplied value is validated inside wait. The matching closing joins that frame's descendants without delaying a second time. The root schedules wait. The `load`, `unload`, `set` and `unset` methods declare `route: .context` and request `@Inject(.agent.prompt)`. These commands appear in the declaration inventory and stay outside nodeFunctions. The internal SystemActionApp.apply validates the wire arguments against a transaction supplied by the bound PromptTree. Round admission records their results. Bare Node calls cannot supply this transaction. `send` delegates to the sender selected by `@Inject(.gateway.sender)` and preserves the original FunctionInput for reply correlation. [System.xcstrings](Resources/System.xcstrings) supplies their English and Chinese documentation.
+[SystemActions](SystemActions.swift) implements the root commands. The wait declaration directly names startWait and endWait. Its macro builds the internal phase adapter. startWait delegates directly to wait, which owns duration parsing and sleeping. The initializer injects the clock once; generated run and start callbacks capture the same Node instance. Both a single call and an opening accept an optional duration. An absent duration completes immediately; a supplied value is validated inside wait. The matching closing joins that frame's descendants without delaying a second time. The root schedules wait. The `load` and `unload` methods declare `route: .context` and request `@Inject(.agent.prompt)`. These commands appear in the declaration inventory and stay outside nodeFunctions. The internal SystemActionApp.apply validates the wire arguments against a transaction supplied by the bound PromptTree. Round admission records their results. Bare Node calls cannot supply this transaction. `send` delegates to the sender selected by `@Inject(.gateway.sender)` and preserves the original FunctionInput for reply correlation. [System.xcstrings](Resources/System.xcstrings) supplies their English and Chinese documentation.
 
 The directory renders an explicit selection. The Markdown hierarchy represents expanded and available branches directly, without a duplicate tree State. A deep path retains ancestors as context.
 
-The root exposes `GlobalState` as one dictionary State. Native code reads `try prompt.globalState`. The shared System Node has no role dictionary. The directory lists its canonical name and map schema. Sampling adds the dictionary value the caller supplies at projection, including an empty object for a new session. GlobalState is the caller's free-form string cache. Set and unset are its writers. Cache keys can have the same names as tree nodes or States. SystemActions validates keys of 1–64 UTF-8 bytes and values up to 1,024 bytes. PromptTree limits the map to 32 keys and 4,096 encoded bytes and leaves previous values intact on rejection. Agent-owned state and app-owned read-only projections have their own declarations.
+The root exposes `GlobalState` as an observable string dictionary. Native callers use `try await root.read(System.States.GlobalState)` and `try await root.observe(System.States.GlobalState)`. Prompt sampling and diagnostics use this same reader. Submit `System.set(key:value:)` or `System.unset(key:)` through a Round or a direct root call. The execution receipt confirms the commit. A later successful commit to the same key wins.
+
+SystemActions validates keys of 1–64 UTF-8 bytes, values up to 1,024 UTF-8 bytes, a maximum of 32 keys and 4,096 encoded JSON bytes. The main actor serializes validation, commit and notification. Invalid writes preserve the previous map. Unchanged values and removal of absent keys produce no notification. The map starts empty and survives prompt reset, session closure and suspension. Shutdown clears it. Already sampled snapshots retain their own facts.
 
 [Root instructions](Resources/Instructions.en.md)
 

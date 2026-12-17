@@ -11,9 +11,9 @@
 | [control-protocol-snapshot.json](control-protocol-snapshot.json) | Frozen localized inputs from the recorded source revision for the historical comparison. |
 | [evaluate_wait.py](evaluate_wait.py) | Single-round validation of wait scope, ordering, concurrency and delay on synthetic timelines. |
 | [wait-prompt.json](wait-prompt.json) | Hashed production English prompt snapshot and a manually authored wait catalog. |
-| [evaluate_action_tree.py](evaluate_action_tree.py) | Multi-turn Action-tree evaluation with simulated host, mount auto-unload and ReAct observations; options include `--snapshot`, `--render`, `--rescore`, `--resume`. |
-| [action_prompt.py](action_prompt.py) and [action_calls.py](action_calls.py) | Prompt assembly and mount simulation; parser and Channel scheduler ports. |
-| [action-tree-snapshot.json](action-tree-snapshot.json) | Source-revision snapshot with documented Expression and XML discovery updates for the default simulation. The host indexes all recorded Action signatures once per case. Selection limits prompt content and usage credit. The catalog resolves the persistent expression choices from the temporary Action plus `clear` in both languages. Dated baselines remain frozen. |
+| [evaluate_action_tree.py](evaluate_action_tree.py) | Multi-turn Action-tree evaluation with simulated host, shared System variables per case, mount auto-unload and ReAct observations; options include `--snapshot`, `--render`, `--rescore`, `--resume`. |
+| [action_prompt.py](action_prompt.py) and [action_calls.py](action_calls.py) | Prompt assembly and mount simulation; parser and Channel scheduler ports. Only load and unload are local to a mount. Set and unset run on the root Channel. |
+| [action-tree-snapshot.json](action-tree-snapshot.json) | Source-revision snapshot with documented System, Expression and XML discovery updates for the default simulation. The host indexes all recorded Action signatures once per case. Selection limits prompt content and usage credit. The catalog resolves the persistent expression choices from the temporary Action plus `clear` in both languages. Dated baselines remain frozen. |
 | [evaluate_handoff.py](evaluate_handoff.py) | Assistant to Writer chains using the `experiments/writer` abstraction. |
 | [test_action_tree.py](test_action_tree.py) | Offline tests for the parser, scheduler and mount ports. |
 | [gemma-model.json](gemma-model.json) | Local Gemma Core AI graph, tokenizer and PLE configuration. |

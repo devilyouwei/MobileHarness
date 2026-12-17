@@ -17,7 +17,7 @@ Agents keeps workflow data and history in role repositories. AgentPromptRegistry
 
 Role workflows read shared State through typed Nodes. During publication, AgentPromptRegistry passes the matching AgentDependencies to PromptTree so Task.list and Speech.speaking sample the role’s own records. The publication retains no service references. Prompt selection controls publication only. Package fixtures can inspect the underlying directory.
 
-AgentPromptRegistry.tree returns the live PromptTree for a role and session generation. The authenticated producer supplies its binding when the router opens the root Channel. System commands commit to that instance. Direct callers use the instance for GlobalState. Closing or replacing the role invalidates its old tree and publications without invalidating other roles or shared Nodes.
+AgentPromptRegistry.tree returns the live PromptTree for a role and session generation. The authenticated producer supplies its binding when the router opens the root Channel. Load and unload commit to that instance. System set and unset execute on the installed root. Closing or replacing the role invalidates its old tree and publications without invalidating other roles or shared Nodes.
 
 `PromptSelection.Configuration` decodes `startup`, `maximumDynamicLoads` (default 8, range 1...128) and `pressureTieBreak` (`recency` or `promptBytes`). Unknown keys and explicit `null` values are rejected.
 
@@ -31,13 +31,13 @@ The [Node selection policy](../../../Actions/Support/Contracts/CapabilityTree/Pr
 | --- | --- |
 | tree(session:role:configuration:) | Create or reuse the configured PromptTree. Changing configuration restores surviving loads and invalidates the previous tree. |
 | existing(_:_:) | Require the live role tree without creating it. |
-| PromptTree.prepare() | Freeze selection, GlobalState, language and usage credits for this request. |
+| PromptTree.prepare() | Freeze selection, language and usage credits for this request. |
 | snapshot(of:) | Verify the role generation and sample each published State. |
 | recordUse(of:manifest:publication:) | Credit one verified model request to its original selections. |
 
-System commands enter the authenticated round. The Shell applies them to its bound PromptTree transaction. Candidate validation runs before commit. Failure leaves the previous selection and GlobalState intact.
+Load and unload enter the authenticated round. The Shell applies them to its bound PromptTree transaction. Candidate validation runs before commit. Failure leaves the previous selection intact.
 
-GlobalState is stored per role context and survives reconfiguration. Actions validates keys (1–64 UTF-8 bytes) and values (up to 1024 bytes). The store rejects a 33rd key or an encoded dictionary above 4096 bytes. Projection binds the values to the root GlobalState reader, so they are sampled through the common State renderer.
+All roles and sessions share the [System GlobalState](../../../Actions/Tree/README.md#root-capability-tree). The common State sampling pass reads committed values. Prompt reset and role replacement preserve the shared map. A sampled snapshot keeps its original values.
 
 ## Usage counting
 

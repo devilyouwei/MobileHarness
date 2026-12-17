@@ -23,7 +23,7 @@ ActionCapabilityDirectory builds a path index, parent offsets, member descriptor
 
 Each Node stores immutable `actionCount` and `stateCount` totals for its direct declarations and every descendant. `stateCount` includes the root GlobalState when present. State readers, fields and media are never evaluated for counting. A selection changes visibility, not the available subtree inventory.
 
-The root may declare `globalStateProjection`, a State whose value the caller supplies at projection. System uses it for the GlobalState dictionary. A second State with the same path fails installation. `requiredChildren` name children that always follow their parent's presentation. A host can make an App permanently visible by marking it required at the root.
+GlobalState is a bound State on the installed System Node. All selections use the same reader. A second State with the same path fails installation. `requiredChildren` name children that always follow their parent's presentation. A host can make an App permanently visible by marking it required at the root.
 
 The module builder also retains Event-only branches. Inspect events on the owner for canonical paths, payload metatypes and delivery policies. Calling listen with a NodeEventKey checks the registered payload type and returns a typed stream. A canonical string returns an erased Sendable stream. Both resolve only within the receiving subtree. Event declarations add no callable leaves, State readers or manifest entries. See [Node events](../README.md#node-events).
 
@@ -36,8 +36,8 @@ The module builder also retains Event-only branches. Inspect events on the owner
 | node(at:), isRequiredChild(_:) | Browse independently of prompt selection. Unknown paths throw unknownNode. |
 | isMediaState(_:) | Check the installed schema. Missing and non-media States return false. |
 | `footprint(of:)` | Nodes a path or selection makes visible and expanded. Callers use footprints for residency and usage credit. |
-| `project(_:language:translations:globalState:)` | One localized `ActionCapabilityView` for a selection. |
-| `readState(path:globalState:)` | Package inspection can read one installed State independently of prompt selection. Public clients use typed State keys. |
+| `project(_:language:translations:)` | One localized `ActionCapabilityView` for a selection. |
+| `readState(path:)` | Package inspection can read one installed State independently of prompt selection. Public clients use typed State keys. |
 | `markdown(_:…)`, `measure(_:…sampledStateBytes:)` | Render without State values, or count UTF-8 bytes using previously sampled sizes. Neither reads State. |
 | `snapshot(_:…)` | Project, read each presented State once and render. Cancellation stops sampling. |
 

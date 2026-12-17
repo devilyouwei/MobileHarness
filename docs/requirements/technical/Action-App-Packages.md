@@ -74,7 +74,7 @@ Keep wait as the single implementation for optional duration parsing and sleepin
 
 ### System as the instance Node template
 
-Convert SystemActions to instance Actions and a computed GlobalState property. Inject a session port for mount/cache operations and a sleep closure for deterministic clocks. Keep session-independent waiting available without a session; reject session-control calls when no session is bound. The SystemActionApp adapter constructs a short-lived mutex-protected owner from the caller mount, invokes the same Node methods and commits the mount only after success. Bind the State property to an immutable cache snapshot during view construction. Use generated nodeFunctions and nodeStates, remove waitFunction and the static State reader, and retain root command declarations and session isolation. Update System, Actions and Contracts guides and existing fixtures. Agents integration remains deferred.
+Bind SystemActions as an instance Node. Inject a selection transaction for load and unload and a sleep closure for deterministic clocks. Bind set and unset and the observable GlobalState reader to the same installation. Keep the generated nodeFunctions and nodeStates. See [shared System variables](Actions-Prompt-Selection-Ownership.md#shared-system-variables).
 
 ### Actions entry-point responsibility cleanup
 
@@ -221,7 +221,7 @@ Merge the standalone Bluetooth App into Settings.Bluetooth. Move its source file
 
 Explicit childDefinitions and existing tree assembly are sufficient. No macro or generic tree feature changes are needed. Album sources return to its root. Artifacts/Files owns file declarations and editing implementation; Settings/Bluetooth owns connection/control/presentation implementation. Update App-owned callers, dispatch registration cleanup, source inventory checks and Actions test fixtures, while leaving the separate Agent migration untouched.
 
-System's dictionary remains the bounded caller-local global-variable store written by set/unset. Its granular State reader remains available. Markdown omits the dictionary declaration and exposes each key as a separate value-only State bullet, sorted and escaped for single-line rendering. Empty dictionaries emit no State block; State-value suppression hides these bullets. Root View counts use the key count while immutable descriptor counts count registered readers.
+System owns one bounded GlobalState dictionary per installation. The ordinary State renderer includes the map schema and samples the current dictionary, including an empty object. Count the reader once regardless of key count.
 
 Update Actions authoring rules and owning READMEs, resources, guides and static source-index assertions. Replace Album-specific hierarchical regressions with real Artifacts/Settings metadata coverage and independent FunctionContracts fixtures for their parent/child discovery, exact loading, instruction isolation, count pruning and exact-selection unload. Preserve root-variable regression coverage unchanged. Compilation, Swift test execution and cross-module integration remain deferred; use syntax parsing, Python regressions, resource packaging and source indexing.
 

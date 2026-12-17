@@ -17,7 +17,7 @@ flowchart LR
 
 ### Scheduling
 
-Register an owner with optional [Agent and Gateway services](../Injection/README.md). A second binding for the same live lease must match each underlying service by reference. The same prompt cannot back two owners. RootChannel.start creates the round, with trusted adapters supplying input and batch correlation. RoundGate processes a context command in admission order outside paired groups. It injects the bound prompt transaction, records the start and terminal through RoundResults and skips the business queues. A rejected candidate preserves the previous projection. The next model request sees committed changes. The installed route determines command handling even without a prompt. Missing dependencies produce a failed execution with missingDependency and notStarted. No start is issued. Scheduled Actions check required slots before acquiring resources. Other work continues.
+Register an owner with optional [Agent and Gateway services](../Injection/README.md). A second binding for the same live lease must match each underlying service by reference. The same prompt cannot back two owners. RootChannel.start creates the round, with trusted adapters supplying input and batch correlation. RoundGate processes load and unload in admission order outside paired groups. It injects the bound prompt transaction, records the start and terminal through RoundResults and skips the business queues. A rejected candidate preserves the previous projection. The next model request sees committed changes. The installed route determines command handling even without a prompt. Missing dependencies produce a failed execution with missingDependency and notStarted. No start is issued. System set and unset follow ordinary root scheduling and commit shared values at execution. Scheduled Actions check required slots before acquiring resources. Other work continues.
 
 [RoundResults](../Contracts/RoundResult.swift) reserves a slot for each execution ID before submission. The index rejects duplicate IDs and routes each terminal result to its original position. A rejected submission releases its slot and call ID. Settlement retains ordered evidence for replay and clears transient indexes. Only reserved executions can contribute start and finish events.
 
@@ -117,7 +117,7 @@ The Shell owns XML output and scheduling examples, including serial count-then-e
 
 | Source | Interface | Content |
 | --- | --- | --- |
-| [ShellPrompt.en.md](ShellPrompt.en.md), [ShellPrompt.zh-Hans.md](ShellPrompt.zh-Hans.md) | `ActionShellPrompt(language:)` | Ordinary and paired call forms, root commands outside pairs, Channel FIFO and forwarding, the opening and close waits, the `wait` forms, timing examples, failures and limits. It states that the tree below follows these rules. |
+| [ShellPrompt.en.md](ShellPrompt.en.md), [ShellPrompt.zh-Hans.md](ShellPrompt.zh-Hans.md) | `ActionShellPrompt(language:)` | Ordinary and paired call forms, load and unload outside pairs, Channel FIFO and forwarding, the opening and close waits, the `wait` forms, timing examples, failures and limits. It states that the tree below follows these rules. |
 
 `{{name}}` placeholders in the Shell text render from `ExecutionLimits`, so the stated pair, depth, Channel and live-Channel limits match enforcement. A missing text or an unresolved placeholder throws `ActionPromptError`. The examples follow the scheduler rules above and the timing cases asserted in ChannelSchedulerTests. The Agents prompt tests parse every XML example with the real parser.
 

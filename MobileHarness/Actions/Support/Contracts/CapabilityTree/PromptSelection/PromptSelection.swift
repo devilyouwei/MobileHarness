@@ -103,8 +103,8 @@ public struct PromptSelection: Sendable {
     package func isLoaded(_ path: String) -> Bool { nodes.isLoaded(path) }
     package func reference(at path: String) throws -> NodeRef { try nodes.reference(at: path) }
 
-    package func view(globalState: [String: String]) throws -> ActionCapabilityView {
-        nodes.directory.project(footprint: nodes.projection, language: language, globalState: globalState)
+    package func view() throws -> ActionCapabilityView {
+        nodes.directory.project(footprint: nodes.projection, language: language)
     }
 
     package mutating func load(_ path: String) throws {

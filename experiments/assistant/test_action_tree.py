@@ -125,13 +125,37 @@ class MountRules(unittest.TestCase):
             mount.load('NexArm.teleport')  # invented by a model: not an Action or State of NexArm
         self.assertEqual(caught.exception.description, 'unknownNode("NexArm.teleport")')
 
-    def test_deep_load_and_global_state_render(self):
+    def test_deep_load(self):
         mount = self.mount()
         mount.load('Editor.Files')
         tree = mount.render_tree()
         self.assertIn('### Editor.Files', tree)
-        mount.set_value('note', 'a/b')
-        self.assertIn('Value: {"note":"a\\/b"}', mount.render_tree())
+
+    def test_global_state_shared_across_mounts(self):
+        state = runner.GlobalState()
+        first = self.mount(read_globals=state.snapshot)
+        second = self.mount(read_globals=state.snapshot)
+        writer = runner.Host({}, 'en', first, state)
+        reader = runner.Host({}, 'en', second, state)
+        result = writer.run('set', dict(key='note', value='a/b'), {}, {})
+        self.assertEqual(result['value'], dict(operation='set', key='note'))
+        self.assertIn('Value: {"note":"a\\/b"}', second.render_tree())
+        self.assertNotIn('"note"', self.mount().render_tree())
+        snapshot = state.snapshot()
+        reader.run('unset', dict(key='note'), {}, {})
+        self.assertNotIn('"note"', first.render_tree())
+        self.assertEqual(snapshot, {'note': 'a/b'})
+
+    def test_global_state_rejects_invalid_writes_atomically(self):
+        state = runner.GlobalState()
+        host = runner.Host({}, 'en', self.mount(read_globals=state.snapshot), state)
+        for key in 'abc':
+            state.set(key, 'x' * 1024)
+        before = state.snapshot()
+        for key, value in [('', 'x'), ('界' * 22, 'x'), ('a', 'x' * 1025), ('d', 'x' * 1024)]:
+            result = host.run('set', dict(key=key, value=value), {}, {})
+            self.assertEqual(result['status'], 'failed')
+            self.assertEqual(state.snapshot(), before)
 
 
 class Parser(unittest.TestCase):
@@ -139,6 +163,11 @@ class Parser(unittest.TestCase):
 
     def parse(self, text):
         return calls.parse(text, self.ACTIONS)
+
+    def test_global_writers_run_on_root_inside_a_pair(self):
+        events = self.parse('<wait><set key="x" value="1"/><unset key="x"/></wait>')
+        jobs = calls.simulate(events, {})
+        self.assertEqual([(j['path'], j['lane']) for j in jobs[1:-1]], [('set', '#root'), ('unset', '#root')])
 
     def test_calls_text_and_pairs(self):
         events = self.parse('Hi.<Expression.express emotion="smile">Hello.</Expression.express><wait time="1"/>')
@@ -247,6 +276,14 @@ def run(case_id, language, replies, **kw):
 
 
 class Runner(unittest.TestCase):
+    def test_global_state_is_sampled_again_after_each_action(self):
+        for language in ('en', 'zh-Hans'):
+            model = Scripted(['<set key="topic" value="相册"/>', '<unset key="topic"/>', 'OK'])
+            result = asyncio.run(runner.run_case({'turns': [{'input': 'Remember'}]}, language, model, SNAPSHOT))
+            prompts = [request[0]['content'] for request in model.requests]
+            self.assertEqual(['{"topic":"相册"}' in text for text in prompts], [False, True, False])
+            self.assertEqual(result['turns'][0]['globals'], {})
+
     def test_camera_flow_loads_then_acts_across_rounds(self):
         case, model, result, (failures, _) = run('camera-load-then-capture', 'en', [
             '<load path="Camera"/>', '<Camera.open/>', '<Camera.takePhoto/>', 'I took the photo; it is in the preview.'])

@@ -12,7 +12,7 @@ public enum ActionStateObservationError: Error, Equatable, Sendable {
 @MainActor public final class ActionStateChanges {
     private var observers: [UUID: @MainActor () -> Void] = [:]
 
-    public init() {}
+    public nonisolated init() {}
 
     public func publish() {
         for observer in observers.values { observer() }

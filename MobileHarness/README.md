@@ -10,7 +10,7 @@ Detailed implementation design belongs in the owning module and nested directory
 
 ## Part I — Architecture
 
-Actions owns the installed capability tree, every Action, State and Instruction definition including the root System commands, stateless projection, rendering, call verification and the model-facing description of Action calls in two independent parts: the Shell scheduling guide and the sampled tree. Its Shell retains bounded execution state, including root leases, pending calls and terminal results. Agents owns one PromptTree per session and role. Actions implements selection, load/unload, GlobalState and retention in that instance. Agents credits verified uses, assembles requests, renders observations and submits calls. Both sides share `ActionCallLimits.callsPerScope`. See [Actions contracts](Actions/Support/Contracts/README.md).
+Actions owns the installed capability tree, every Action, State and Instruction definition including the root System commands, stateless projection, rendering, call verification and the model-facing description of Action calls in two independent parts: the Shell scheduling guide and the sampled tree. Its Shell retains bounded execution state, including root leases, pending calls and terminal results. Agents owns one PromptTree per session and role. Actions implements selection, load/unload and retention in that instance. The System Node owns one GlobalState dictionary for all roles and sessions within each ActionsContainer. Agents credits verified uses, assembles requests, renders observations and submits calls. Both sides share `ActionCallLimits.callsPerScope`. See [Actions contracts](Actions/Support/Contracts/README.md).
 
 ### 1. Biomimetic design
 
@@ -66,7 +66,7 @@ flowchart TB
 
 **UI requests and native observations enter the responsible Agents directly**. **Perception roles** process audio, images and device observations; **cognitive roles** interpret intent, maintain goals and context, manage **conversation and Task scope** and coordinate specialized roles. Agents use deterministic processing or model inference to decide which operations to request. Role categories and their configuration are described in [Agents](Agents/README.md#agent-categories).
 
-Actions publishes a host-bound directory of Apps and Nodes. Each role sets its startup selection through configuration. System exposes load, unload, set, unset, wait and bare send. Load and unload update the caller's Agent-owned selection. Host code can invoke any installed capability and read a State by its path.
+Actions publishes a host-bound directory of Apps and Nodes. Each role sets its startup selection through configuration. System exposes load, unload, set, unset, wait and bare send. Load and unload update the caller's Agent-owned selection. Set and unset commit shared values through ordinary Actions. Native reads, observations and model requests use the same reflected GlobalState. Host code can invoke any installed capability and read a State by its path.
 
 Agents calls ActionsContainer through the direct execution interface. Actions owns Channel scheduling, resources and business validation. Scheduled calls return admission and deliver correlated start, control and terminal receipts. Direct Tool calls return their completion to the waiting caller. Gateway carries peer Agent messages and publications.
 
@@ -781,7 +781,7 @@ Paired Action and round boundaries keep the original execution identities. Contr
 | Boundary              | Contract                                                                                                                                                                                                                                                       |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Function Token syntax | Natural text and restricted XML. The Action declaration authorizes a self-closing call, a start/end pair or both. Controls use self-closing tags outside groups. |
-| Context commands | System validates self-closing load, unload, set and unset commands. The Shell injects the registered prompt transaction and records each result in round order. |
+| Context commands | System validates self-closing load and unload commands. The Shell injects the registered prompt transaction and records each result in round order. |
 | FunctionToken         | An Agent-local text fragment, self-closing call or paired boundary. Its boundary is independent of provider tokenizer tokens and network fragments. Incremental parsing handles incomplete UTF-8 and markup across fragments.                                    |
 | ActionCall            | A FunctionRequest and optional scope boundary. Swift calls preserve native scalars. Agents verifies XML attributes against the installed schema and retains the resolved member.                                     |
 | Paired Action boundaries | Start and end travel as ordered Action calls. The Shell matches instances, runs each phase on the selected lane, and delivers one logical terminal to the caller. |

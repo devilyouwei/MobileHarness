@@ -3,19 +3,24 @@ import FunctionContracts
 
 @Node(path: "", doc: "System")
 public final class SystemActions: Sendable {
-    private let values: [String: String]
+    public enum GlobalStateError: Error, Equatable, Sendable { case capacityExceeded }
+
+    @MainActor private var values: [String: String] = [:]
+    private let changes = ActionStateChanges()
+    var states: [BoundAppState] {
+        nodeStates.map { $0.declaration.path == Self.globalStateState.declaration.path ? $0.observing(changes) : $0 }
+    }
+
     private let sleep: @Sendable (Duration) async throws -> Void
 
     public init(
-        globalValues: [String: String] = [:],
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
-        values = globalValues
         self.sleep = sleep
     }
 
     @State(name: "GlobalState", type: .map(.string))
-    public var globalState: [String: String] { values }
+    @MainActor public var globalState: [String: String] { values }
 
     @Action(
         name: "wait", parameters: [.init("time", type: .number, required: false)],
@@ -59,20 +64,35 @@ public final class SystemActions: Sendable {
         try prompt.unload(path, recursive: recursive ?? false)
     }
 
-    @Action(name: "set", route: .context)
-    public func set(@Inject(.agent.prompt) _ prompt: any PromptContext, key: String, value: String) throws {
-        try Self.validateKey(key)
-        guard value.utf8.count <= Self.maximumValueBytes else {
-            throw ActionArguments.ValidationError.invalidValue("value")
-        }
-        try prompt.set(value, for: key)
+    @Action(name: "set")
+    public func set(key: String, value: String) async throws -> [String: String] {
+        try await store(value, for: key)
+        return ["operation": "set", "key": key]
     }
 
-    @Action(name: "unset", route: .context)
-    public func unset(@Inject(.agent.prompt) _ prompt: any PromptContext, key: String) throws {
-        try Self.validateKey(key)
-        try prompt.unset(key)
+    @Action(name: "unset")
+    public func unset(key: String) async throws -> [String: String] {
+        try await store(nil, for: key)
+        return ["operation": "unset", "key": key]
     }
+
+    @MainActor private func store(_ value: String?, for key: String) throws {
+        try Task.checkCancellation()
+        try Self.validateKey(key)
+        if let value, value.utf8.count > Self.maximumValueBytes {
+            throw ActionArguments.ValidationError.invalidValue("value")
+        }
+        guard values[key] != value else { return }
+        var next = values
+        next[key] = value
+        guard next.count <= 32, try JSONEncoder().encode(next).count <= 4096 else {
+            throw GlobalStateError.capacityExceeded
+        }
+        values = next
+        changes.publish()
+    }
+
+    @MainActor func shutdown() { values.removeAll() }
 
     static let maximumKeyBytes = 64
     static let maximumValueBytes = 1024
@@ -101,6 +121,4 @@ public final class SystemActions: Sendable {
 public protocol PromptContext: Sendable {
     func load(_ path: String) throws
     func unload(_ path: String, recursive: Bool) throws
-    func set(_ value: String, for key: String) throws
-    func unset(_ key: String) throws
 }

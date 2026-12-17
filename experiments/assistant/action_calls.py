@@ -8,7 +8,7 @@ import re
 
 CALLS_PER_RESPONSE = 120
 MAX_GROUPS, MAX_DEPTH, MAX_TOKENS, MAX_TAG_BYTES, MAX_BYTES = 32, 8, 1024, 4096, 65536
-MOUNTED = {'load', 'unload', 'set', 'unset'}  # caller-local commands: never inside a pair
+MOUNTED = {'load', 'unload'}  # caller-local commands: never inside a pair
 NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_.\-]{0,63}')
 ENTITY = re.compile(r'amp|lt|gt|quot|apos|#[0-9]+|#x[0-9A-Fa-f]+')
 
@@ -291,7 +291,7 @@ def simulate(events, durations, speech_path='Speech.Playback.speak'):
     for event in events:
         kind = event[0]
         if kind == 'rejected' or (kind == 'action' and event[1] in MOUNTED):
-            continue  # rejected calls never run; load/unload/set/unset are local controls outside the Shell
+            continue  # rejected calls never run; load/unload are local controls outside the Shell
         serial += 1
         if kind == 'text':
             path = speech_path
@@ -304,7 +304,7 @@ def simulate(events, durations, speech_path='Speech.Playback.speak'):
             opening = stack.pop()
             job = dict(id=opening['id'], boundary='end', path=event[1], params={}, ancestors=[j['id'] for j in stack],
                        opening=opening)
-        job['route'] = ['#root'] + ([] if job['path'] in ('wait', 'send') else route_for(job['path']))
+        job['route'] = ['#root'] + ([] if '.' not in job['path'] else route_for(job['path']))
         job['lane'] = job['route'][-1]
         job['node'] = len(jobs)
         jobs.append(job)

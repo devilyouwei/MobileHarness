@@ -7,13 +7,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "String values shared by the loaded apps in this role and session."
+            "value": "String values shared across all agents and sessions until shutdown."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当前角色和会话下各已加载 App 共享的字符串值。"
+            "value": "所有智能体和会话共享的字符串值，关闭容器时清空。"
           }
         }
       }
@@ -58,13 +58,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Set a string value in this role and session's global variables."
+            "value": "Set a shared GlobalState string."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "写入当前角色会话的全局字符串状态。"
+            "value": "写入共享的 GlobalState 字符串。"
           }
         }
       }
@@ -160,13 +160,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove a key from this role and session's global variables."
+            "value": "Remove a shared GlobalState key."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "删除当前角色会话中的全局状态键。"
+            "value": "删除共享的 GlobalState 键。"
           }
         }
       }

@@ -16,14 +16,12 @@ extension Node where N == Nodes.System {
 public final class PromptTree: Sendable {
     public typealias Configuration = PromptSelection.Configuration
     public enum SessionError: Error, Equatable, Sendable { case closed, capacityExceeded, missing }
-    public enum GlobalStateError: Error, Equatable, Sendable { case capacityExceeded }
 
     public struct Publication: Sendable {
         public let session: String
         public let role: String
         public let selection: ActionCapabilitySelection
         public let view: ActionCapabilityView
-        package let globalState: [String: String]
         package let language: String
         package let id: UUID
         fileprivate let generation: UUID
@@ -37,7 +35,6 @@ public final class PromptTree: Sendable {
     private let role: String
     private struct State: Sendable {
         var selection: PromptSelection
-        var globalState: [String: String]
         var publicationID = UUID()
         var measurement: UUID?
         var generation = UUID()
@@ -59,7 +56,7 @@ public final class PromptTree: Sendable {
         let selection = try PromptSelection(
             directory: tree.directory, configuration: configuration,
             restoring: prior?.selection, language: language)
-        state = Mutex(State(selection: selection, globalState: prior?.globalState ?? [:]))
+        state = Mutex(State(selection: selection))
     }
 
     private func access<T>(_ body: (inout State) throws -> T) throws -> T {
@@ -83,7 +80,6 @@ public final class PromptTree: Sendable {
         else { throw ActionExecutionError.invalidInvocation }
         try access { _ in }
     }
-    public var globalState: [String: String] { get throws { try access { $0.globalState } } }
 
     package func localize(_ language: String) throws {
         try access { state in
@@ -97,7 +93,7 @@ public final class PromptTree: Sendable {
 
     package func node(at path: String = "") throws -> ActionCapabilityView {
         let current = try access { $0 }
-        return try current.selection.view(globalState: current.globalState).node(at: path)
+        return try current.selection.view().node(at: path)
     }
 
     package func reference(at path: String) throws -> NodeRef {
@@ -119,8 +115,6 @@ public final class PromptTree: Sendable {
     public func unload(path: String, recursive: Bool = false) throws {
         try apply(System.unload(path: path, recursive: recursive).call)
     }
-    public func set(_ value: String, for key: String) throws { try apply(System.set(key: key, value: value).call) }
-    public func unset(_ key: String) throws { try apply(System.unset(key: key).call) }
 
     @discardableResult package func apply(
         _ request: FunctionRequest, validate: ((ActionCapabilityView) throws -> Void)? = nil
@@ -130,7 +124,7 @@ public final class PromptTree: Sendable {
             let completion = try SystemActionApp.apply(
                 request.actionPath, arguments: request.parameters, prompt: port)
             let candidate = port.context
-            if let validate { try validate(candidate.selection.view(globalState: candidate.globalState)) }
+            if let validate { try validate(candidate.selection.view()) }
             current = candidate
             current.measurement = nil
             current.revision &+= 1
@@ -149,14 +143,14 @@ public final class PromptTree: Sendable {
             state.measurement = configuration.pressureTieBreak == .promptBytes ? state.publicationID : nil
             return state
         }
-        let view = try current.selection.view(globalState: current.globalState)
+        let view = try current.selection.view()
         var credits: [ActionIdentifier: PromptSelection.Credit] = [:]
         for declaration in view.declarations {
             credits[declaration.path] = current.selection.credit(for: declaration.path)
         }
         return Publication(
             session: session, role: role, selection: current.selection.selection, view: view,
-            globalState: current.globalState, language: current.selection.language,
+            language: current.selection.language,
             id: current.publicationID, generation: current.generation,
             measurement: current.measurement, credits: credits)
     }
@@ -175,7 +169,7 @@ public final class PromptTree: Sendable {
         let readers = PrivateStateReaders(tasks: agent?.tasks, speaking: agent?.speaking)
         let result = try await tree.directory.snapshot(
             publication.selection, view: publication.view,
-            language: publication.language, globalState: publication.globalState, reader: readers.sample)
+            language: publication.language, reader: readers.sample)
         try access { state in
             guard state.generation == publication.generation else { throw SessionError.closed }
             if let token = publication.measurement, state.measurement == token {
@@ -194,7 +188,7 @@ public final class PromptTree: Sendable {
             var candidate = current.selection
             let changed = try candidate.access(action)
             if changed {
-                try validate(candidate.view(globalState: current.globalState))
+                try validate(candidate.view())
                 current.measurement = nil
                 current.revision &+= 1
             }
@@ -217,7 +211,7 @@ public final class PromptTree: Sendable {
             let selection = try PromptSelection(
                 directory: tree.directory, configuration: configuration,
                 language: state.selection.language)
-            state = State(selection: selection, globalState: [:], revision: state.revision &+ 1)
+            state = State(selection: selection, revision: state.revision &+ 1)
         }
     }
 
@@ -231,17 +225,6 @@ public final class PromptTree: Sendable {
         func load(_ path: String) throws { try state.withLock { try $0.selection.load(path) } }
         func unload(_ path: String, recursive: Bool) throws {
             try state.withLock { try $0.selection.unload(path, recursive: recursive) }
-        }
-        func set(_ value: String, for key: String) throws { try state.withLock { try Self.store(value, key, &$0) } }
-        func unset(_ key: String) throws { try state.withLock { try Self.store(nil, key, &$0) } }
-
-        private static func store(_ value: String?, _ key: String, _ context: inout State) throws {
-            var next = context.globalState
-            next[key] = value
-            guard next.count <= 32,
-                try JSONEncoder().encode(next).count <= 4096
-            else { throw GlobalStateError.capacityExceeded }
-            context.globalState = next
         }
     }
 }

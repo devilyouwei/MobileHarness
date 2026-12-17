@@ -194,13 +194,6 @@ public struct ReadOnlyAppState<Owner: Sendable>: Sendable {
         declaration = .init(path: path, doc: doc, schema: schema)
         self.read = read
     }
-    /// Bind a caller snapshot to its instance Node without duplicating State metadata.
-    public func projecting<Input: Sendable>(_ owner: @escaping @Sendable (Input) -> Owner) -> ReadOnlyAppState<Input> {
-        .init(path: declaration.path, doc: declaration.doc, schema: declaration.schema, translations: translations) {
-            input in try await read(owner(input))
-        }
-    }
-
     public func bound(
         to owner: Owner
     ) -> BoundAppState {

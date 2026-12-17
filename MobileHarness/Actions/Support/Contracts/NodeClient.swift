@@ -145,10 +145,7 @@ extension NodeClient where Owner: NodeNamespace {
     ) throws {
         accepts = { $0.nodePath == Owner.path }
         let ref = try directory.reference(at: Owner.path)
-        state = { path in
-            if directory.root.globalStateProjection?.declaration.path == path { throw NodeError.unsupported }
-            return try directory.state(path)
-        }
+        state = { try directory.state($0) }
         events = { try directory.node(ref) }
         self.validate = validate
         self.attach = attach

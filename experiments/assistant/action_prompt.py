@@ -33,7 +33,7 @@ class MountError(Exception):
 class Mount:
     """Caller-local capability mount: resident startup apps plus a bounded set of dynamic selections."""
 
-    def __init__(self, language_snapshot, max_loads=DEFAULT_MAX_LOADS, window=USAGE_WINDOW, seed=()):
+    def __init__(self, language_snapshot, max_loads=DEFAULT_MAX_LOADS, window=USAGE_WINDOW, seed=(), read_globals=None):
         self.snapshot = language_snapshot
         self.max_loads = max_loads
         self.window = window
@@ -50,7 +50,7 @@ class Mount:
                     if owner:
                         self.members[name] = owner
         self.selections = {}
-        self.globals = {}
+        self.read_globals = read_globals
         self.events = []
         for item in seed:
             # idle = requests since the last use, counting the first request of the scenario.
@@ -67,8 +67,9 @@ class Mount:
             chosen = [n for n in app['nodes'] if n in self.selections]
             sections.append(app['renders']['|'.join(chosen)])
         system = self.snapshot['system']
-        if self.globals:
-            system = system.replace(STATE_VALUE, '  - Value: ' + json_text(self.globals), 1)
+        values = self.read_globals() if self.read_globals else {}
+        if values:
+            system = system.replace(STATE_VALUE, '  - Value: ' + json_text(values), 1)
         return system + '\n' + '\n'.join(sections)
 
     def expanded_apps(self):
@@ -128,14 +129,6 @@ class Mount:
             if action_path == node or action_path.startswith(node + '.'):
                 selection['lastUsed'] = self.epoch
                 selection['hits'][self.epoch] = selection['hits'].get(self.epoch, 0) + 1
-
-    def set_value(self, key, value):
-        if len(value.encode()) > 1024 or (key not in self.globals and len(self.globals) >= 32):
-            raise MountError('stateCapacity')
-        self.globals[key] = value
-
-    def unset_value(self, key):
-        self.globals.pop(key, None)
 
 
 # Request assembly ----------------------------------------------------------------------------------------

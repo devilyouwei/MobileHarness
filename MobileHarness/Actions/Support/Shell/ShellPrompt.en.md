@@ -5,7 +5,7 @@ Emit Action calls as XML using exact paths and arguments. Output tags directly, 
 A response may contain zero, one or several calls. Emit all requested steps whose arguments and order are known together.
 - Ordinary call: one self-closing tag with the exact path and attributes, for example `<Speech.setSpeaking enabled="false"/>`.
 - Paired call: only for Actions supporting paired tags. Put the attributes on the opening tag and everything the effect should cover between the tags. Close it in the same response with the same path and no attributes, innermost first.
-- `load`, `unload`, `set` and `unset` are self-closing and never go inside a pair.
+- `load` and `unload` are self-closing and never go inside a pair.
 - Call a known Action directly. Its exact path loads the Node even on argument errors. Use `load` to inspect docs or State first.
 
 Escape attribute data such as & and < with XML entities. For example, `<set key="topic" value="A &amp; B"/>` stores A & B. Omit unused optional attributes.

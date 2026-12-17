@@ -26,6 +26,7 @@ import Synchronization
     #endif
     package let vision = VisionSession()
     private var definitions: [ActionIdentifier: [ActionBinding]] = [:]
+    private let system = SystemActions()
     private var tree: CapabilityTree?
     private var installedShell: ActionShell?
     public var root: Node<Nodes.System> { get throws { try installedTree().node(Nodes.System.self) } }
@@ -156,11 +157,11 @@ import Synchronization
             self.workers = workers
             self.nativeForeground = nativeForeground
             self.invalidateNative = invalidateNative
-            let grouped = try ActionBinding.grouped(assembly.bindings)
+            let grouped = try ActionBinding.grouped(assembly.installedBindings(system: system))
             guard grouped.count <= FunctionContractLimits.catalogFunctions else {
                 throw ActionsContainerError.capacityExceeded
             }
-            let installed = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))
+            let installed = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly, system: system))
             tree = CapabilityTree(
                 directory: installed,
                 invoke: { [weak self] request, output, dependencies in
@@ -398,6 +399,7 @@ import Synchronization
 
     /// stop() replays its task result, so neither success nor failure needs the live installation.
     private func releaseInstallation() {
+        system.shutdown()
         definitions.removeAll()
         snapshot = nil
         tree = nil
