@@ -3,16 +3,20 @@ import FunctionContracts
 import Synchronization
 
 extension Node where N == System {
-    public func makePromptTree(startup: [any NodeNamespace.Type]) throws -> PromptTree {
-        try makePromptTree(configuration: .init(startup: startup.map { $0.path }))
+    public func makePromptTree(startup: [any NodeNamespace.Type], credential: OwnerCredential? = nil) throws
+        -> PromptTree
+    {
+        try makePromptTree(configuration: .init(startup: startup.map { $0.path }), credential: credential)
     }
 
-    public func makePromptTree(configuration: PromptTree.Configuration = .init(startup: [])) throws -> PromptTree {
-        try PromptTree(tree: installation(), configuration: configuration)
+    public func makePromptTree(configuration: PromptTree.Configuration? = nil, credential: OwnerCredential? = nil)
+        throws -> PromptTree
+    {
+        try PromptTree(tree: installation(), configuration: configuration, credential: credential)
     }
 }
 
-/// Only the sparse selection, variables and usage window belong to one caller.
+/// A revocable handle over an owner's selection. Anonymous handles have independent selections.
 public final class PromptTree: Sendable {
     public typealias Configuration = PromptSelection.Configuration
     public enum SessionError: Error, Equatable, Sendable { case closed, capacityExceeded, missing }
@@ -24,6 +28,7 @@ public final class PromptTree: Sendable {
         public let view: ActionCapabilityView
         package let language: String
         package let id: UUID
+        fileprivate let handleID: UUID
         fileprivate let generation: UUID
         fileprivate let measurement: UUID?
         fileprivate let credits: [ActionIdentifier: PromptSelection.Credit]
@@ -33,43 +38,59 @@ public final class PromptTree: Sendable {
     private let tree: CapabilityTree
     private let session: String
     private let role: String
-    private struct State: Sendable {
-        var selection: PromptSelection
-        var publicationID = UUID()
-        var measurement: UUID?
-        var generation = UUID()
-        var revision: UInt64 = 0
-        var closed = false
-    }
-    private let state: Mutex<State>
-    public var revision: UInt64 { state.withLock { $0.revision } }
+    private typealias State = PromptTreeStore.State
+    package var credential: OwnerCredential? { store.credential }
+    private let store: PromptTreeStore.Access
+    private let configurationID: UUID
+    private let handleID = UUID()
+    private let closed = Mutex(false)
+    public var revision: UInt64 { (try? access { $0.revision }) ?? 0 }
 
     package init(
-        tree: CapabilityTree, configuration: Configuration, session: String = "", role: String = "",
-        language: String = "en", restoring previous: PromptTree? = nil
+        tree: CapabilityTree, configuration: Configuration?, session: String = "", role: String = "",
+        language: String = "en", credential: OwnerCredential? = nil, restoring previous: PromptTree? = nil
     ) throws {
         self.tree = tree
-        self.configuration = configuration
         self.session = session
         self.role = role
-        let prior = previous?.state.withLock { $0 }
-        let selection = try PromptSelection(
-            directory: tree.directory, configuration: configuration,
-            restoring: prior?.selection, language: language)
-        state = Mutex(State(selection: selection))
+        store = try PromptTreeStore.Access(directory: tree.directory, credential: credential)
+        try tree.requireLive()
+        let prior =
+            credential == nil && previous?.credential == nil
+            ? try previous?.store.withState { $0?.selection } : nil
+        (self.configuration, configurationID) = try store.withState { state in
+            let configuration = configuration ?? state?.selection.configuration ?? .init(startup: [])
+            if let current = state, current.selection.configuration == configuration {
+                return (configuration, current.configurationID)
+            }
+            let selection = try PromptSelection(
+                directory: tree.directory, configuration: configuration,
+                restoring: state?.selection ?? prior, language: language)
+            let next = State(selection: selection, revision: state.map { $0.revision &+ 1 } ?? 0)
+            state = next
+            return (configuration, next.configurationID)
+        }
+    }
+
+    package var isCurrent: Bool {
+        (try? access { _ in true }) ?? false
     }
 
     private func access<T>(_ body: (inout State) throws -> T) throws -> T {
         try tree.requireLive()
-        return try state.withLock { state in
-            guard !state.closed else { throw SessionError.closed }
-            return try body(&state)
+        return try store.withState { stored in
+            guard !closed.withLock({ $0 }), var current = stored, current.configurationID == configurationID
+            else { throw SessionError.closed }
+            let result = try body(&current)
+            guard !closed.withLock({ $0 }) else { throw SessionError.closed }
+            stored = current
+            return result
         }
     }
 
     package func binding(validateCandidate: (@Sendable (ActionCapabilityView) throws -> Void)? = nil) -> ChannelPrompt {
         ChannelPrompt(
-            identity: ObjectIdentifier(self), directory: tree.directory,
+            identity: ObjectIdentifier(self), directory: tree.directory, credential: credential,
             validate: { [self] owner in try validate(owner: owner) },
             apply: { [self] request in try apply(request, validate: validateCandidate) })
     }
@@ -101,8 +122,7 @@ public final class PromptTree: Sendable {
     }
 
     public func isLoaded<N: NodeNamespace>(_ type: N.Type) -> Bool {
-        guard (try? tree.requireLive()) != nil else { return false }
-        return state.withLock { !$0.closed && $0.selection.isLoaded(N.path) }
+        (try? access { $0.selection.isLoaded(N.path) }) ?? false
     }
 
     public func docs() throws -> String { try node().docs(scope: .subtree) }
@@ -140,6 +160,7 @@ public final class PromptTree: Sendable {
             }
             if state.selection.publish() { state.revision &+= 1 }
             state.publicationID = UUID()
+            state.publishingHandle = handleID
             state.measurement = configuration.pressureTieBreak == .promptBytes ? state.publicationID : nil
             return state
         }
@@ -151,26 +172,25 @@ public final class PromptTree: Sendable {
         return Publication(
             session: session, role: role, selection: current.selection.selection, view: view,
             language: current.selection.language,
-            id: current.publicationID, generation: current.generation,
+            id: current.publicationID, handleID: handleID, generation: current.generation,
             measurement: current.measurement, credits: credits)
     }
 
-    @MainActor public func snapshot(language: String = "en", credential: OwnerCredential? = nil) async throws
+    @MainActor public func snapshot(language: String = "en") async throws
         -> ActionCapabilitySnapshot
     {
-        try await snapshot(of: prepare(language: language), credential: credential)
+        try await snapshot(of: prepare(language: language))
     }
 
-    @MainActor package func snapshot(of publication: Publication, credential: OwnerCredential? = nil) async throws
+    @MainActor package func snapshot(of publication: Publication) async throws
         -> ActionCapabilitySnapshot
     {
+        guard publication.handleID == handleID else { throw SessionError.closed }
         try access { guard $0.generation == publication.generation else { throw SessionError.closed } }
         let directory = tree.directory
-        try credential?.check(directory)
         let result = try await directory.snapshot(
             publication.selection, view: publication.view, language: publication.language,
             credential: credential)
-        try credential?.check(directory)
         try access { state in
             guard state.generation == publication.generation else { throw SessionError.closed }
             if let token = publication.measurement, state.measurement == token {
@@ -185,7 +205,7 @@ public final class PromptTree: Sendable {
         _ action: ActionIdentifier, publicationID: UUID, validate: (ActionCapabilityView) throws -> Void
     ) throws {
         try access { current in
-            guard current.publicationID == publicationID else { return }
+            guard current.publishingHandle == handleID, current.publicationID == publicationID else { return }
             var candidate = current.selection
             let changed = try candidate.access(action)
             if changed {
@@ -198,13 +218,15 @@ public final class PromptTree: Sendable {
     }
 
     package func record(_ id: ActionIdentifier, publication: Publication) -> Bool {
-        state.withLock { current in
-            guard !current.closed, current.publicationID == publication.id,
-                let credit = publication.credits[id]
-            else { return false }
-            current.selection.record(credit)
-            return true
-        }
+        guard publication.handleID == handleID else { return false }
+        return
+            (try? access { current in
+                guard current.publicationID == publication.id, let credit = publication.credits[id] else {
+                    return false
+                }
+                current.selection.record(credit)
+                return true
+            }) ?? false
     }
 
     public func reset() throws {
@@ -212,11 +234,16 @@ public final class PromptTree: Sendable {
             let selection = try PromptSelection(
                 directory: tree.directory, configuration: configuration,
                 language: state.selection.language)
-            state = State(selection: selection, revision: state.revision &+ 1)
+            state.selection = selection
+            state.generation = UUID()
+            state.publishingHandle = nil
+            state.publicationID = UUID()
+            state.measurement = nil
+            state.revision &+= 1
         }
     }
 
-    public func close() { state.withLock { $0.closed = true } }
+    public func close() { closed.withLock { $0 = true } }
     /// The System node's view of one role context. Mutations apply to a private copy until the command succeeds.
     private final class Transaction: PromptContext, Sendable {
         private let state: Mutex<State>

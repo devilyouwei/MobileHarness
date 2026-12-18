@@ -12,7 +12,7 @@ AssistantContainer is the stable child capability of AgentContainer. It retains 
 | --- | --- |
 | ApplicationControl and SpeechPerception | Gateway delivers interpreted Home text, listening consent and speech observations. UIHomeContainer supplies presentation access. |
 | ChatCapability / chatProvider | ModelKit language requests and model selection. |
-| AgentPromptRegistry | Prompt selection, publications, usage counting and multimodal context from selected Actions Apps. |
+| AgentPromptRegistry | Credential-bound prompt handles, request publications, verified usage reports and multimodal context from Actions. |
 | AssistantHistoryStore / AgentTaskRepository / AgentMessageRepository | Independent raw conversation, shared task and peer-message storage |
 | AgentContextRepository | Private committed history and runtime Task correlation. |
 | AssistantSpeechProducing | Text submission, cancellation and playback facts through the bound Speech output. |
@@ -180,7 +180,7 @@ The original round owns every explicit Action or native Tool result, including f
 
 ## State and image ownership
 
-Actions owns the State tree and complete text/media context. AgentPromptRegistry owns the role's selection and consumes Actions snapshots. Assistant keeps typed workflow data in its conversation repository. See [Actions context consumption](../Support/Context/README.md).
+Actions owns the State tree and complete text/media context. AgentPromptRegistry opens session handles and consumes Actions snapshots. Actions retains Assistant’s selection and paging history across worker replacement. Assistant keeps typed workflow data in its conversation repository. See [Actions context consumption](../Support/Context/README.md).
 
 BasicInteraction includes passive native time, power, thermal, network, permissions, audio, locale and accessibility facts plus navigation/windows. Facts never override authorization or execution checks. Resident state inspection reads initialized committed memory only, without persistence restoration or a second mutable registry; unknown is reported before initialization. start owns restoration and its failures.
 

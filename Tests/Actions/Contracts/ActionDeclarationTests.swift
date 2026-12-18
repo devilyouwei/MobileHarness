@@ -592,8 +592,17 @@ func ownerStateIsolatedAcrossChannelsPromptsAndRevocation() async throws {
     }
     let grant = try host.registerOwner(owner)
     let second = try host.registerOwner(writer)
-    let left = try host.root.makePromptTree(startup: [AgentTask.self, Speech.self])
-    let right = try host.root.makePromptTree(startup: [AgentTask.self, Speech.self])
+    let left = try host.root.makePromptTree(startup: [AgentTask.self, Speech.self], credential: grant)
+    let right = try host.root.makePromptTree(startup: [AgentTask.self, Speech.self], credential: second)
+    let anonymous = try host.root.makePromptTree(startup: [AgentTask.self, Speech.self])
+    #expect(throws: NodeError.self) { try other.root.makePromptTree(credential: grant) }
+    await #expect(throws: NodeError.self) {
+        try await shell.register(credential: second, dependencies: .init(agent: left))
+    }
+    await #expect(throws: NodeError.self) { try await shell.register(dependencies: .init(agent: left)) }
+    await #expect(throws: NodeError.self) {
+        try await shell.register(credential: grant, dependencies: .init(agent: anonymous))
+    }
     let a = try await shell.register(credential: grant, dependencies: .init(agent: left))
     let b = try await shell.register(credential: second, dependencies: .init(agent: right))
     let foreignDirectory = try other.installedTree().directory
@@ -631,7 +640,8 @@ func ownerStateIsolatedAcrossChannelsPromptsAndRevocation() async throws {
     #expect(!theirs.markdown.contains("secret-task") && theirs.markdown.contains("shared-condition"))
     #expect(!original.markdown.contains("shared-condition"))
     #expect(try await left.snapshot().markdown.contains("shared-condition"))
-    #expect(try await !left.snapshot().markdown.contains("secret-"))
+    #expect(try await left.snapshot().markdown.contains("secret-task"))
+    #expect(try await !anonymous.snapshot().markdown.contains("secret-"))
     try await a.close()
     #expect(try await changes.next() == nil)
     let replacement = try await shell.register(credential: grant)

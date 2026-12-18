@@ -4,7 +4,7 @@
 
 A workflow should be able to find a capability, invoke it, observe its output and stop its work without constructing protocol envelopes or retaining its implementation. The same installed operation must serve Swift callers, dynamic host calls and authorized model calls. The caller's identity, execution order and completion contract must survive every path.
 
-**Design decision** — ActionsContainer exposes one System root and one Shell per installation. All Agents navigate the same Nodes. Each role maintains a sparse PromptTree and uses its own root Channel. The trusted input carries authority. Prompt changes affect subsequent publications only.
+**Design decision** — ActionsContainer exposes one System root and one Shell per installation. All Agents navigate the same Nodes. OwnerRegistry retains a sparse selection for each registered Swift type. Sessions open PromptTree handles and use separate root Channels for scheduled work. The trusted input carries authority. Prompt changes affect subsequent publications only.
 
 [Two trees](#21-two-trees-rooted-at-system) · [Lookup](#22-mapping-lookup-and-invocation) · [Prompt reflection](#23-loading-unloading-and-prompt-reflection) · [Scaling](#24-cost-model-and-scaling-targets) · [Shell API](#42-scoped-shell-interface) · [Injection](#external-dependency-injection) · [Streaming XML](#43-streaming-xml-into-the-shell)
 
@@ -16,7 +16,8 @@ A native caller navigates the installed root and uses it directly. Reuse the rol
 let root = try actions.root
 let shell = try actions.shell
 let playback = try root.node(Speech.Playback.self)
-let prompt = try root.makePromptTree()
+let credential = try actions.registerOwner(self)
+let prompt = try root.makePromptTree(credential: credential)
 try prompt.load(Speech.Playback.self)
 
 try await playback.call(Speech.Playback.setVolume(volume: 0.8))
@@ -39,11 +40,11 @@ flowchart LR
     Container[ActionsContainer] --> Root[System]
     Container --> Shell[ActionShell]
     A[Assistant PromptTree] -->|selected paths| Root
-    B[Writer PromptTree] -->|selected paths| Root
+    B[Second owner PromptTree] -->|selected paths| Root
     Root --> Node[Canonical Node]
     Caller[Native caller] -->|direct call| Node
     Shell --> CA[Assistant RootChannel]
-    Shell --> CB[Writer RootChannel]
+    Shell --> CB[Second owner RootChannel]
     CA --> Round
     CA -->|bound at registration| A
     CB -->|bound at registration| B
@@ -110,12 +111,12 @@ flowchart TD
 
 ### 2.1 Two trees rooted at System
 
-Each installation has a single **CapabilityTree** rooted at **System**. Each live role holds a **PromptTree** containing only prompt selections and their bookkeeping. Use `actions.root` as the only installed navigation entry point. Navigation never consults prompt visibility. The scheduling hierarchy has separate roots per owner.
+Each installation has a single **CapabilityTree** rooted at **System**. Each session holds a **PromptTree** handle over the selection and paging history of the registered type. Use `actions.root` as the only installed navigation entry point. Navigation never consults prompt visibility. The scheduling hierarchy has separate roots per owner.
 
 | Proposed name | Owner and lifetime | Representation | Existing implementation to evolve |
 | --- | --- | --- | --- |
 | `CapabilityTree` | Actions, one per installation | Canonical paths, topology, localized metadata and links to live bindings | ActionCapabilityDirectory and ActionCapabilityNode |
-| `PromptTree` | Actions implementation, owned by each caller | Startup and dynamic selections, visible edges, expansion, retention and revision | [AgentPromptRegistry](../../../MobileHarness/Agents/Support/Context/AgentPromptRegistry.swift), [PromptSelection](../../../MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/README.md) and [PromptTree](../../../MobileHarness/Actions/PromptTree.swift) |
+| `PromptTree` | Actions owner registry, accessed through a session handle | Startup and dynamic selections, visible edges, expansion, retention and revision | [AgentPromptRegistry](../../../MobileHarness/Agents/Support/Context/AgentPromptRegistry.swift), [PromptSelection](../../../MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/README.md) and [PromptTree](../../../MobileHarness/Actions/PromptTree.swift) |
 | `NodeRef` | Value copied into a PromptTree or client | Installation identity and a compact node ID. Canonical path is recoverable from the shared index. | Replace repeated path strings in hot selection and lookup operations |
 | `Node<Owner>` | One instance per installation and path | Shared identity, static reflection and context-bound operations | [CapabilityTree](../../../MobileHarness/Actions/CapabilityTree.swift) |
 | `PromptSnapshot` | One publication for a model request | Revision, language, visible references, sampled facts, rendered content and manifest | [ActionCapabilitySnapshot](../../../MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCapabilitySnapshot.swift) and the existing role publication |
@@ -136,7 +137,7 @@ flowchart LR
         A["System ref"] --> AS["Speech ref"]
         AS --> AP["Playback ref"]
     end
-    subgraph AgentB["Writer PromptTree · selected paths only"]
+    subgraph AgentB["Second owner PromptTree · selected paths only"]
         W["System ref"] --> WE["Editor ref"]
     end
     A -.-> S
@@ -145,7 +146,7 @@ flowchart LR
     AP -.-> P
     WE -.-> E
     A --> PA["Assistant prompt and manifest"]
-    W --> PW["Writer prompt and manifest"]
+    W --> PW["Second prompt and manifest"]
 ```
 
 Solid edges inside a tree show parentage. Dotted edges resolve references into the shared tree. The diagram omits other startup selections and shows Assistant after loading Playback. A second Agent may load Playback without constructing a second player or subscribing to audio. The two roles can use different languages, grants, startup paths and budgets.
@@ -165,25 +166,27 @@ Use `try actions.root` for System. Typed lookup and exact path lookup of a child
 
 #### Registration and initial references
 
-The Agent root registers each role using its existing `Agent.json` settings and effective grants. [Assistant](../../../MobileHarness/Agents/Assistant/Resources/Assistant.bundle/Agent.json) currently starts with Expression, Device, UI, Speech and AgentTask. [Writer](../../../MobileHarness/Agents/Writer/Resources/Writer.bundle/Agent.json) starts with Editor. Read these from configuration in production. The following example makes the startup values explicit for a fixture.
+The host registers a class or actor instance. Role settings supply startup policy. Only the dynamic Swift type determines ownership. [Assistant](../../../MobileHarness/Agents/Assistant/Resources/Assistant.bundle/Agent.json) currently starts with Expression, Device, UI, Speech and AgentTask. [Writer](../../../MobileHarness/Agents/Writer/Resources/Writer.bundle/Agent.json) uses a fixed Tool projection. The following example uses a second fixture type for Editor.
 
 ```swift
 let system = try actions.root
+let assistantGrant = try actions.registerOwner(assistantInstance)
+let editorGrant = try actions.registerOwner(editorInstance)
 let assistant = try system.makePromptTree(configuration: .init(
     startup: ["Expression", "Device", "UI", "Speech", "AgentTask"]
-))
-let writer = try system.makePromptTree(configuration: .init(startup: ["Editor"]))
+), credential: assistantGrant)
+let editor = try system.makePromptTree(configuration: .init(startup: ["Editor"]), credential: editorGrant)
 let playback = try system.node(at: "Speech.Playback")
-let writerPrompt = try await writer.snapshot()
+let editorPrompt = try await editor.snapshot()
 ```
 
-Registration resolves System plus each startup path, required children and ancestors in the shared index. Store only references and role-local bookkeeping. Validate all paths and grants before committing. Report missing startup capabilities with the owning role and path. Roll back a failed registration. Session closure closes the role projections and invalidates their input contexts. A reopened session gets a fresh generation. A configuration change keeps eligible live selections and usage history under the existing [retention policy](../../../MobileHarness/Agents/Support/Context/README.md).
+Registration resolves System plus each startup path, required children and ancestors in the shared index. Keep selection references and paging history in the type entry. Validate all paths and grants before committing. Report missing startup capabilities with the owning role and path. Roll back a failed registration. Session closure invalidates that session’s handles and input contexts. A reopened session receives a new handle over the retained selection. A configuration change keeps eligible live selections and usage history under the existing [retention policy](../../../MobileHarness/Agents/Support/Context/README.md).
 
 A role’s allowed capabilities, its expanded prompt content and its native execution permissions answer different questions. A role may discover an authorized summary before loading its details. A private native operation may be callable by an authorized Swift workflow while omitted from the model view. Loading a path never grants execution rights. Reflection and prompt generation must filter inaccessible children, names, counts and instructions before rendering.
 
 ### 2.2 Mapping, lookup and invocation
 
-At installation, derive a single immutable index from the registered tree. Canonical paths select nodes and members. Use one table of compact parent IDs and stable child ranges, an exact path index and a member lookup keyed by node ID, member kind and name. The latter may reuse the function registry, bound State readers and Event keys. Keep the business instances and their closures in Actions. A caller-owned selection must never retain a service, raw pointer, bound reader or handler closure.
+At installation, derive a single immutable index from the registered tree. Canonical paths select nodes and members. Use one table of compact parent IDs and stable child ranges, an exact path index and a member lookup keyed by node ID, member kind and name. The latter may reuse the function registry, bound State readers and Event keys. Keep the business instances and their closures in Actions. An owner-scoped selection must never retain a service, raw pointer, bound reader or handler closure.
 
 ```text
 CapabilityTree for installation 7                 Assistant PromptTree
@@ -559,7 +562,8 @@ public extension GatewayDependencies {
 A host can use an existing owner-scoped adapter as the provider. It implements only the capabilities it offers. For example, an Agent that manages only a prompt needs no AgentTask, Speech or messaging setup.
 
 ```swift
-let prompt = try actions.root.makePromptTree()
+let credential = try actions.registerOwner(self)
+let prompt = try actions.root.makePromptTree(credential: credential)
 let channel = try await actions.shell.register(credential: credential, dependencies: .init(agent: prompt))
 ```
 
@@ -759,7 +763,7 @@ let report = try await round.end().results()
 
 The report contains three ordered results, `succeeded, failed, succeeded`, and status `.partialFailure`. `try await send.wait()` throws for the missing Gateway. No message is sent. A subsequent round may start on the same Channel.
 
-**Isolation and lifetime.** Bind an immutable set of references per live root lease. Repeating registration with the same owner, lease and identical slots returns the existing Channel. A changed slot requires closing the old Channel and registering again. Preserve the one-live-owner rule for a PromptTree. A shared stateless transport may serve multiple owners through separately authorized invocations.
+**Isolation and lifetime.** Bind an immutable set of references per live root lease. Repeating registration with the same owner, lease and identical slots returns the existing Channel. A changed slot requires closing the old Channel and registering again. Bind each PromptTree handle to one execution owner and require its credential to match the Channel. A shared stateless transport may serve multiple owners through separately authorized invocations.
 
 Compare the underlying prompt and port identities, including absent slots, on repeated registration. A new wrapper around identical references can reuse the lease. A provider returning a different port cannot silently replace a live binding. Require reference identity at registration. Value-based services can use a stable host-owned adapter. Do not compare temporary wrappers or generated closures.
 
@@ -793,7 +797,7 @@ Reconcile architecture, Actions, Contracts, Injection, Shell, AgentTask, Agents,
 
 System and Speech must share values across callers while AgentTask isolates values by owner, without a mutable current caller. The old zero-argument readers and task and speaking injection slots cannot bind a value, its observation source and its writer to a single lifetime. Extend ActionMacros and BehaviorDefinitionMacro with explicit shared and owner State storage, a typed initial-value factory and a reserved ActionStateContext parameter. Exclude the context from every request format. Preserve computed shared readers. Bind managed fields to the installation, allocate instances lazily and commit validated changes atomically with one notification per changed value. A failed operation cannot publish a candidate. Keep the existing GlobalState capacity and shutdown semantics.
 
-In FunctionContracts, the container-owned OwnerRegistry issues opaque in-process OwnerCredential objects after trusted host validation. Use registry membership and object identity, never a caller-selected owner string or serialized bearer secret. Bound live owners independently of root leases, reject overflow and foreign or revoked credentials, and revoke before cleanup. Closing a Channel ends its leases and subscriptions. Reopening with the same live credential preserves its private data. Retiring an owner or stopping the installation discards its runtime instances. A new incarnation cannot use old handles. Keep the scheduler root ID separate from the owner credential.
+In FunctionContracts, the container-owned OwnerRegistry issues opaque in-process OwnerCredential objects after trusted host validation. Use registry membership and object identity, never a caller-selected owner string or serialized bearer secret. Bound live owners independently of root leases, reject overflow and foreign or revoked credentials, and revoke before cleanup. Closing a Channel ends its leases and subscriptions. Reopening with the same live credential preserves its private data. Retiring the instance revokes its credential. The type’s private State and prompt selection survive until installation shutdown. A new incarnation cannot use old handles. Keep the scheduler root ID separate from the owner credential.
 
 ActionCapabilityDirectory owns a dedicated identity object per installation. In ActionShell and ManagedState, compare that object by reference for credential checks and projection binding. A retained credential must not retain the directory or its services. Keep generation UUIDs for Node references and lease UUIDs for scheduling. Update Contracts, CapabilityTree and the contract test guides. Exercise mismatched projections at issuance and private reads across installations in ActionDeclarationTests.
 
@@ -1121,7 +1125,7 @@ Deliver in dependency order. Each step must leave existing callers working until
 | 1. Contracts | [FunctionContracts](../../../MobileHarness/Actions/Support/Contracts/README.md), ActionDeclaration, ActionCompletion, ActionStateSchema and NodeEvent | Define the four Node methods, scoped Shell interface, reference identity, errors, mode checks and lifetime. Add type-safe fixtures for two nodes sharing a member name. |
 | 2. Member generation | [ActionMacros.swift](../../../MobileHarness/Actions/ActionMacros.swift) and [BehaviorDefinitions](../../../Macros/BehaviorDefinitions/README.md) | Generate request factories, output codecs, State keys and Event shorthand. Preserve existing provider declarations and argument decoders. |
 | 3. Navigation | [index-action-apps.py](../../../scripts/resources/index-action-apps.py), [CapabilityModules](../../../MobileHarness/Actions/Composition/CapabilityModules.swift) and [CapabilityTree](../../../MobileHarness/Actions/Support/Contracts/CapabilityTree/README.md) | Generate stable paths across files. Reject collisions, preserve localization and validate the actual installation on each operation. |
-| 3a. Shared index and Agent projection | CapabilityTree, AgentPromptRegistry, PromptSelection, ActionCapabilitySnapshot and ActionCallManifest | Build System once. Register sparse per-role references, preserve retention, support bounded discovery and prove publication isolation. |
+| 3a. Shared index and Agent projection | CapabilityTree, AgentPromptRegistry, PromptSelection, ActionCapabilitySnapshot and ActionCallManifest | Build System once. Register sparse per-type references, preserve retention, support bounded discovery and prove publication isolation. |
 | 4. Execution | [AgentExecutionPort](../../../MobileHarness/Agents/Support/Execution/AgentExecutionPort.swift), [AgentOutputRouter](../../../MobileHarness/Agents/Support/AgentOutputRouter.swift), ToolDispatcher and [ActionShell](../../../MobileHarness/Actions/Support/Contracts/ActionShell.swift) | Adapt start, push, end, settlement and cancellation to existing Shell boundaries. Verify split XML, group ordering, model Tool receipts and overlapping rounds. Preserve exact owner and input identity. |
 | 5. Observation | State readers, change sources, scope retirement and grouped Event subscriptions | Read, observe and listen use the same service instance with bounded delivery, cancellation and privilege checks. |
 | 6. Speech input | [Speech](../../../MobileHarness/Actions/Tree/Speech/README.md), [VoiceInteractionBindings](../../../MobileHarness/Agents/SpeechPerception/VoiceInteractionBindings.swift) and [SpeechPerception](../../../MobileHarness/Agents/SpeechPerception/README.md) | Install before capture, retain acknowledgment semantics and prove isolation across restart and diagnostics. |
@@ -1217,7 +1221,7 @@ ActionsContainer exposes root and shell. One installation owns a reference-ident
 
 The direct dispatcher needs no caller identity for local Nodes. The Agent Tool adapter preserves trusted producer identity and attachments outside the Node. The root Channel supplies the owner and prompt for scheduled rounds. Reject foreign prompt bindings and stale leases before effects.
 
-Move PromptSelection and PromptTree to Actions. Keep the startup footprint, incremental visibility and expansion counts, usage window, eviction, global variables, transaction rollback and immutable publications. Index visible children of collapsed ancestors to avoid scanning wide hidden branches. AgentPromptRegistry owns independent per-role instances, session fencing, configuration and publication attribution. Keep state sampling outside locks and revalidate after it.
+Move PromptSelection and PromptTree to Actions. Keep the startup footprint, incremental visibility and expansion counts, usage window, eviction, global variables, transaction rollback and immutable publications. Index visible children of collapsed ancestors to avoid scanning wide hidden branches. OwnerRegistry retains one selection per registered type. AgentPromptRegistry manages session handles, configuration and publication attribution. Keep state sampling outside locks and revalidate after it.
 
 ActionShell owns bounded idempotent RootChannel registration per execution owner. RootChannel.start binds an input and opens a single Action batch. Round owns push, seal, events, end and cancellation, with bounded live admission, terminal replay, cleanup and reliable feedback. Retire stale registrations and keep cancellation scoped. AgentRuntimeAssembly injects the host Shell. AgentOutputRouter retains only correlation and producer policy. ToolDispatcher uses the trusted member binding. Keep detached fixtures isolated.
 
@@ -1237,7 +1241,7 @@ First audit Actions from FunctionContracts through composition and the shipped N
 
 Then migrate Agents. Carry ActionDeclaration.Route through registration, validation, generation and diagnostic records. Bind scheduled work to an authenticated producer with declared Action output, execution feedback and its own open round. Authorize context commands independently of whether the Channel supplies a prompt. Require the live prompt before mutation and report its absence on the individual execution. Keep provider Tool authority, attachments and resource grants at the trusted adapter. Do not enable new outputs for existing roles.
 
-Use AgentPromptRegistry and AssistantPromptBinding for role ownership and Channel integration. Use PromptTree.Configuration and PromptTree.Publication directly where the target permits. Remove test-only mutation, publication, directory installation and inspection paths from production. Use one installed CapabilityTree for typed Assistant and Writer State reads. Keep Writer's fixed Tool projection independent of prompt loads. Isolate diagnostic State reads per role. Preserve publication generation checks, language, usage attribution and cleanup.
+Use AgentPromptRegistry and AssistantPromptBinding for session handles and Channel integration. Use PromptTree.Configuration and PromptTree.Publication directly where the target permits. Remove test-only mutation, publication, directory installation and inspection paths from production. Use one installed CapabilityTree for typed Assistant and Writer State reads. Keep Writer's fixed Tool projection independent of prompt loads. Isolate diagnostic State reads per role. Preserve publication generation checks, language, usage attribution and cleanup.
 
 Bind AgentRuntimeAssembly to the catalog and executionPorts pair from the same ActionsContainer. AgentOutputRouter receives the Shell and direct executor separately in that pair. An observation scope has neither port and rejects execution. Supply both ports explicitly in execution fixtures. Remove the unused raw Settings operations facade and obsolete foreground model query while retaining the Settings owner and its shutdown. Keep the external interruption publisher and its authenticated transport. Drop unused transport and history references from AgentRuntime, the unused Speech diagnostics dependency, the old source channel sentinel and the redundant playback context argument. Keep the session guard in VoiceSessionCoordinator. Inspect compiler diagnostics across Actions and Agent workflows for unused forwarding, synchronous calls and redundant effects. Preserve intentional lifetime captures, persisted settings upgrades and journal recovery. Project diagnostic readers directly from the role view without Markdown rendering. Reject reintroduction of independent trees and Shells in the Agents boundary check.
 

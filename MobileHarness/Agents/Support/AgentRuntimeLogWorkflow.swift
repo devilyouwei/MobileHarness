@@ -109,7 +109,6 @@ public final class AgentRuntimeLogWorkflow: ExecutionFailureReporting {
 
     func bindActionsStateLog(
         context promptRegistry: AgentPromptRegistry, role: AgentID,
-        credential: @escaping @Sendable () async -> OwnerCredential? = { nil },
         session currentSession: @escaping @Sendable () async -> String?
     ) {
         log?.provideStateVariables {
@@ -118,7 +117,7 @@ public final class AgentRuntimeLogWorkflow: ExecutionFailureReporting {
             else { return [] }
             let revision = tree.revision
             guard let view = try? tree.node() else { return [] }
-            let access = await credential()
+            let access = tree.credential
             var states: [BoundAppState] = []
             func collect(_ node: ActionCapabilityView) {
                 guard node.visible else { return }

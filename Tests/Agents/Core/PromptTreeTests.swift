@@ -608,6 +608,108 @@ private actor ContextReadCounter {
     }
 }
 
+@Test(.actionCatalog) @MainActor func ownerPromptSharesCommandsAndPagingAcrossSessionsAndInstances() async throws {
+    final class Client {}
+    actor Other {}
+    let client = Client()
+    let replacement = Client()
+    let other = Other()
+    defer {
+        _fixLifetime(client)
+        _fixLifetime(replacement)
+        _fixLifetime(other)
+    }
+    let host = ActionsContainer()
+    try host.configure(
+        BehaviorAssembly(
+            capabilityModules: [SpeechActionApp(), AgentTaskActionApp(), host.vision.app],
+            rootFunctions: SystemActionApp.functions))
+    try host.configureExecution(resources: [])
+    try host.start()
+    let grant = try host.registerOwner(client)
+    let registry = try AgentPromptRegistry(host.installedTree())
+    let config = PromptTree.Configuration(startup: [], maximumDynamicLoads: 2)
+    func handle(_ session: String) throws -> PromptTree {
+        try registry.open(session: session)
+        return try registry.tree(session: session, role: "client", configuration: config, credential: grant)
+    }
+    let first = try handle("a")
+    let second = try handle("b")
+    let isolated = try host.root.makePromptTree(credential: host.registerOwner(other))
+    let channel = try await host.shell.register(
+        owner: .init(endpoint: "client", incarnation: "one", sessionID: "a"),
+        credential: grant, dependencies: .init(agent: first))
+    let round = try await channel.start(roundID: "load")
+    try await round.push(System.load(path: "Speech")).wait()
+    #expect(second.isLoaded(Speech.self))
+    #expect(!isolated.isLoaded(Speech.self))
+    try second.unload(Speech.self)
+    #expect(!first.isLoaded(Speech.self))
+    try first.load(Speech.self)
+    let speech = Speech.setSpeaking(enabled: true).call.actionPath
+    let published = try first.prepare()
+    #expect(first.record(speech, publication: published))
+    try second.load(AgentTask.self)
+    let latest = try second.prepare()
+    #expect(!first.record(speech, publication: published))
+    try await round.end().wait()
+    registry.close(session: "a")
+    #expect(throws: PromptTree.SessionError.closed) { try first.reset() }
+    #expect(second.isLoaded(Speech.self))
+    try await host.unregisterOwner(grant)
+    #expect(throws: NodeError.self) { try second.load(path: "Vision") }
+    let next = try host.registerOwner(replacement)
+    let reopened = try host.root.makePromptTree(credential: next)
+    #expect(reopened.configuration == config)
+    #expect(reopened.isLoaded(AgentTask.self))
+    try reopened.load(path: "Vision")
+    // The verified Speech hit outweighs the more recent AgentTask load after owner replacement.
+    #expect(reopened.isLoaded(Speech.self))
+    #expect(!reopened.isLoaded(AgentTask.self))
+    try reopened.modelAccess(AgentTask.update(text: "ignored").call.actionPath, publicationID: latest.id) { _ in }
+    #expect(!reopened.isLoaded(AgentTask.self))
+    await #expect(throws: PromptTree.SessionError.closed) { try await reopened.snapshot(of: latest) }
+    for _ in 0..<6 { _ = try reopened.prepare() }
+    #expect(reopened.isLoaded(Speech.self))
+    _ = try reopened.prepare()
+    #expect(!reopened.isLoaded(Speech.self))
+    #expect(try reopened.node(at: "Vision").expanded)
+    try await host.stop()
+    #expect(throws: NodeError.self) { try reopened.docs() }
+}
+
+@Test(.actionCatalog) @MainActor func ownerPromptReconfigurationAndResetAreAtomic() async throws {
+    final class Client {}
+    var client: Client? = Client()
+    let host = ActionsContainer()
+    try host.configure(BehaviorAssembly(capabilityModules: [SpeechActionApp(), AgentTaskActionApp()]))
+    try host.configureExecution(resources: [])
+    try host.start()
+    let grant = try host.registerOwner(#require(client))
+    let original = try host.root.makePromptTree(credential: grant)
+    try original.load(Speech.self)
+    client = nil
+    #expect(throws: NodeError.self) { try original.reset() }
+    let replacement = Client()
+    defer { _fixLifetime(replacement) }
+    let next = try host.registerOwner(replacement)
+    let restored = try host.root.makePromptTree(credential: next)
+    #expect(throws: ActionCapabilityError.self) {
+        try host.root.makePromptTree(configuration: .init(startup: ["Absent"]), credential: next)
+    }
+    #expect(restored.isLoaded(Speech.self))
+    let changed = try host.root.makePromptTree(startup: [AgentTask.self], credential: next)
+    #expect(throws: PromptTree.SessionError.closed) { try restored.reset() }
+    #expect(changed.isLoaded(Speech.self))
+    let publication = try changed.prepare()
+    let peer = try host.root.makePromptTree(credential: next)
+    try peer.reset()
+    #expect(!changed.isLoaded(Speech.self))
+    #expect(changed.isLoaded(AgentTask.self))
+    await #expect(throws: PromptTree.SessionError.closed) { try await changed.snapshot(of: publication) }
+    try await host.stop()
+}
+
 @Test(.actionCatalog) @MainActor func promptTreeTracksOnlyItsLiveRoleProjection() async throws {
     let host = ActionsContainer()
     try host.configure(BehaviorAssembly(capabilityModules: [host.vision.app], rootFunctions: SystemActionApp.functions))

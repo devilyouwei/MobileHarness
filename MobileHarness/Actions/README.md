@@ -6,7 +6,7 @@
 
 Actions organizes business capabilities, reflected model context and scheduled execution around canonical Node paths. The capability tree defines the installed inventory, the prompt tree projects it for each caller, and the Channel tree routes Action calls to their owning Nodes.
 
-[ActionsContainer](ActionsContainer.swift) owns one installation. Callers navigate the shared System Node through `root` and register owner Channels through `shell`. A role can create a sparse [PromptTree](PromptTree.swift) for its own model context. The package-only `executionPorts` pair supplies the owner registry and direct executor for authenticated Tool calls. Scheduling hosts also obtain the Shell from that installation.
+[ActionsContainer](ActionsContainer.swift) owns one installation. Callers navigate the shared System Node through `root` and register owner Channels through `shell`. OwnerRegistry keeps the live grant, private State domain and sparse [PromptTree](PromptTree.swift) selection together under the registered Swift type. The package-only `executionPorts` pair supplies the owner registry and direct executor for authenticated Tool calls. Scheduling hosts also obtain the Shell from that installation.
 
 Actions assembles capability context from bound declarations, Node-owned documentation and State readers. Agents consumes that context and owns model-request assembly, provider encoding and role policy. Domain services use injected foundation capabilities. Actions imports neither AgentCore, Agents, Gateway nor App.
 
@@ -16,7 +16,7 @@ Ordinary Node operations require only the live installation. Native calls bypass
 let root = try actions.root
 let shell = try actions.shell
 let credential = try actions.registerOwner(self)
-let prompt = try root.makePromptTree()
+let prompt = try root.makePromptTree(credential: credential)
 try prompt.load(Speech.Playback.self)
 let playback = try root.node(Speech.Playback.self)
 let channel = try await shell.register(credential: credential, dependencies: .init(agent: prompt))
@@ -66,7 +66,7 @@ flowchart LR
 | [Business assembly](Composition/ActionsBusinessAssembly.swift) | App calls `makeBusiness` to obtain the root and native host capabilities. After foundation startup, `configureBusiness` returns [business bindings](Composition/ActionsBusinessBindings.swift) for the host, including settings, voice, artifacts and presentation. |
 | [Installed execution catalog](ActionsContainer.swift) | `catalog()` describes the functions registered in this host, including native-only handlers. Callers receive descriptors. |
 | [Capability directory](Support/Contracts/CapabilityTree/README.md) | Package adapters use `installedTree().directory` for the stateless `ActionCapabilityDirectory` over the installed Actions, State readers and System commands, assembled by [CapabilityModules](Composition/CapabilityModules.swift). See the [App capability tree](Tree/README.md#app-capability-tree) and [System root](Tree/README.md#root-capability-tree) for canonical addresses. |
-| [State observation](ActionsContainer.swift) | Package inspection through `observeState` reports committed changes of installed State paths. The directory reads any installed State with `readState(path:)`. A caller retains its own PromptTree. The shared directory stores no selection or usage history. |
+| [State observation](ActionsContainer.swift) | Package inspection through `observeState` reports committed changes of installed State paths. The directory reads any installed State with `readState(path:)`. A caller retains a PromptTree handle. The shared directory stores no selection or usage history. |
 | [Model-facing prompts](Support/ActionShellPrompt.swift) | Two independent parts that the caller places: `ActionShellPrompt` (call forms, Channel scheduling, wait, failures and limits) and `ActionTreePrompt` (the sampled collapsible tree with State media). The Shell text describes the tree that follows it. `ActionCallLimits.callsPerScope` is the call bound shared with callers. |
 | [Execution engine](Support/Contracts/ActionExecutionEngine.swift) | Agents binds feedback and uses the engine for scheduled calls, direct calls, controls, batch settlement, cancellation and resource leases. |
 | [Preparation port](Support/Contracts/ActionsExecutionPort.swift) | Each path calls `prepare`, consumes the single-use credential with `execute`, or releases it with `discard`. |
@@ -80,7 +80,7 @@ All three structures use the same canonical addresses. For `Speech.Playback.spea
 | Tree | Owning implementation | State and lifetime |
 | --- | --- | --- |
 | Capability tree | `CapabilityModules.tree` and `ActionCapabilityNode` | Immutable inventory of bound Actions, State readers, Node metadata and Instructions retained by ActionsContainer. |
-| Prompt tree | `ActionCapabilityDirectory`, `ActionTreePrompt`, `ActionCallManifest` and `ActionCapabilitySnapshot` | A caller-supplied selection projected into a localized view, sampled request snapshot and manifest. Each PromptTree retains its own selection across requests. |
+| Prompt tree | `ActionCapabilityDirectory`, `ActionTreePrompt`, `ActionCallManifest` and `ActionCapabilitySnapshot` | A caller-supplied selection projected into a localized view, sampled request snapshot and manifest. OwnerRegistry retains the selection across sessions and instance replacement. |
 | Channel scheduling tree | `ChannelScheduler` and `ChannelTree` | Live phase queues, running slots and forwarded-phase tracking owned by the Shell actor. Business Channels are shared across sources. |
 
 ### Capability tree
@@ -115,7 +115,11 @@ BehaviorAssembly builds a single FunctionRegistry from the installed catalog. Pr
 
 ### Prompt tree
 
-The prompt tree is a caller's projection of the capability tree. The caller passes an explicit `ActionCapabilitySelection`; the root is always presented, and required children follow their selected parent. The directory keeps no selection, load history or usage count between calls. The System Node owns the shared GlobalState. Agents supplies role configuration, ordered model references and verified usage. PromptTree owns transactional load and unload commands and delegates automatic loading, residency, usage counts and eviction to [PromptSelection](Support/Contracts/CapabilityTree/PromptSelection/README.md). See the [directory design](Support/Contracts/CapabilityTree/README.md) and [Agent context](../Agents/Support/Context/README.md).
+The prompt tree projects the capabilities selected by one owner. Each session opens a handle with the current credential. Omitting configuration reuses the owner’s configuration or starts empty on first use. An explicit change restores surviving loads under the new policy and retires old handles. A failed configuration leaves the live selection intact.
+
+Closing a handle ends its access. Revoking the credential retires all its handles. Both operations preserve the type’s in-memory selection and paging history until installation shutdown. Reset restores startup residency for all handles. Without a credential, a handle owns an independent selection and samples only shared State.
+
+The projection is independent of execution. The caller passes an explicit `ActionCapabilitySelection`; the root is always presented, and required children follow their selected parent. The directory keeps no selection, load history or usage count between calls. The System Node owns the shared GlobalState. Agents supplies role configuration, ordered model references and verified usage. PromptTree owns transactional load and unload commands and delegates automatic loading, residency, usage counts and eviction to [PromptSelection](Support/Contracts/CapabilityTree/PromptSelection/README.md). See the [directory design](Support/Contracts/CapabilityTree/README.md) and [Agent context](../Agents/Support/Context/README.md).
 
 Selecting a Node exposes its direct bound Actions, States and Instructions and lists its child summaries. Selecting `Web`, for example, exposes its operations and screenshot State. An exact member or deep Node path includes its ancestors as navigation context. Overlapping paths merge once, so removing one path keeps members another path still presents. Selection changes prompt visibility only. Business services follow the execution root's lifetime, and installed functions remain independently callable.
 
@@ -230,7 +234,7 @@ flowchart TB
     Assembly --> Tree["CapabilityModules.tree · capability tree"]
     Tree --> Directory["ActionCapabilityDirectory · stateless projection"]
     Directory --> Root["Canonical System root and Nodes"]
-    Caller["Caller"] -->|owns| Prompt["PromptTree"]
+    Caller["Caller"] -->|opens| Prompt["PromptTree handle"]
     Prompt -->|explicit selection| Directory
     Caller -->|navigate| Root
     Directory --> Context["Snapshot · sampled ActionTreePrompt, manifest and Tool contexts"]
@@ -238,6 +242,8 @@ flowchart TB
     Tree -->|one per installation| Registry["OwnerRegistry"]
     Caller -->|class or actor instance| Registry
     Registry -->|credential| Caller
+    Registry -->|by Swift type| Domain["Private State and prompt selection"]
+    Prompt -->|same grant| Domain
     Caller -->|optional credential and providers| Shell["Shared ActionShell"]
     Caller -->|authenticated Tool call| Direct
     Shell --> Channel["RootChannel"]

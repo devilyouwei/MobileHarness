@@ -2,7 +2,7 @@
 
 [Development guide](../../../AGENTS.md) · [Function contracts](../README.md)
 
-The directory and its descriptors have stable reference identity per installation. [PromptSelection](PromptSelection/README.md) stores startup and dynamic selections, usage and incremental reference counts for one [PromptTree](../../../PromptTree.swift). The directory remains independent of every caller. Collapsed ancestors use an index of visible children in installation order. Expanded nodes present their immediate discovery summaries. See [Agent context](../../../../Agents/Support/Context/README.md) for role ownership.
+The directory and its descriptors have stable reference identity per installation. [PromptSelection](PromptSelection/README.md) stores startup and dynamic selections, usage and incremental reference counts for one registered type or anonymous [PromptTree](../../../PromptTree.swift). The directory remains independent of every caller. Collapsed ancestors use an index of visible children in installation order. Expanded nodes present their immediate discovery summaries. See [Agent context](../../../../Agents/Support/Context/README.md) for role ownership.
 
 | File | Responsibility |
 | --- | --- |

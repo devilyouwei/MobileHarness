@@ -10,7 +10,8 @@ extension AssistantChatWorker: ChannelDependenciesProviding, OwnerStateConsumer 
     private func promptTree(session: String) throws -> PromptTree? {
         try promptRegistry?.tree(
             session: session, role: descriptor.id.rawValue,
-            configuration: AgentConfigurations.promptConfiguration(named: State.configurationName))
+            configuration: AgentConfigurations.promptConfiguration(named: State.configurationName),
+            credential: stateCredential)
     }
 
     func currentActionRegistry(session: String) throws -> CapabilityRegistry {

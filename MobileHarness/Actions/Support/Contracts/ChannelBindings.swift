@@ -4,16 +4,18 @@ import Synchronization
 /// Capability supplied by trusted composition. The Shell never looks up an Agent or mutates a Node.
 package struct ChannelPrompt: Sendable {
     package let identity: ObjectIdentifier
+    package let credential: OwnerCredential?
     package let directory: ActionCapabilityDirectory
     package let validate: @Sendable (ExecutionOwner) throws -> Void
     package let apply: @Sendable (FunctionRequest) throws -> ActionCompletion
 
     package init(
-        identity: ObjectIdentifier, directory: ActionCapabilityDirectory,
+        identity: ObjectIdentifier, directory: ActionCapabilityDirectory, credential: OwnerCredential?,
         validate: @escaping @Sendable (ExecutionOwner) throws -> Void,
         apply: @escaping @Sendable (FunctionRequest) throws -> ActionCompletion
     ) {
         self.identity = identity
+        self.credential = credential
         self.directory = directory
         self.validate = validate
         self.apply = apply

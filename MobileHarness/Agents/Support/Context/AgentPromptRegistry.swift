@@ -4,7 +4,7 @@ import Foundation
 import FunctionContracts
 import Synchronization
 
-/// One installation, one independently closed prompt per session and role.
+/// Sessions retain revocable handles. Actions owns each registered type’s selection.
 public final class AgentPromptRegistry: Sendable {
     private typealias SessionError = PromptTree.SessionError
     let capabilities: CapabilityTree
@@ -13,7 +13,7 @@ public final class AgentPromptRegistry: Sendable {
     static let maximumRolesPerSession = 16
 
     private struct Registry: Sendable {
-        var prompts: [String: [String: PromptTree]] = [:]
+        var handles: [String: [String: PromptTree]] = [:]
         var closed = false
     }
 
@@ -23,61 +23,69 @@ public final class AgentPromptRegistry: Sendable {
     public func open(session: String) throws {
         try registry.withLock { value in
             guard !value.closed else { throw SessionError.closed }
-            if value.prompts[session] != nil { return }
-            guard value.prompts.count < Self.maximumSessions else { throw SessionError.capacityExceeded }
-            value.prompts[session] = [:]
+            if value.handles[session] != nil { return }
+            guard value.handles.count < Self.maximumSessions else { throw SessionError.capacityExceeded }
+            value.handles[session] = [:]
         }
     }
 
     public func close(session: String) {
         registry.withLock { value in
-            if let roles = value.prompts.removeValue(forKey: session) { for tree in roles.values { tree.close() } }
+            if let roles = value.handles.removeValue(forKey: session) { for tree in roles.values { tree.close() } }
         }
     }
 
     public func close() {
         registry.withLock { value in
             value.closed = true
-            for roles in value.prompts.values { for tree in roles.values { tree.close() } }
-            value.prompts.removeAll()
+            for roles in value.handles.values { for tree in roles.values { tree.close() } }
+            value.handles.removeAll()
         }
     }
 
-    // MARK: Role ownership
+    // MARK: Session handles
 
-    func tree(session: String, role: String, configuration: PromptTree.Configuration) throws -> PromptTree {
+    func tree(
+        session: String, role: String, configuration: PromptTree.Configuration, credential: OwnerCredential? = nil
+    ) throws -> PromptTree {
         try registry.withLock { value in
-            guard !value.closed, value.prompts[session] != nil else { throw SessionError.closed }
-            let previous = value.prompts[session]?[role]
-            if let previous, previous.configuration == configuration {
-                try previous.localize(AgentPrompts.language)
+            guard !value.closed, value.handles[session] != nil else { throw SessionError.closed }
+            let language = AgentPrompts.language
+            let previous = value.handles[session]?[role]
+            if let previous, previous.configuration == configuration, previous.credential === credential,
+                previous.isCurrent
+            {
+                try previous.localize(language)
                 return previous
             }
-            guard previous != nil || (value.prompts[session]?.count ?? 0) < Self.maximumRolesPerSession else {
+            guard previous != nil || (value.handles[session]?.count ?? 0) < Self.maximumRolesPerSession else {
                 throw SessionError.capacityExceeded
             }
             let next = try PromptTree(
                 tree: capabilities, configuration: configuration,
-                session: session, role: role, language: AgentPrompts.language, restoring: previous)
+                session: session, role: role, language: language, credential: credential,
+                restoring: previous)
+            try next.localize(language)
             previous?.close()
-            value.prompts[session]?[role] = next
+            value.handles[session]?[role] = next
             return next
         }
     }
 
     func existing(_ session: String, _ role: String) throws -> PromptTree {
         try registry.withLock { value in
-            guard !value.closed, value.prompts[session] != nil else { throw SessionError.closed }
-            guard let tree = value.prompts[session]?[role] else { throw SessionError.missing }
+            guard !value.closed, value.handles[session] != nil else { throw SessionError.closed }
+            guard let tree = value.handles[session]?[role] else { throw SessionError.missing }
+            guard tree.isCurrent else { throw SessionError.closed }
             return tree
         }
     }
 
-    @MainActor public func snapshot(of publication: PromptTree.Publication, credential: OwnerCredential? = nil)
+    @MainActor public func snapshot(of publication: PromptTree.Publication)
         async throws -> ActionCapabilitySnapshot
     {
         guard let tree = try? existing(publication.session, publication.role) else { throw SessionError.closed }
-        return try await tree.snapshot(of: publication, credential: credential)
+        return try await tree.snapshot(of: publication)
     }
 
     /// Travel with the original XML output so earlier System commands have already committed.

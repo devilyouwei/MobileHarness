@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Coordinates explicit commands and model access for one caller over the shared installation.
 public struct PromptSelection: Sendable {
@@ -181,4 +182,50 @@ public struct PromptSelection: Sendable {
             nodes.release(victim)
         }
     }
+}
+
+/// The registry retains only the selection and its paging metadata. Session handles and providers stay outside.
+package final class PromptTreeStore: Sendable {
+    package struct State: Sendable {
+        package var selection: PromptSelection
+        package let configurationID = UUID()
+        package var generation = UUID()
+        package var publicationID = UUID()
+        package var publishingHandle: UUID?
+        package var measurement: UUID?
+        package var revision: UInt64
+
+        package init(selection: PromptSelection, revision: UInt64) {
+            self.selection = selection
+            self.revision = revision
+        }
+    }
+
+    private let state = Mutex<State?>(nil)
+
+    /// Keep the raw store inside FunctionContracts. A retired grant cannot reach its replacement's selection.
+    package struct Access: Sendable {
+        private let store: PromptTreeStore
+        private let directory: ActionCapabilityDirectory
+        package let credential: OwnerCredential?
+
+        package init(directory: ActionCapabilityDirectory, credential: OwnerCredential?) throws {
+            self.directory = directory
+            self.credential = credential
+            store = try credential?.promptStore() ?? PromptTreeStore()
+        }
+
+        package func withState<T>(_ body: (inout State?) throws -> T) throws -> T {
+            try store.state.withLock { state in
+                try credential?.check(directory)
+                var candidate = state
+                let result = try body(&candidate)
+                try credential?.check(directory)
+                state = candidate
+                return result
+            }
+        }
+    }
+
+    func discard() { state.withLock { $0 = nil } }
 }

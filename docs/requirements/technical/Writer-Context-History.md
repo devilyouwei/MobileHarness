@@ -29,7 +29,7 @@ Review assembled English and Simplified Chinese requests across workspace entry,
 
 ## Dynamic tools and live State
 
-Writer currently selects [fixed tools by layer](../../../MobileHarness/Agents/Writer/Workflow/WriterToolProjection.swift) and reads specific workspace, editing and task States. Adopt the [per-role PromptTree lifecycle](../../../MobileHarness/Agents/Support/Context/README.md#prompt-selection) used by Assistant. Give Writer its own selection per session and expose `load` and `unload` as native tools. Keep layer restrictions and execution permissions in force.
+Writer currently selects [fixed tools by layer](../../../MobileHarness/Agents/Writer/Workflow/WriterToolProjection.swift) and reads specific workspace, editing and task States. Adopt the [hidden System.prompt owner field](Actions-Owner-State-and-Visibility.md#system-prompt-state) when the direct command route is available. Share one Writer selection across sessions and instance replacement within an installation. Scope handles, frozen tool grants and request correlation to each execution. Expose `load` and `unload` as authenticated native tools without requiring a Channel. Filter the retained selection against current layer permissions before each publication. Never carry a workspace grant or State sample across delegations. Keep layer restrictions and execution permissions in force.
 
 For each control request, derive native tool schemas, instructions and fresh State from the same Writer publication. Include prior native calls and their results paired by call ID. Accept only native Tool Calls for operations. Omit XML Action Call instructions, examples and parsing. Keep raw file generation separate.
 

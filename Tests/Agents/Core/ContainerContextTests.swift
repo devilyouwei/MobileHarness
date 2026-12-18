@@ -194,6 +194,37 @@ func assistantChannelSurvivesInterleavedIslandToolsAndOtherConversations() async
     try await actions.stop()
 }
 
+@Test(.actionCatalog) @MainActor func ownerPromptFollowsAssistantAfterStopAndRecreation() async throws {
+    let host = ActionsContainer()
+    try host.configure(fixtureActionAssembly())
+    try host.configureExecution(resources: [])
+    try host.start()
+    func open(_ session: String) async throws -> (AssistantAgent, OwnerCredential, PromptTree) {
+        let registry = try AgentPromptRegistry(host.installedTree())
+        let assistant = try AssistantAgent(
+            promptRegistry: registry, fullDuplex: true, chat: FixedTextChat(),
+            context: try AgentContextRepository(
+                agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
+        let grant = try host.registerOwner(assistant)
+        await assistant.bindStateCredential(grant)
+        try await assistant.start()
+        try registry.open(session: session)
+        _ = try await assistant.channelBindings(session: session)
+        return (assistant, grant, try registry.existing(session, "assistant"))
+    }
+    let (first, grant, old) = try await open("before")
+    try old.load(path: "Camera")
+    await first.stop()
+    #expect(throws: PromptTree.SessionError.closed) { try old.unload(path: "Camera") }
+    try await host.unregisterOwner(grant)
+    let (second, fresh, restored) = try await open("after")
+    #expect(fresh !== grant)
+    #expect(try restored.node(at: "Camera").expanded)
+    await second.stop()
+    try await host.unregisterOwner(fresh)
+    try await host.stop()
+}
+
 @Test @MainActor func conversationActionsUpdateTheMountedStates() async throws {
     let database = try SQLiteRepositories.temporary()
     let history = AssistantHistoryStore(
@@ -209,8 +240,6 @@ func assistantChannelSurvivesInterleavedIslandToolsAndOtherConversations() async
 
     let context = try AgentPromptRegistry(actions.installedTree())
     try context.open(session: "conversation")
-    _ = try context.tree(
-        session: "conversation", role: "assistant", configuration: .init(startup: ["Speech.speaking", "AgentTask"]))
     let assistant = try AssistantAgent(
         promptRegistry: context, chat: FixedTextChat(), conversations: history,
         context: try AgentContextRepository(
@@ -221,17 +250,19 @@ func assistantChannelSurvivesInterleavedIslandToolsAndOtherConversations() async
     try actions.configureExecution(resources: [])
     try actions.start()
     try await assistant.start()
-    let provider = await AssistantDependencies(
-        prompt: try context.existing("conversation", "assistant"), ports: assistant.ports(for: "conversation"))
     let credential = try actions.registerOwner(assistant)
     await assistant.bindStateCredential(credential)
+    let tree = try context.tree(
+        session: "conversation", role: "assistant", configuration: .init(startup: ["Speech.speaking", "AgentTask"]),
+        credential: credential)
+    let provider = await AssistantDependencies(prompt: tree, ports: assistant.ports(for: "conversation"))
     let channel = try await actions.shell.register(
         owner: .init(endpoint: "assistant", incarnation: "fixture", sessionID: "conversation"),
         credential: credential, dependencies: .init(agent: provider))
     let log = RuntimeLogState()
     let workflow = AgentRuntimeLogWorkflow(log: log)
     workflow.bindActionsStateLog(
-        context: context, role: .assistant, credential: { credential },
+        context: context, role: .assistant,
         session: { "conversation" })
     let observation = try channel.observeState(paths: [speakingPath, taskPath])
     defer { observation.cancel() }

@@ -24,7 +24,7 @@ AgentConfigurationTests covers role bundle discovery, missing descriptors, rejec
 
 ## Actions context consumption
 
-PromptTreeTests also covers typed System commands, shared references across independent roles, static inspection, publication stability and expired handles.
+ContainerContextTests checks that a recreated Assistant inherits the same selection. PromptTreeTests checks cross-session commands, owner replacement, expiry, stale model access, reconfiguration, reset and shutdown. It also covers typed System commands, shared references across independent roles, static inspection, publication stability and expired handles.
 
 ContextCommandTests verifies that the Actions declaration drives normal XML resolution and that a context command changes only its role's selection. It covers paired-group rejection, isolation across roles, declared scheduling channels and the AgentTask and Speech transition contracts.
 

@@ -16,6 +16,8 @@ The target also compiles public domain contracts from their owning Tree director
 
 [ChannelPrompt](ChannelBindings.swift) carries prompt identity, the installation directory, owner validation and an atomic mutation closure. [Provider conversion](../Injection/Dependencies.swift) binds the prompt, workspace and sender. ChannelLease retains the credential separately, owns Channel State observations, and releases services at retirement. Prepared Actions carry required slot identifiers. Only scheduled invocations receive the lease. A Round validates its Channel and installation lifetime at admission.
 
+Each registered type owns one StateDomain and one PromptTreeStore. Revoking the current instance grant preserves both until shutdown. Session handles use the same credential for selection and private sampling.
+
 The [System root](../../CapabilityTree.swift) owns navigation. [PromptTree](../../PromptTree.swift) exposes selection, projected documentation and snapshots. Native clients read and observe GlobalState through the typed System key. Root calls support set and unset. Only load and unload require the registered prompt transaction during round admission.
 
 [NodeClient](NodeClient.swift) binds a generated namespace to a direct invocation closure, an installed State lookup and an Event source. A runtime client binds exactly one ActionIdentifier. Its package call overload accepts a FunctionRequest, checks the bound member and returns the full ActionCompletion for receipt projection. Typed calls decode the declared result. Both use the same invocation closure contract. Command-only voice and provider bindings reject reads and subscriptions. A typed read preserves nil and returns the provider value under MainActor isolation. Observation attaches before the first read and coalesces later invalidations. Cancelling or releasing the stream detaches its source. A scoped event iterator checks validity again before returning buffered values.
@@ -97,7 +99,7 @@ Prompt sampling reads each visible State once. If a reader throws, its error des
 
 ## Capability directory
 
-[CapabilityTree](CapabilityTree/README.md) owns the installed tree, stateless directory queries and projection, prompt rendering, the call manifest and frozen snapshots. The installed directory keeps no caller state. Each PromptTree owns a [PromptSelection](CapabilityTree/PromptSelection/README.md) that handles explicit commands, model references and replacement.
+[CapabilityTree](CapabilityTree/README.md) owns the installed tree, stateless directory queries and projection, prompt rendering, the call manifest and frozen snapshots. The installed directory keeps no caller state. The type entry in OwnerRegistry retains a [PromptSelection](CapabilityTree/PromptSelection/README.md) that handles explicit commands, model references and replacement.
 
 ## Validation and bounds
 

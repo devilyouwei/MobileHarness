@@ -34,7 +34,7 @@ A real device conversation showed UI at 9.5K of a 24.1K tree, so sampled State v
 | Trim parameter and State docs in each `*.xcstrings` | Node `Resources`; bilingual key parity validation. |
 | Merge UI window Actions | `Tree/UI`; update UI README, tests and any Agent references. |
 | Model-side validation: discovery of a collapsed Node, valid call formation, result interpretation | Python task under `experiments/assistant`; report in `docs/validation/`. |
-| Optional `hidden` on `@Action` | Deferred. |
+| Optional `hidden` on `@Action` and `@State` | [Model visibility](Actions-Owner-State-and-Visibility.md#model-visibility) governs discovery, reflection, sampling, native Tools and XML. Verify zero hidden reads independently of byte savings. |
 
 ## Order
 

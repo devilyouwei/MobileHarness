@@ -47,6 +47,7 @@ public actor ActionShell {
         for expired in channels.values.filter({ $0.bindings.credential?.isLive == false }) {
             if channels[expired.owner] === expired { try await unregister(expired) }
         }
+        if let prompt = bindings.prompt, prompt.credential !== credential { throw NodeError.staleReference }
         if let credential {
             try owners.validate(credential)
             try credential.check(installation)

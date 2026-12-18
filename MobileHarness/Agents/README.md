@@ -149,9 +149,9 @@ Ordinary `setSceneActive(false)` reports the scene fact, joins VisionPerception 
 
 ## Actions context consumption
 
-Every role uses the same installed System root. A role with dynamic model discovery owns a sparse PromptTree per session. Explicit loads and model references to installed Actions change the declarations and State samples in future prompts. Argument errors still identify the owning Node. The installed Action index serves XML calls independently of prompt visibility. Direct Node access and native Tool grants retain their own checks. A publication freezes the visible view and contributors, and rendering derives the model manifest from that same view. The [context adapter](Support/Context/README.md) rejects stale session handles.
+Every role uses the same installed System root. A role with dynamic model discovery opens a PromptTree handle per session. Actions retains one selection and usage window per registered Swift type. Explicit loads and model references to installed Actions change the declarations and State samples in future prompts. Argument errors still identify the owning Node. The installed Action index serves XML calls independently of prompt visibility. Direct Node access and native Tool grants retain their own checks. A publication freezes the visible view and contributors, and rendering derives the model manifest from that same view. The [context adapter](Support/Context/README.md) rejects stale session handles.
 
-AgentPromptRegistry manages role-local publications over the shared installation. Diagnostics reads one role at a time. AgentChatContextBuilder.actionTreeProjection separates declaration Markdown from the latest values and described media for Assistant requests. Each request uses the corresponding callable declarations.
+AgentPromptRegistry manages session handles and correlates frozen request publications over the shared installation. Diagnostics reads one role at a time. AgentChatContextBuilder.actionTreeProjection separates declaration Markdown from the latest values and described media for Assistant requests. Each request uses the corresponding callable declarations.
 
 Agent-private variables, goals and working context remain with the role. Diagnostics.Agents receives lifecycle and queue activity only.
 

@@ -8,7 +8,7 @@ extension RootChannel {
         guard try bindings.snapshot().prompt?.identity == ObjectIdentifier(prompt) else {
             throw NodeError.staleReference
         }
-        let result = try await prompt.snapshot(of: prompt.prepare(language: language), credential: bindings.credential)
+        let result = try await prompt.snapshot(language: language)
         try validate()
         return result
     }

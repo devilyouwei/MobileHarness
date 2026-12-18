@@ -10,11 +10,13 @@ public final class OwnerCredential: Sendable {
     // Only identity is compared. Access to the weak reference is serialized by holder.
     private struct Holder: @unchecked Sendable {
         weak var object: AnyObject?
+        weak var promptTree: PromptTreeStore?
     }
     private let holder: Mutex<Holder>
 
     fileprivate init(
-        object: AnyObject, domain: StateDomain, installation: ActionCapabilityDirectory.InstallationIdentity?,
+        object: AnyObject, domain: StateDomain, promptTree: PromptTreeStore,
+        installation: ActionCapabilityDirectory.InstallationIdentity?,
         lifetime: @escaping @Sendable () throws -> @Sendable () throws -> Void
     ) {
         typeName = String(reflecting: type(of: object))
@@ -22,7 +24,14 @@ public final class OwnerCredential: Sendable {
         self.domain = domain
         self.installation = installation
         self.lifetime = lifetime
-        holder = Mutex(Holder(object: object))
+        holder = Mutex(Holder(object: object, promptTree: promptTree))
+    }
+
+    func promptStore() throws -> PromptTreeStore {
+        try holder.withLock { holder in
+            guard holder.object != nil, let store = holder.promptTree else { throw NodeError.staleReference }
+            return store
+        }
     }
 
     fileprivate func matches(_ object: AnyObject) -> Bool { holder.withLock { $0.object === object } }
@@ -58,12 +67,13 @@ public final class OwnerCredential: Sendable {
     }
 }
 
-/// One installation owns both scheduled and direct callers. A grant never retains the directory.
+/// A single type entry serves both scheduled and direct callers until installation shutdown.
 package final class OwnerRegistry: Sendable {
     private let installation: ActionCapabilityDirectory.InstallationIdentity?
     private let lifetime: @Sendable () throws -> @Sendable () throws -> Void
     private struct Entry: Sendable {
-        let domain: StateDomain
+        let domain = StateDomain()
+        let promptTree = PromptTreeStore()
         var grant: OwnerCredential?
     }
     private let entries = Mutex<[ObjectIdentifier: Entry]?>([:])
@@ -88,9 +98,12 @@ package final class OwnerRegistry: Sendable {
                 return grant
             }
             guard existing != nil || count < FunctionContractLimits.owners else { throw NodeError.capacity }
-            let domain = existing?.domain ?? StateDomain()
-            let grant = OwnerCredential(object: object, domain: domain, installation: installation, lifetime: lifetime)
-            entries?[key] = Entry(domain: domain, grant: grant)
+            var entry = existing ?? Entry()
+            let grant = OwnerCredential(
+                object: object, domain: entry.domain, promptTree: entry.promptTree, installation: installation,
+                lifetime: lifetime)
+            entry.grant = grant
+            entries?[key] = entry
             return grant
         }
     }
@@ -116,6 +129,7 @@ package final class OwnerRegistry: Sendable {
         if let removed {
             for entry in removed.values {
                 entry.grant?.revoke()
+                entry.promptTree.discard()
                 entry.domain.discard()
             }
         }
