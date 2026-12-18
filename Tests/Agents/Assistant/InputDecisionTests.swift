@@ -491,7 +491,7 @@ extension LiveRuntimeTests {
     }
 }
 
-@Test(arguments: ["1", "enqueue", "true extra", "null", "\"true\""])
+@Test(arguments: ["1", "enqueue", "true extra", "null", "\"true\"", "{\"value\": false}"])
 func malformedBooleanIsFailureNotFalse(output: String) async throws {
     let cloud = DecisionCloudFixture(events: [.text(output), .finished(.stop)])
     let service = decisionFixture(cloud: cloud)
@@ -509,16 +509,39 @@ func binaryContextContainsOnlyCurrentReplyAndLatestInput(language: String) throw
         let snapshot = InputDecisionSnapshot(
             input: .init(id: "context", sessionID: "s", payload: .text("previous request and Web.Page.browse result")),
             text: "不是这个", currentAssistantReply: "北京是")
-        let request = try snapshot.request()
-        let pending = try InputDecisionSnapshot(input: snapshot.input, text: "等一下").request()
+        let request = try snapshot.request(for: .chat)
+        let native = try snapshot.request(for: .native)
+        let pending = try InputDecisionSnapshot(input: snapshot.input, text: "等一下").request(for: .chat)
         let templates = try AgentPrompts.load(role: "Assistant", asset: "Input/InputDecision.json")
         #expect(
             try request.text == templates.render("context", variables: ["assistantReply": "北京是", "userInput": "不是这个"]))
         #expect(try pending.text == templates.render("context", variables: ["assistantReply": "", "userInput": "等一下"]))
         #expect(try request.instructions == templates.render("question"))
+        #expect(native.text == request.text)
+        #expect(try native.instructions == templates.render("nativeQuestion"))
         #expect(!request.text.contains("previous request") && !request.text.contains("Web.Page.browse"))
         #expect(pending.instructions == request.instructions)
     }
+}
+
+@Test(arguments: ["你别讲了。", "我让你不要讲了呀", "你讲错了停一下啊"])
+func cloudInterruptionRequestSeparatesLatestSpeechFromLongReply(utterance: String) async throws {
+    let cloud = DecisionCloudFixture(events: [.text("tr"), .text("ue"), .finished(.stop)])
+    let service = AssistantInputDecision(
+        local: UnavailableDecision(), configuration: { (false, { cloud }) },
+        timeout: .seconds(10), localTimeout: .seconds(1), language: { "zh-Hans" })
+    let input = AgentInput(id: "speech", sessionID: "s", payload: .text(utterance))
+    let reply = "开头" + String(repeating: "水星", count: 4000) + "然后是金星和地球。"
+    let outcome = await service.classify(.init(input: input, text: utterance, currentAssistantReply: reply))
+    await service.stop()
+    #expect(outcome.route == .cloud && outcome.modelResult == true)
+    let request = try #require(await cloud.requests.first)
+    let content = try #require(request.messages.first?.content)
+    #expect(!content.contains("开头"))
+    #expect(content.contains("然后是金星和地球。”\n用户最新一句：“\(utterance)”"))
+    #expect(content.contains("先纠错再叫停"))
+    #expect(content.contains("暂停其他操作"))
+    #expect(outcome.requests.first?.contains(utterance) == true)
 }
 
 @Test(arguments: ["d3-edge", "vela3-fast", "vela3.1-fast", "laya-multilingual"])

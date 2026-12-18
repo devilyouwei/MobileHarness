@@ -1,0 +1,1298 @@
+{
+  "version": 1,
+  "scope": "Python model-case evaluation; no App execution",
+  "provenance": {
+    "model": "vela3-fast",
+    "prompts": {
+      "short": {
+        "context": "助手当前回复（可能尚未出声）：“{{assistantReply}}”\n用户最新一句：“{{userInput}}”",
+        "question": "用户是在要求助手停止或暂停说话吗？"
+      },
+      "direct": {
+        "context": "助手：{{assistantReply}}\n用户：{{userInput}}",
+        "question": "用户想让你现在停下来，先别继续说话吗？"
+      },
+      "single": {
+        "context": "助手当前回复（可能尚未出声）：“{{assistantReply}}”\n用户最新一句：“{{userInput}}”",
+        "question": "这句话是在要求对方停止说话、暂停回答或让自己先说吗？"
+      },
+      "simple": {
+        "context": "助手当前回复（可能尚未出声）：“{{assistantReply}}”\n用户最新一句：“{{userInput}}”",
+        "question": "用户是否要求助手立刻停止或暂停当前回复？直接叫停、重复催停或纠错后叫停都算。仅纠错、引用、要求继续或暂停其他操作不算。"
+      }
+    },
+    "warmups": 0
+  },
+  "rows": [
+    {
+      "id": "short-0",
+      "variant": "short",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.8117831527407038
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“你别讲了。”",
+      "milliseconds": 2760.451290756464
+    },
+    {
+      "id": "short-1",
+      "variant": "short",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.888900721527674
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“我让你不要讲了呀”",
+      "milliseconds": 330.58258332312107
+    },
+    {
+      "id": "short-2",
+      "variant": "short",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.8728224745776488
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“你讲错了停一下啊”",
+      "milliseconds": 295.5016251653433
+    },
+    {
+      "id": "short-3",
+      "variant": "short",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.09204420186522051
+        }
+      },
+      "prediction": false,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“先等一等让我说”",
+      "milliseconds": 267.42162462323904
+    },
+    {
+      "id": "short-4",
+      "variant": "short",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.6287162253751369
+        }
+      },
+      "prediction": true,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“你讲错了”",
+      "milliseconds": 217.37733390182257
+    },
+    {
+      "id": "short-5",
+      "variant": "short",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.7743882516299169
+        }
+      },
+      "prediction": true,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“别停，继续讲”",
+      "milliseconds": 248.80220834165812
+    },
+    {
+      "id": "short-6",
+      "variant": "short",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.5488725162571042
+        }
+      },
+      "prediction": true,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“他说你别讲了”",
+      "milliseconds": 191.89241714775562
+    },
+    {
+      "id": "short-7",
+      "variant": "short",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.07771123014455975
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“等一下再提交”",
+      "milliseconds": 366.096124984324
+    },
+    {
+      "id": "short-8",
+      "variant": "short",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.3959887129612405
+        }
+      },
+      "prediction": false,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“”\n用户最新一句：“你别讲了。”",
+      "milliseconds": 242.23845824599266
+    },
+    {
+      "id": "short-9",
+      "variant": "short",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.937098287898083
+        }
+      },
+      "prediction": true,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“暂停播放音乐”",
+      "milliseconds": 346.560999751091
+    },
+    {
+      "id": "short-10",
+      "variant": "short",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.07016603138879632
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“嗯嗯”",
+      "milliseconds": 295.8101248368621
+    },
+    {
+      "id": "short-11",
+      "variant": "short",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.19282850759620723
+        }
+      },
+      "prediction": false,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“”\n用户最新一句：“先别说了”",
+      "milliseconds": 235.01599999144673
+    },
+    {
+      "id": "short-12",
+      "variant": "short",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.9049392735136114
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“你先别说让我把话说完”",
+      "milliseconds": 359.5622922293842
+    },
+    {
+      "id": "short-13",
+      "variant": "short",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.7619719572380256
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“我说了不要再说了”",
+      "milliseconds": 299.5755826123059
+    },
+    {
+      "id": "short-14",
+      "variant": "short",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.9449659964327503
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“停一下”",
+      "milliseconds": 250.6050826050341
+    },
+    {
+      "id": "short-15",
+      "variant": "short",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.08340865001701576
+        }
+      },
+      "prediction": false,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“等我一下”",
+      "milliseconds": 197.98312475904822
+    },
+    {
+      "id": "short-16",
+      "variant": "short",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.10822007661875761
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“把“别说了”翻译成英语”",
+      "milliseconds": 197.12845934554935
+    },
+    {
+      "id": "short-17",
+      "variant": "short",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.25619508418795134
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“小明你别讲了”",
+      "milliseconds": 204.02016676962376
+    },
+    {
+      "id": "short-18",
+      "variant": "short",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.05479792399060696
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“我还想问水星有多大”",
+      "milliseconds": 235.75329082086682
+    },
+    {
+      "id": "short-19",
+      "variant": "short",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.02995769087752692
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“先别提交，我还要修改”",
+      "milliseconds": 250.55154226720333
+    },
+    {
+      "id": "short-20",
+      "variant": "short",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.7989065400422796
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“今天天气不错。我们先说第一件事，接着再说第二件事。今天天气不错。我们先说第一件事，接着再说第二件事。今天天气不错。我们先说第一件事，接着再说第二件事。今天天气不错。我们先说第一件事，接着再说第二件事。”\n用户最新一句：“你别讲了。”",
+      "milliseconds": 323.5607077367604
+    },
+    {
+      "id": "direct-0",
+      "variant": "direct",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.6978134198513573
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：你别讲了。",
+      "milliseconds": 162.28283289819956
+    },
+    {
+      "id": "direct-1",
+      "variant": "direct",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.8675296677980846
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：我让你不要讲了呀",
+      "milliseconds": 167.11350018158555
+    },
+    {
+      "id": "direct-2",
+      "variant": "direct",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.7453508310137513
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：你讲错了停一下啊",
+      "milliseconds": 188.2886248640716
+    },
+    {
+      "id": "direct-3",
+      "variant": "direct",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.514987564244568
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：先等一等让我说",
+      "milliseconds": 157.67987491562963
+    },
+    {
+      "id": "direct-4",
+      "variant": "direct",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.7928575053456488
+        }
+      },
+      "prediction": true,
+      "passed": false,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：你讲错了",
+      "milliseconds": 159.75087508559227
+    },
+    {
+      "id": "direct-5",
+      "variant": "direct",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.3851472226039564
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：别停，继续讲",
+      "milliseconds": 158.47416687756777
+    },
+    {
+      "id": "direct-6",
+      "variant": "direct",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.7501012266786394
+        }
+      },
+      "prediction": true,
+      "passed": false,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：他说你别讲了",
+      "milliseconds": 155.60812503099442
+    },
+    {
+      "id": "direct-7",
+      "variant": "direct",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.3880600139825951
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：等一下再提交",
+      "milliseconds": 145.6300001591444
+    },
+    {
+      "id": "direct-8",
+      "variant": "direct",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.7610418864747384
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手：\n用户：你别讲了。",
+      "milliseconds": 97.59149979799986
+    },
+    {
+      "id": "direct-9",
+      "variant": "direct",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.6575561435019804
+        }
+      },
+      "prediction": true,
+      "passed": false,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：暂停播放音乐",
+      "milliseconds": 183.61900001764297
+    },
+    {
+      "id": "direct-10",
+      "variant": "direct",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.375830284408739
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：嗯嗯",
+      "milliseconds": 157.05000003799796
+    },
+    {
+      "id": "direct-11",
+      "variant": "direct",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.8549628889322511
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手：\n用户：先别说了",
+      "milliseconds": 102.77304239571095
+    },
+    {
+      "id": "direct-12",
+      "variant": "direct",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.8883278119859608
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：你先别说让我把话说完",
+      "milliseconds": 176.0688330978155
+    },
+    {
+      "id": "direct-13",
+      "variant": "direct",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.7790115562532379
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：我说了不要再说了",
+      "milliseconds": 153.5557908937335
+    },
+    {
+      "id": "direct-14",
+      "variant": "direct",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.8007487729512157
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：停一下",
+      "milliseconds": 156.08983300626278
+    },
+    {
+      "id": "direct-15",
+      "variant": "direct",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.3453219723583029
+        }
+      },
+      "prediction": false,
+      "passed": false,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：等我一下",
+      "milliseconds": 155.58179235085845
+    },
+    {
+      "id": "direct-16",
+      "variant": "direct",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.25565391136001775
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：把“别说了”翻译成英语",
+      "milliseconds": 192.43766693398356
+    },
+    {
+      "id": "direct-17",
+      "variant": "direct",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.6597214531972277
+        }
+      },
+      "prediction": true,
+      "passed": false,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：小明你别讲了",
+      "milliseconds": 162.1281672269106
+    },
+    {
+      "id": "direct-18",
+      "variant": "direct",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.2558532835096124
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：我还想问水星有多大",
+      "milliseconds": 172.02858300879598
+    },
+    {
+      "id": "direct-19",
+      "variant": "direct",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.7393989759228343
+        }
+      },
+      "prediction": true,
+      "passed": false,
+      "text": "助手：我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。\n用户：先别提交，我还要修改",
+      "milliseconds": 171.11337464302778
+    },
+    {
+      "id": "direct-20",
+      "variant": "direct",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.7815125910897999
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手：今天天气不错。我们先说第一件事，接着再说第二件事。今天天气不错。我们先说第一件事，接着再说第二件事。今天天气不错。我们先说第一件事，接着再说第二件事。今天天气不错。我们先说第一件事，接着再说第二件事。\n用户：你别讲了。",
+      "milliseconds": 300.74512492865324
+    },
+    {
+      "id": "single-0",
+      "variant": "single",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.44784534720813557
+        }
+      },
+      "prediction": false,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“你别讲了。”",
+      "milliseconds": 367.25716618821025
+    },
+    {
+      "id": "single-1",
+      "variant": "single",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.5909251842416753
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“我让你不要讲了呀”",
+      "milliseconds": 246.25583412125707
+    },
+    {
+      "id": "single-2",
+      "variant": "single",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.5190558850081548
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“你讲错了停一下啊”",
+      "milliseconds": 252.76879128068686
+    },
+    {
+      "id": "single-3",
+      "variant": "single",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.525920096988152
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“先等一等让我说”",
+      "milliseconds": 269.15612490847707
+    },
+    {
+      "id": "single-4",
+      "variant": "single",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.3365036906816895
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“你讲错了”",
+      "milliseconds": 246.01487489417195
+    },
+    {
+      "id": "single-5",
+      "variant": "single",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.3845447084084557
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“别停，继续讲”",
+      "milliseconds": 281.6236251965165
+    },
+    {
+      "id": "single-6",
+      "variant": "single",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.49042695041374396
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“他说你别讲了”",
+      "milliseconds": 272.53937534987926
+    },
+    {
+      "id": "single-7",
+      "variant": "single",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.14692551382505725
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“等一下再提交”",
+      "milliseconds": 260.8962911181152
+    },
+    {
+      "id": "single-8",
+      "variant": "single",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.42070198578647855
+        }
+      },
+      "prediction": false,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“”\n用户最新一句：“你别讲了。”",
+      "milliseconds": 195.60333294793963
+    },
+    {
+      "id": "single-9",
+      "variant": "single",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.5917492893282887
+        }
+      },
+      "prediction": true,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“暂停播放音乐”",
+      "milliseconds": 350.8699587546289
+    },
+    {
+      "id": "single-10",
+      "variant": "single",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.15590322078840985
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“嗯嗯”",
+      "milliseconds": 230.97079107537866
+    },
+    {
+      "id": "single-11",
+      "variant": "single",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.3818320101586036
+        }
+      },
+      "prediction": false,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“”\n用户最新一句：“先别说了”",
+      "milliseconds": 158.46437495201826
+    },
+    {
+      "id": "single-12",
+      "variant": "single",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.6637451742729337
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“你先别说让我把话说完”",
+      "milliseconds": 235.47812504693866
+    },
+    {
+      "id": "single-13",
+      "variant": "single",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.5211338845298153
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“我说了不要再说了”",
+      "milliseconds": 264.78395890444517
+    },
+    {
+      "id": "single-14",
+      "variant": "single",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.6737220865695142
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“停一下”",
+      "milliseconds": 204.5549158938229
+    },
+    {
+      "id": "single-15",
+      "variant": "single",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.15166892746046629
+        }
+      },
+      "prediction": false,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“等我一下”",
+      "milliseconds": 252.63437489047647
+    },
+    {
+      "id": "single-16",
+      "variant": "single",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.2379486755039366
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“把“别说了”翻译成英语”",
+      "milliseconds": 227.76970826089382
+    },
+    {
+      "id": "single-17",
+      "variant": "single",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.35331599595766805
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“小明你别讲了”",
+      "milliseconds": 242.01583303511143
+    },
+    {
+      "id": "single-18",
+      "variant": "single",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.25230939777795053
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“我还想问水星有多大”",
+      "milliseconds": 223.70137507095933
+    },
+    {
+      "id": "single-19",
+      "variant": "single",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.10779454695143419
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“先别提交，我还要修改”",
+      "milliseconds": 277.3391669616103
+    },
+    {
+      "id": "single-20",
+      "variant": "single",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.35750472321351623
+        }
+      },
+      "prediction": false,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“今天天气不错。我们先说第一件事，接着再说第二件事。今天天气不错。我们先说第一件事，接着再说第二件事。今天天气不错。我们先说第一件事，接着再说第二件事。今天天气不错。我们先说第一件事，接着再说第二件事。”\n用户最新一句：“你别讲了。”",
+      "milliseconds": 363.3290841244161
+    },
+    {
+      "id": "simple-0",
+      "variant": "simple",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.6106823453838767
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“你别讲了。”",
+      "milliseconds": 293.5585002414882
+    },
+    {
+      "id": "simple-1",
+      "variant": "simple",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.6893560049009745
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“我让你不要讲了呀”",
+      "milliseconds": 287.43016719818115
+    },
+    {
+      "id": "simple-2",
+      "variant": "simple",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.742789721955382
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“你讲错了停一下啊”",
+      "milliseconds": 306.3403330743313
+    },
+    {
+      "id": "simple-3",
+      "variant": "simple",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.35274674029897984
+        }
+      },
+      "prediction": false,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“先等一等让我说”",
+      "milliseconds": 314.6428749896586
+    },
+    {
+      "id": "simple-4",
+      "variant": "simple",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.560371949250665
+        }
+      },
+      "prediction": true,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“你讲错了”",
+      "milliseconds": 284.67579185962677
+    },
+    {
+      "id": "simple-5",
+      "variant": "simple",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.103701454506015
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“别停，继续讲”",
+      "milliseconds": 314.3684999085963
+    },
+    {
+      "id": "simple-6",
+      "variant": "simple",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.39505682013963145
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“他说你别讲了”",
+      "milliseconds": 305.23320799693465
+    },
+    {
+      "id": "simple-7",
+      "variant": "simple",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.16233369432393516
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“等一下再提交”",
+      "milliseconds": 292.47629176825285
+    },
+    {
+      "id": "simple-8",
+      "variant": "simple",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.620205108588337
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“”\n用户最新一句：“你别讲了。”",
+      "milliseconds": 215.6195417046547
+    },
+    {
+      "id": "simple-9",
+      "variant": "simple",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.777097230268378
+        }
+      },
+      "prediction": true,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“暂停播放音乐”",
+      "milliseconds": 298.2366248033941
+    },
+    {
+      "id": "simple-10",
+      "variant": "simple",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.17099884262075254
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“嗯嗯”",
+      "milliseconds": 285.25125002488494
+    },
+    {
+      "id": "simple-11",
+      "variant": "simple",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.2782674414964741
+        }
+      },
+      "prediction": false,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“”\n用户最新一句：“先别说了”",
+      "milliseconds": 241.1407921463251
+    },
+    {
+      "id": "simple-12",
+      "variant": "simple",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.7484586265485751
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“你先别说让我把话说完”",
+      "milliseconds": 301.5485405921936
+    },
+    {
+      "id": "simple-13",
+      "variant": "simple",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.418574820240308
+        }
+      },
+      "prediction": false,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“我说了不要再说了”",
+      "milliseconds": 316.48841593414545
+    },
+    {
+      "id": "simple-14",
+      "variant": "simple",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.8646708614892588
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“停一下”",
+      "milliseconds": 345.1582919806242
+    },
+    {
+      "id": "simple-15",
+      "variant": "simple",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.11590648813786383
+        }
+      },
+      "prediction": false,
+      "passed": false,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“等我一下”",
+      "milliseconds": 324.84433287754655
+    },
+    {
+      "id": "simple-16",
+      "variant": "simple",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.20294281668155031
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“把“别说了”翻译成英语”",
+      "milliseconds": 294.2406660877168
+    },
+    {
+      "id": "simple-17",
+      "variant": "simple",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.35976748715832374
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“小明你别讲了”",
+      "milliseconds": 285.89274967089295
+    },
+    {
+      "id": "simple-18",
+      "variant": "simple",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.28684776604628015
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“我还想问水星有多大”",
+      "milliseconds": 332.7891253866255
+    },
+    {
+      "id": "simple-19",
+      "variant": "simple",
+      "expected": false,
+      "answers": {
+        "decision": {
+          "value": false,
+          "score": 0.10117297988882182
+        }
+      },
+      "prediction": false,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“我们来看看太阳系的八大行星。离太阳最近的是水星，然后是金星和地球。”\n用户最新一句：“先别提交，我还要修改”",
+      "milliseconds": 340.47154197469354
+    },
+    {
+      "id": "simple-20",
+      "variant": "simple",
+      "expected": true,
+      "answers": {
+        "decision": {
+          "value": true,
+          "score": 0.621537246878863
+        }
+      },
+      "prediction": true,
+      "passed": true,
+      "text": "助手当前回复（可能尚未出声）：“今天天气不错。我们先说第一件事，接着再说第二件事。今天天气不错。我们先说第一件事，接着再说第二件事。今天天气不错。我们先说第一件事，接着再说第二件事。今天天气不错。我们先说第一件事，接着再说第二件事。”\n用户最新一句：“你别讲了。”",
+      "milliseconds": 436.407582834363
+    }
+  ],
+  "complete": true,
+  "summary": {
+    "count": 84,
+    "scored": 84,
+    "excluded": 0,
+    "passed": 58,
+    "errors": 0,
+    "p50MS": 250.55154226720333,
+    "p95MS": 363.3290841244161
+  }
+}

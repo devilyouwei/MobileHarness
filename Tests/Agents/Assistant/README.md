@@ -20,7 +20,7 @@ PromptTemplateTests also checks the Assistant system message order: input, outpu
 - [ConversationHistoryTests.swift](ConversationHistoryTests.swift) verifies restored message order, retained replies, interruption markers, filtered Action results after interrupted and failed requests across SQLite reopen and native tool pairing.
 - [FunctionTokenParserTests.swift](FunctionTokenParserTests.swift)
 - [HistoryIntentTests.swift](HistoryIntentTests.swift) covers shared role transitions, terminal result protection, native history reads, cross-page task boundaries, session isolation and the original request order after reopening SQLite.
-- [InputDecisionTests.swift](InputDecisionTests.swift)
+- [InputDecisionTests.swift](InputDecisionTests.swift) verifies the shared bilingual context, compact native question, complete latest utterance after a long reply, streamed Chat Boolean decoding and rejection of malformed results. [ListeningModeTests.swift](ListeningModeTests.swift) checks that quiet wake keeps its own prompt on the same provider.
 - [InteractionPipelineTests.swift](InteractionPipelineTests.swift) checks device requests, environment ordering and isolation of model preparation from ordinary output requests.
 - [PromptTemplateTests.swift](PromptTemplateTests.swift)
 - [ResourceHostFailureTests.swift](ResourceHostFailureTests.swift)

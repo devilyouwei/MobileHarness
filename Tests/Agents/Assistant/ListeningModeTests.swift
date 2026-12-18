@@ -116,10 +116,9 @@ private func until(_ condition: @Sendable () async -> Bool) async throws {
         try #require(model.requests.count == 2)
         #expect(
             model.requests[0].text
-                == "You are saying: “My answer is…”\nNew input received while you are speaking: “Hold on.”\n")
-        #expect(
-            model.requests[0].instructions.contains(
-                "If the addressee, transcription, or intent is unclear, return false."))
+                == "Current assistant reply (speech may not have started): “My answer is…”\nLatest user utterance: “Hold on.”"
+        )
+        #expect(model.requests[0].instructions.contains("Count direct or repeated stops"))
         #expect(model.requests[1].text == "Go ahead.")
         #expect(model.requests[1].instructions.contains("inviting you to talk again"))
     }

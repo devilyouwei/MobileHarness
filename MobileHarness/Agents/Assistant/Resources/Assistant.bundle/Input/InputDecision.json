@@ -1,7 +1,8 @@
 {
   "version": 1,
   "templates": {
-    "context": "You are saying: “{{assistantReply}}”\nNew input received while you are speaking: “{{userInput}}”\n",
-    "question": "Does the speaker clearly ask you to stop or pause your current reply right now?\n\nReturn true only when the speaker is clearly addressing you and clearly wants you to yield the floor immediately. Examples include “Stop there and let me finish” and “Wait, I misspoke. Hold that thought.”\n\nReturn false otherwise. Acknowledgments, added details, ordinary corrections, follow-up questions, and new topics may deserve a later response, but do not by themselves indicate an interruption. Interpret the whole utterance: “Wait before submitting it” is a task instruction, while “Wait, let me finish” asks you to stop speaking. If the addressee, transcription, or intent is unclear, return false."
+    "nativeQuestion": "Does the user ask the assistant to stop or pause the current reply now? Count direct or repeated stops and corrections followed by a stop. Exclude corrections alone, quotations, requests to continue and pauses of other actions.",
+    "context": "Current assistant reply (speech may not have started): “{{assistantReply}}”\nLatest user utterance: “{{userInput}}”",
+    "question": "Is the user asking the assistant to stop or pause this reply now, or let the user speak first? The reply is background only. Assume the user is addressing the assistant unless indicated otherwise. No name or punctuation is needed.\nDirect or repeated stops and corrections followed by a stop count as true. Examples include “Stop talking”, “I said stop” and “That’s wrong wait let me speak”.\nCorrections alone, follow-ups, requests to continue, pausing other actions, quotations and speech to others count as false. Examples include “That’s wrong”, “Don’t stop”, “Wait before submitting” and “He said stop talking”.\nAnswer true or false only, without quotes, fields or explanation."
   }
 }

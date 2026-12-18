@@ -30,7 +30,7 @@ public struct QuietExitJudge: Sendable {
             guard value.hasPrefix(prefix) else { return value }
             return "The user must say this exact phrase: " + value.dropFirst(prefix.count)
         }
-        let outcome = await decision.classify(receivedAt: started) {
+        let outcome = await decision.classify(receivedAt: started) { _ in
             let text: String
             if let condition {
                 let encoder = JSONEncoder()

@@ -38,7 +38,7 @@ public struct InputDecisionOutcome: Sendable, Equatable {
     public var inference: InferenceMetadata? = nil
 }
 
-/// Frozen at admission: current assistant reply and latest user input.
+/// Frozen at admission: recent reply context and the complete latest user input.
 public struct InputDecisionSnapshot: Sendable {
     public let input: AgentInput
     public let text: String
@@ -50,16 +50,19 @@ public struct InputDecisionSnapshot: Sendable {
     ) {
         self.input = input
         self.text = text
-        self.currentAssistantReply = currentAssistantReply
+        // Keep background speech small even when a long reply has been generated ahead of playback.
+        self.currentAssistantReply = String(currentAssistantReply.unicodeScalars.suffix(128))
         self.receivedAt = receivedAt
     }
 
-    func request() throws -> NoulRequest {
+    enum Provider { case native, chat }
+
+    func request(for provider: Provider) throws -> NoulRequest {
         let owner = "Assistant/Input/InputDecision"
         let context = try AgentPrompts.text(
             owner, "context", ["assistantReply": currentAssistantReply, "userInput": text])
         return try NoulRequest(
-            text: context, instructions: AgentPrompts.text(owner, "question"),
+            text: context, instructions: AgentPrompts.text(owner, provider == .native ? "nativeQuestion" : "question"),
             context: .init(requestID: input.id + ".decision", scopeID: input.sessionID))
     }
 }
@@ -216,11 +219,11 @@ public actor AssistantInputDecision {
         await preparation?.value
     }
     public func classify(_ snapshot: InputDecisionSnapshot) async -> InputDecisionOutcome {
-        await classify(receivedAt: snapshot.receivedAt) { try snapshot.request() }
+        await classify(receivedAt: snapshot.receivedAt) { try snapshot.request(for: $0) }
     }
 
     func classify(
-        receivedAt: ContinuousClock.Instant, request: @Sendable () throws -> NoulRequest
+        receivedAt: ContinuousClock.Instant, request: @Sendable (InputDecisionSnapshot.Provider) throws -> NoulRequest
     ) async -> InputDecisionOutcome {
         let revision = modelConfigurationRevision
         return await AgentPrompts.$language.withValue(AgentPrompts.normalizedLanguage(language())) {
@@ -238,7 +241,7 @@ public actor AssistantInputDecision {
     }
 
     private func classifyInput(
-        receivedAt: ContinuousClock.Instant, request: @Sendable () throws -> NoulRequest,
+        receivedAt: ContinuousClock.Instant, request: @Sendable (InputDecisionSnapshot.Provider) throws -> NoulRequest,
         capture: @escaping @Sendable (InferenceMetadata) -> Void
     ) async -> InputDecisionOutcome {
         let requests = Mutex<[String]>([])
@@ -266,13 +269,6 @@ public actor AssistantInputDecision {
         }
         guard !modelChanging, !Task.isCancelled else { return failedOutcome("Classification cancelled") }
         selectedModelName.withLock { $0 = route.localID }
-        let prompt: NoulRequest
-        do {
-            prompt = try request()
-        } catch {
-            await reportFailure(.request)
-            return failedOutcome("Could not prepare Decision request: \(error.localizedDescription)", failure: .request)
-        }
         if let reason = await selectLocal(route.localID) {
             guard !stopped, !Task.isCancelled else { return failedOutcome("Classification cancelled") }
             await reportFailure(.model)
@@ -284,6 +280,13 @@ public actor AssistantInputDecision {
         } catch {
             await reportFailure(.model)
             return failedOutcome(error.localizedDescription, failure: .model)
+        }
+        let prompt: NoulRequest
+        do {
+            prompt = try request(nativeModel == nil ? .chat : .native)
+        } catch {
+            await reportFailure(.request)
+            return failedOutcome("Could not prepare Decision request: \(error.localizedDescription)", failure: .request)
         }
         let localRoute = InputDecisionOutcome.Route.local(modelID: route.localID ?? "")
         if let id = route.localID, nativeModel == nil {

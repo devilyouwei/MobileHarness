@@ -37,7 +37,9 @@ The localized input protocol shows the reply interruption marker from Assistant'
 
 ## Decision scheduling and cleanup
 
-The interruption prompt renders the frozen reply and latest user input into a localized sentence, followed by a question about whether the user intends to interrupt. Replies without generated text use an empty string. ModelKit binds the sentence and question to the provider's boolean readout. Quiet wake uses its own templates with the same Settings-selected provider.
+InputDecisionSnapshot freezes the last 128 Unicode scalars of the current reply and the complete latest user input. This bounds background text to 512 UTF-8 bytes even when generation runs ahead of playback. An empty reply is valid. The two fields have separate localized labels. A direct or repeated request to stop, pause or let the user speak applies immediately, including after a correction without punctuation. Corrections alone, quotations, requests to continue and pauses of other actions do not request interruption.
+
+AssistantInputDecision resolves the selected provider before building the request. Dedicated Decision providers receive the compact `nativeQuestion`. Local and cloud Chat receive `question` with examples and a bare Boolean output constraint. Both use the same context and ModelKit `noul` interface. Quiet wake uses its own templates with the same Settings-selected provider.
 
 AssistantDecisionQueue retains at most 32 unsettled jobs, including the current job. Overflow rejects classification while the ordinary input stays queued. New admission cancels the current classification and replaces the waiting candidate. Assistant checks the reply identity and interruption barrier before submitting a job and again before the job starts inference. An accepted interruption retires the active classification for that reply. Superseded jobs keep request evidence and ordinary input admission. If inference completed before its result became obsolete, the log retains the boolean and reports that the interrupt was skipped. Session close removes matching work, and pause and stop join the queue.
 
