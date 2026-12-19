@@ -57,6 +57,7 @@ package struct SpeechTranscript: Sendable {
     package let error: (any Error)?
 }
 package enum SpeechInputEvent: Sendable {
+    case listening(SpeechActions.ListeningPolicy, userInitiated: Bool)
     case activity(SpeechActivity)
     case keyword(SpeechKeywordMatch, SpeechTurn)
     case direction(SoundSourceObservation, SpeechInputContext, ContinuousClock.Instant)
@@ -111,7 +112,7 @@ package struct SpeechInputResources: Sendable {
     }
 
     package func live(
-        session: String, events: SpeechEventNodes, spectrum: any SpectrumPresenting,
+        events: SpeechEventNodes, spectrum: any SpectrumPresenting,
         vocabulary: SpeechVocabulary, enhancementEnabled: @escaping @Sendable () async throws -> Bool,
         keywords: @escaping @Sendable () async throws -> (enabled: Bool, threshold: Double),
         detection: @escaping @Sendable () async throws -> (windows: Int, threshold: Double)
@@ -120,7 +121,7 @@ package struct SpeechInputResources: Sendable {
             recognition: recognition, vad: vad, enhancement: enhancement,
             speechEnhancementEnabled: enhancementEnabled, keywordSpotting: keywordSpotting,
             endpointConfirmation: endpoint,
-            keywordDetection: keywords, sessionID: session, interactionSessionID: session, residentListening: true,
+            keywordDetection: keywords, sessionID: UUID().uuidString, detectsKeywords: true, residentListening: true,
             microphoneInput: source, microphoneSpectrum: spectrum, speechDetection: detection, events: events,
             vocabulary: vocabulary)
     }

@@ -4,7 +4,7 @@ import StorageCore
 import UI
 
 /// Recognition and replies have independent identities: a queued task may reply after a later utterance.
-/// Session, active task and registered function permissions are checked by the calling Agents boundary.
+/// The presentation endpoint verifies live invocation and capture ownership before applying a turn.
 public struct ConversationPresentation: Sendable {
     public enum Update: Hashable, Sendable {
         case transcript, finishTranscript, voiceState, beginReply, reply, expression
@@ -22,8 +22,8 @@ public struct ConversationPresentation: Sendable {
     private var producerSequences: [String: UInt64] = [:]
     public init() {}
     /// Caption ownership is independent of the lifetime of accepted Speech Channel work.
-    public func acceptsPlayback(_ context: ActionExecutionContext, activeSessions: Set<String>) -> Bool {
-        repliesEnabled && activeSessions.contains(context.sessionID)
+    public func acceptsPlayback(_ context: ActionExecutionContext) -> Bool {
+        repliesEnabled
             && !(context.correlationID.map { cancelledTurns.contains($0) } ?? false)
     }
     public mutating func suspendReplies() {

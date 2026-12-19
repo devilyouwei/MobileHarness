@@ -6,7 +6,7 @@ AgentArchitectureTests compares the installed catalog against projected grants a
 
 ## Lifecycle and inputs
 
-PromptTreeTests covers exact Action path access, recency, overlapping Nodes, admission rollback and stale publications. GenerationRoundTests verifies argument rejection and explicit unload ordering. A live Round with a rejecting session validator checks that a failed load produces one failure, leaves the owner summary unchanged and emits no observation. PromptTreeTests exercises direct and scheduled edits of System.prompt without a provider and checks private observations, owner rejection, frozen views, ordered System commands, shared dictionary visibility, failed mutations and cleanup after session replacement. Diagnostics checks installation-wide GlobalState, JSON fragments and empty collections, failure isolation, ordered JPEG bytes and removal of unloaded paths without another read. RuntimeTests exercises the same scheduled workflow under two independently authorized producer identities.
+PromptTreeTests covers exact Action path access, recency, overlapping Nodes, admission rollback and stale publications. GenerationRoundTests verifies argument rejection and explicit unload ordering. A live Round with a rejecting prompt validator checks that a failed load produces one failure, leaves the owner summary unchanged and emits no observation. PromptTreeTests exercises direct and scheduled edits of System.prompt without a provider and checks private observations, owner rejection, frozen views, ordered System commands, shared dictionary visibility, failed mutations and cleanup after session replacement. Diagnostics checks installation-wide GlobalState, JSON fragments and empty collections, failure isolation, ordered JPEG bytes and removal of unloaded paths without another read. RuntimeTests exercises the same scheduled workflow under two independently authorized producer identities.
 
 GenerationRoundTests checks the full 512-envelope scheduled output lane and its overflow before dispatch. It exercises Shell result projection alongside direct Tool and local outcomes, a single Action batch per generation, failed opening before model dispatch, Tool completion during suspended Action admission, validation failure isolation and malformed XML after a running effect starts. The production session exercises failed Action settlement in both duplex modes. The transport fixture verifies that abort fences queued work and preserves another round. RuntimeTests and AgentSpecialistTests acknowledge opening before testing output overflow and pause. GenerationRoundTests runs the production AssistantGenerationTransport. Peer child fixtures use IndependentOutputWorkflow.consumeOutputs. Tests distinguish Node ownership from the Channel actually selected at execution.
 
@@ -24,7 +24,7 @@ AgentConfigurationTests covers role bundle discovery, missing descriptors, rejec
 
 ## Actions context consumption
 
-ContainerContextTests checks that a recreated Assistant inherits the same selection. PromptTreeTests checks cross-session commands, owner replacement, expiry, stale model access, reconfiguration, reset and shutdown. It also covers typed System commands, shared references across independent roles, static inspection, publication stability and expired handles.
+ContainerContextTests checks that a recreated Assistant inherits the same selection. PromptTreeTests checks replacement of a bound prompt, cross-session commands, owner replacement, expiry, stale model access, reconfiguration, reset and shutdown. It also covers typed System commands, shared references across independent roles, static inspection, publication stability and expired handles.
 
 ContextCommandTests verifies that the Actions declaration drives normal XML resolution and that a context command changes only its role's selection. It covers paired-group rejection, isolation across roles, declared scheduling channels and the AgentTask and Speech transition contracts.
 
@@ -48,6 +48,6 @@ CommunicationTests verifies that the bound execution and peer ports reject outpu
 
 Action declarations, connection fences, unknown arguments and invalid operation refusal belong to Actions contract tests. Arm position tracking, dead zones, bounded targets and cancellation use explicit native substitutes. These tests do not establish physical completion or safe clearance. Native UI, real models and physical-device acceptance require their respective opt-in runs.
 
-BehaviorTranslationTests opens a real local workspace under one Assistant interaction and reads it under a second. It checks independent Writer identity and the loss of open selections at Actions service shutdown.
+BehaviorTranslationTests opens a real local workspace under one Assistant interaction and reads it under a second. It compares the exact workspace ID and decoded file entries, checks independent Writer identity and verifies the loss of open selections at Actions service shutdown.
 
 ContainerFailureTests checks Bluetooth Home presentation with an expired call, a live call from another interaction and a stale presentation revision. The revision belongs to the presentation service.

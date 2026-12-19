@@ -104,14 +104,14 @@ func invalidHapticArgumentsNeverInvokeNativeEffect(_ arguments: [String: String]
     let call = FunctionRequest(
         actionPath: .init(domain: "Speech", module: "", function: "update"),
         parameters: [
-            "enabled": "true", "paused": "false", "revision": "2", "cue": "soft", "volume": "0.6",
+            "intent": "true", "ticket": UUID().uuidString, "cue": "soft", "volume": "0.6",
             "hapticStyle": "rigid", "hapticIntensity": "0.9",
         ])
     let input = FunctionInvocation(
         call: call, context: feedbackInput("playCue").context, executionID: UUID().uuidString,
         results: ActionReportStore())
-    try await SpeechListeningOperation.update(invocation: input) { enabled, paused, revision, configuration in
-        #expect(enabled && !paused && revision == 2)
+    try await SpeechListeningOperation.update(invocation: input) { enabled, ticket, configuration in
+        #expect(enabled == true && ticket.uuidString == call.parameters["ticket"])
         #expect(configuration.cue.cue == .soft && configuration.cue.volume == 0.6)
         #expect(configuration.haptic.style == .rigid && configuration.haptic.intensity == 0.9)
     }
@@ -127,9 +127,10 @@ func invalidHapticArgumentsNeverInvokeNativeEffect(_ arguments: [String: String]
 
 @Test(arguments: [
     ["cue": "unknown"], ["volume": "nan"], ["hapticStyle": "unknown"], ["hapticIntensity": "2"], ["unexpected": "x"],
+    ["revision": "2"], ["paused": "false"], ["ticket": "bad"], ["intent": "1"],
 ])
 func invalidListeningFeedbackDoesNotReachPolicyOrNativeEffects(_ invalid: [String: String]) async throws {
-    var arguments = ["enabled": "true", "paused": "false", "revision": "1"]
+    var arguments = ["intent": "true", "ticket": UUID().uuidString]
     arguments.merge(invalid) { _, new in new }
     let input = FunctionInvocation(
         call: .init(
@@ -137,7 +138,7 @@ func invalidListeningFeedbackDoesNotReachPolicyOrNativeEffects(_ invalid: [Strin
         context: feedbackInput("playCue").context, executionID: UUID().uuidString,
         results: ActionReportStore())
     await #expect(throws: ActionArguments.ValidationError.self) {
-        try await SpeechListeningOperation.update(invocation: input) { _, _, _, _ in
+        try await SpeechListeningOperation.update(invocation: input) { _, _, _ in
             Issue.record("Invalid arguments reached listening policy")
         }
     }

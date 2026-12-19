@@ -43,9 +43,10 @@ public struct ActionExecutionFeedback: Sendable {
 public protocol ActionExecutionManagement: Sendable {
     func finish(scope: ExecutionScope, source: ExecutionSource) async throws
     func cancel(scope: ExecutionScope, source: ExecutionSource) async
-    func cancel(sessionID: String) async
+    func retire(owners: Set<ExecutionOwner>) async
     /// Joins selected work and returns whether its native cleanup was confirmed.
-    @discardableResult func cancel(endpoint: String, incarnation: String, sessionID: String?) async -> Bool
+    @discardableResult func cancel(owner: ExecutionOwner) async -> Bool
+    @discardableResult func cancel(endpoint: String, incarnation: String) async -> Bool
     func finishBatchDelivery(_ batchID: String, owner: ExecutionOwner) async throws
     func executionSnapshot() async -> ActionExecutionSnapshot
     func lease(for owner: ExecutionOwner, resources: Set<ResourceID>) async -> ResourceLease?
@@ -54,7 +55,7 @@ public protocol ActionExecutionManagement: Sendable {
     func renewLease(_ lease: ResourceLease, owner: ExecutionOwner, duration: Duration) async throws -> ResourceLease
     func releaseLease(_ lease: ResourceLease, owner: ExecutionOwner) async throws
     func closeResources(endpoint: String, incarnation: String) async throws
-    func closeResources(sessionID: String) async throws
+    func closeResources(owners: Set<ExecutionOwner>) async throws
 }
 
 /// Actions-owned execution and the corresponding caller port.

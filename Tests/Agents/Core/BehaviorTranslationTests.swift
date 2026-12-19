@@ -38,9 +38,17 @@ import Testing
             context: context, executionID: UUID().uuidString, results: ActionReportStore())
     }
     _ = try await service.perform(invocation: invocation(first, "createWorkspace", ["title": "Browse"]))
-    let files = try await service.perform(invocation: invocation(first, "listFiles"))
-    #expect(try await service.perform(invocation: invocation(second, "listFiles")) == files)
-    #expect(await service.openWorkspaceIDs(editorID: id).count == 1)
+    func files(_ context: ActionExecutionContext) async throws -> [[String: String]] {
+        let response = try await service.perform(invocation: invocation(context, "listFiles"))
+        return try JSONDecoder().decode([[String: String]].self, from: Data(response.utf8))
+    }
+    let opened = await service.openWorkspaceIDs(editorID: id)
+    #expect(opened.count == 1)
+    let original = try await files(first)
+    #expect(original == [["path": "index.html", "bytes": "0"]])
+    let resumed = try await files(second)
+    #expect(resumed == original)
+    #expect(await service.openWorkspaceIDs(editorID: id) == opened)
     #expect(await service.openWorkspaceIDs(editorID: AgentTaskScope.writerEditorID).isEmpty)
     try await service.shutdown()
     #expect(await service.openWorkspaceIDs(editorID: id).isEmpty)
@@ -72,7 +80,7 @@ import Testing
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("boundary"),
         turn: turn)
-    let owner = ExecutionOwner(agent: .assistant, incarnation: UUID().uuidString, sessionID: input.sessionID)
+    let owner = ExecutionOwner(agent: .assistant, incarnation: UUID().uuidString)
     let call = ActionCall(
         actionPath: .init(domain: "Fixture", module: "Control", function: "move"),
         parameters: ["target": "2048"])

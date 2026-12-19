@@ -6,15 +6,13 @@
     import UI
 
     @MainActor public struct ActionsVoiceHost {
-        public let sessionID: String
         public let cancelReply: @MainActor () async throws -> Void
         public let adaptFailure: @Sendable (any Error) -> any Error
         public let detection: AudioDetectionConnections
         public init(
-            sessionID: String, cancelReply: @escaping @MainActor () async throws -> Void,
+            cancelReply: @escaping @MainActor () async throws -> Void,
             detection: AudioDetectionConnections, adaptFailure: @escaping @Sendable (any Error) -> any Error
         ) {
-            self.sessionID = sessionID
             self.cancelReply = cancelReply
             self.detection = detection
             self.adaptFailure = adaptFailure
@@ -53,7 +51,7 @@
             let lifecycle = VoiceSessionCoordinator(
                 runtime: VoiceSessionConnections(
                     endpoints: endpoints,
-                    interactionSessionID: host.sessionID, cancelReply: host.cancelReply,
+                    cancelReply: host.cancelReply,
                     adaptFailure: host.adaptFailure,
                     playbackSpectrum: { [island = island] values, active in
                         do { try island.spectrum(values, active: active, generation: island.generation) } catch {

@@ -398,13 +398,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apply the current listening revision and optional sound and haptic feedback."
+            "value": "Submit a listening gesture with optional sound and haptic feedback."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "应用当前版本的监听状态及可选的声音和触觉反馈。"
+            "value": "提交聆听手势，可附带声音和触觉反馈。"
           }
         }
       }

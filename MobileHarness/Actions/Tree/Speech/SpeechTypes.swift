@@ -8,6 +8,8 @@ extension SpeechActions {
         public let enabled: Bool
         public let paused: Bool
         public let revision: UInt64
+        package let committedAt = ContinuousClock.now
+        private enum CodingKeys: String, CodingKey { case enabled, paused, revision }
         public init(enabled: Bool, paused: Bool, revision: UInt64) {
             self.enabled = enabled
             self.paused = paused

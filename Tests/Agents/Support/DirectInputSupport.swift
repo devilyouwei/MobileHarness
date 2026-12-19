@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CoreVideo
 import Foundation
@@ -9,6 +8,7 @@ import OSLog
 import Testing
 import UI
 
+@testable import Actions
 @testable import Agents
 @testable import PlatformKit
 
@@ -319,7 +319,7 @@ extension SpeechPerceptionAgent {
             recognition: recognition, vad: vad, enhancement: enhancement,
             speechEnhancementEnabled: speechEnhancementEnabled, keywordSpotting: keywordSpotting,
             endpointConfirmation: endpointConfirmation, keywordDetection: keywordDetection,
-            sessionID: sessionID, interactionSessionID: interactionSessionID, mode: mode,
+            sessionID: sessionID, detectsKeywords: interactionSessionID != nil, mode: mode,
             residentListening: residentListening,
             microphoneInput: microphoneInput, microphoneSpectrum: microphoneSpectrum,
             microphoneObservation: microphoneObservation, keywordTestAudio: keywordTestAudio,
@@ -331,6 +331,18 @@ extension SpeechPerceptionAgent {
             policyPublicationFailure: policyPublicationFailure, context: context)
     }
 
+    /// Drive the installed Speech policy without starting hardware in PCM fixtures.
+    @discardableResult
+    func commitTestListening(_ enabled: Bool?, ticket: UUID? = nil) async throws -> SpeechActions.ListeningPolicy {
+        let runtime = await actions.nodes.runtime
+        let policy = try await runtime.commit(enabled, ticket: ticket)
+        await runtime.notify(policy, userInitiated: ticket != nil)
+        return policy
+    }
+    func revokeTestListening() async {
+        let runtime = await actions.nodes.runtime
+        if let policy = await runtime.retireListening() { await runtime.notify(policy, userInitiated: true) }
+    }
     func processMicrophone(_ frame: MicrophoneFrame, sessionID: String, captureGeneration: String) async throws {
         guard lifecycle == .running else { throw HarnessError.notRunning }
         do {

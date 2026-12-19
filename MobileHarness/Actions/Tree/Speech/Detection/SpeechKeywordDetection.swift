@@ -29,9 +29,9 @@ extension SpeechInputSession {
     func updateKeywordProbe(
         _ windows: [VoiceSegmentation.Window], capturedAt: ContinuousClock.Instant
     ) async {
-        guard lifecycle == .running, captureOpen, keywordDetectionEnabled, listeningPolicy.fullDuplex,
+        guard lifecycle == .running, captureOpen, keywordDetectionEnabled, fullDuplex,
             let keywordSpotting, let keywordLexicon, !keywordLexicon.phrases.isEmpty, let generation = vadGeneration,
-            interactionSessionID != nil
+            detectsKeywords
         else { return }
         for window in windows {
             let time = SpeechSignalClock.offset(at: capturedAt + .nanoseconds(window.offset * 62_500))
@@ -76,7 +76,7 @@ extension SpeechInputSession {
 
     private func publishKeywordIfReady() async {
         guard lifecycle == .running, captureOpen, var probe = keywordProbe, let match = probe.match, !probe.delivered,
-            probe.generation == vadGeneration, let turn = currentTurn, interactionSessionID != nil,
+            probe.generation == vadGeneration, let turn = currentTurn, detectsKeywords,
             let phrase = keywordLexicon?.phrase(for: match.result.label)
         else { return }
         probe.delivered = true
@@ -112,7 +112,7 @@ extension SpeechInputSession {
         _ profile: WakeNameProfile, windows: [VoiceSegmentation.Window],
         capturedAt: ContinuousClock.Instant
     ) async throws {
-        guard let generation = vadGeneration, interactionSessionID != nil, let keywordSpotting else { return }
+        guard let generation = vadGeneration, detectsKeywords, let keywordSpotting else { return }
         for window in windows {
             let start = SpeechSignalClock.offset(at: capturedAt + .nanoseconds(window.offset * 62_500))
             let end = start + .nanoseconds(window.pcm.count * 62_500)
@@ -127,7 +127,7 @@ extension SpeechInputSession {
                     continue
                 }
                 let keywords =
-                    keywordDetectionEnabled && listeningPolicy.fullDuplex
+                    keywordDetectionEnabled && fullDuplex
                     ? keywordLexicon?.keywords(threshold: keywordThreshold) ?? [] : []
                 guard let stream = try await SpeechAcousticSession.open(using: keywordSpotting, keywords: keywords)
                 else {

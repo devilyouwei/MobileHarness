@@ -229,7 +229,7 @@
                 connectionFacts: { [bluetooth] in try bluetooth.service.observeConnectionFacts() },
                 personPose: { [bluetooth] input in try await bluetooth.service.receivePersonPose(input) },
                 bindDeferredFailure: { [device] in device.deliverActionResult = $0 },
-                observeTranscript: { text, session in try presentation.observeTranscript(text, sessionID: session) },
+                observeTranscript: { text, turn in try presentation.observeTranscript(text, turnID: turn) },
                 output: { await presentation.output($0) },
                 speechEnhancementEnabled: { try await preferences.restoreSource().useSpeechEnhancement },
                 keywordDetection: { try await preferences.restoreSource().keywordDetection },

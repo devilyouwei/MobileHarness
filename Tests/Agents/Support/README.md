@@ -1,6 +1,6 @@
 # Support tests
 
-WorkflowCatalogFixture and ContainerExecutionFixtures install and verify only Actions declarations. Every required Tool must have an installed direct descriptor. Recording schedulers that copy handlers start their task Node explicitly. Assistant setup calls the real Node with the same owner credential used by the workflow.
+WorkflowCatalogFixture and ContainerExecutionFixtures install and verify only Actions declarations. Every required Tool must have an installed direct descriptor. FixtureExecutionEngine forwards interruption by handle and full retirement by handle set. Recording schedulers that copy handlers start their task Node explicitly. Assistant setup calls the real Node with the same owner credential used by the workflow.
 
 Agent lifecycle, role and evaluation tests use real interfaces and explicit fixtures to verify observable behavior, failures, cancellation and cleanup. Real models and devices require explicit opt-in.
 

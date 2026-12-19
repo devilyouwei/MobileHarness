@@ -7,9 +7,9 @@ public final class SpeechListener: Sendable {
 
     public func update(_ input: any FunctionInput) async throws {
         guard let listening else { throw SpeechActionError.listeningUnavailable }
-        try await SpeechListeningOperation.update(invocation: input) { enabled, paused, revision, feedback in
+        try await SpeechListeningOperation.update(invocation: input) { enabled, ticket, feedback in
             try await listening.updateListening(
-                enabled: enabled, paused: paused, revision: revision,
+                enabled: enabled, ticket: ticket,
                 feedback: feedback, invocation: input)
         }
     }
@@ -31,18 +31,16 @@ enum SpeechListeningOperation {
 
     public static func update(
         invocation: any FunctionInput,
-        using apply: @escaping @Sendable (Bool, Bool, UInt64, SpeechActions.ListeningFeedback) async throws -> Void
+        using apply: @escaping @Sendable (Bool?, UUID, SpeechActions.ListeningFeedback) async throws -> Void
     ) async throws {
         try Task.checkCancellation()
         let arguments = ActionArguments(invocation.call.parameters)
         try arguments.validateAllowedKeys([
-            "enabled", "paused", "revision", "cue", "volume", "hapticStyle", "hapticIntensity",
+            "intent", "ticket", "cue", "volume", "hapticStyle", "hapticIntensity",
         ])
-        let enabled = try arguments.requiredString("enabled", maximumUTF8Bytes: 5)
-        let paused = try arguments.requiredString("paused", maximumUTF8Bytes: 5)
-        let rawRevision = try arguments.requiredString("revision", maximumUTF8Bytes: 20)
-        guard ["true", "false"].contains(enabled), ["true", "false"].contains(paused),
-            let revision = UInt64(rawRevision), revision > 0
+        let intent = try arguments.requiredString("intent", maximumUTF8Bytes: 6)
+        let rawTicket = try arguments.requiredString("ticket", maximumUTF8Bytes: 36)
+        guard ["true", "false", "toggle"].contains(intent), let ticket = UUID(uuidString: rawTicket)
         else { throw ActionArguments.ValidationError.invalidValue("listening") }
         let cue: UIActions.Cue =
             invocation.call.parameters["cue"] == nil ? .wake : try arguments.requiredEnum("cue", as: UIActions.Cue.self)
@@ -58,11 +56,11 @@ enum SpeechListeningOperation {
         let feedback = try SpeechActions.ListeningFeedback(
             cue: UIActions.CueRequest(cue: cue, volume: volume),
             haptic: UIActions.HapticRequest(style: style, intensity: intensity))
-        try await apply(enabled == "true", paused == "true", revision, feedback)
+        try await apply(Bool(intent), ticket, feedback)
     }
 }
 
-// Public intent takes only an enabled flag. The perception owner supplies the policy revision.
+// Public intent takes only an enabled flag. Only Speech assigns the committed revision.
 extension SpeechListeningOperation {
     public static func setListening(
         invocation: any FunctionInput, using listening: any SpeechListeningCapability

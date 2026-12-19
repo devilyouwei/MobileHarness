@@ -19,7 +19,7 @@ public struct ResourceLease: Equatable, Sendable {
     }
 }
 
-/// Bound by AgentOutputRouter to an Agent instance/session, never reconstructed from model arguments.
+/// Bound by a host to one execution handle. Never reconstructed from model arguments.
 public struct ResourceControl: Sendable {
     public let acquire: @Sendable (Set<ResourceID>, Duration) async throws -> ResourceLease
     public let renew: @Sendable (ResourceLease, Duration) async throws -> ResourceLease

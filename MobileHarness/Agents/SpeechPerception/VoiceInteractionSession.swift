@@ -107,7 +107,6 @@
             let state = home.conversation
             let native = try runtime.business.makeVoice(
                 AgentVoiceHost(
-                    sessionID: runtime.interactionSessionID,
                     cancelReply: runtime.voiceDependencies.cancelReply,
                     detection: AudioDetectionAgentSession.connections(
                         resources: resources,

@@ -586,7 +586,10 @@ public final class SpeechWakeNameNode: Sendable {
     }
 
     /// This directory is private to the voice host. A reader cannot acquire editor authority from a key.
-    @MainActor package func client(editorSession: String? = nil) throws -> NodeClient<Requests> {
+    @MainActor package func client() throws -> NodeClient<Requests> { try makeClient(editing: false) }
+    @MainActor package func editorClient() throws -> NodeClient<Requests> { try makeClient(editing: true) }
+
+    @MainActor private func makeClient(editing: Bool) throws -> NodeClient<Requests> {
         let states = nodeStates.map { state in
             state.observing(state.declaration.path == Requests.States.profile.path ? profileChanges : timeoutChanges)
         }
@@ -599,10 +602,10 @@ public final class SpeechWakeNameNode: Sendable {
             directory: directory, validate: {},
             attach: { try registry.observe([$0], in: directory) },
             invoke: { request, output in
-                guard let editorSession, !editorSession.isEmpty else { throw ActionHostError.unauthorized }
+                guard editing else { throw ActionHostError.unauthorized }
                 try Task.checkCancellation()
                 let context = ActionExecutionContext(
-                    source: "settings", sessionID: editorSession, inputID: UUID().uuidString)
+                    source: "settings", inputID: UUID().uuidString)
                 let invocation = FunctionInvocation(
                     call: request, context: context, executionID: UUID().uuidString,
                     results: output)

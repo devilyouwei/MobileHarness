@@ -8,6 +8,7 @@ public enum WorkspaceAccess: Sendable, Equatable {
 /// Caller-projected presentation identity used by individual handlers.
 public struct ActionExecutionContext: Equatable, Sendable {
     public let source: String
+    /// Transitional metadata for native requests and diagnostics. Never an execution key.
     public let sessionID: String
     public let inputID: String
     public let sequence: UInt64
@@ -19,7 +20,7 @@ public struct ActionExecutionContext: Equatable, Sendable {
     public let workspaceAccess: WorkspaceAccess?
     public let workspaceEditorID: String?
     public init(
-        source: String, sessionID: String, inputID: String, sequence: UInt64 = 0, correlationID: String? = nil,
+        source: String, sessionID: String = "", inputID: String, sequence: UInt64 = 0, correlationID: String? = nil,
         ordinal: UInt64? = nil, replyRequestID: String? = nil, replyGroupID: String? = nil,
         delegationID: String? = nil, workspaceEditorID: String? = nil, workspaceAccess: WorkspaceAccess? = nil
     ) {

@@ -47,14 +47,15 @@ package actor SpeechSynthesisQueue {
     struct Grant: Sendable {
         let queue: SpeechSynthesisQueue
         let generation: UUID
+        let scope: InputScope
     }
 
     func client(_ scope: InputScope) throws -> NodeClient<Speech.Synthesis> {
         guard !closed, let binding else { throw SpeechQueueError.notRunning }
         return binding.events.client(
             Speech.Synthesis.self,
-            context: .init(source: source, sessionID: scope.session, inputID: scope.input),
-            grant: Grant(queue: self, generation: binding.id))
+            context: .init(source: source, inputID: scope.input),
+            grant: Grant(queue: self, generation: binding.id, scope: scope))
     }
 
     package struct Snapshot: Sendable {
@@ -68,16 +69,15 @@ package actor SpeechSynthesisQueue {
         let locale: String
         let input: InputScope
         let binding: SpeechReplySession
-        var identity: SynthesisIdentity { .init(audioID: id, sessionID: input.session, inputID: input.input) }
+        var identity: SynthesisIdentity { .init(audioID: id, inputID: input.input) }
         var events: SpeechSynthesisNode { binding.events.synthesis }
     }
-    package struct InputScope: Hashable, Sendable {
-        let session: String
+    /// Held by admissions, jobs and native playback. Equal caller input IDs need not share a grant.
+    package final class InputScope: Hashable, Sendable {
         let input: String
-        package init(session: String, input: String) {
-            self.session = session
-            self.input = input
-        }
+        package init(input: String) { self.input = input }
+        package static func == (lhs: InputScope, rhs: InputScope) -> Bool { lhs === rhs }
+        package func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
     }
     private var binding: SpeechReplySession?
     private var closed = false
@@ -101,15 +101,16 @@ package actor SpeechSynthesisQueue {
             installed: binding != nil, queued: pending.count,
             processed: processed)
     }
-    package func preparePlayback(execution: String, cachedID: String?, session: String, input: String) throws {
-        let scope = InputScope(session: session, input: input)
-        guard !closed, binding != nil, cancellingInputs[scope] == nil, nativePlayback[execution] == nil else {
-            throw CancellationError()
-        }
+    package func preparePlayback(execution: String, cachedID: String?, input: String) throws {
+        guard !closed, let binding, nativePlayback[execution] == nil else { throw CancellationError() }
+        let scope: InputScope
         if let cachedID {
-            guard let job = handles[cachedID], job.binding.id == binding?.id, job.input == scope else {
-                throw CancellationError()
-            }
+            guard let job = handles[cachedID], job.binding.id == binding.id, job.input.input == input,
+                cancellingInputs[job.input] == nil
+            else { throw CancellationError() }
+            scope = job.input
+        } else {
+            scope = InputScope(input: input)
         }
         guard nativePlayback.count < SpeechBufferLimits.streams else { throw SpeechQueueError.queueFull }
         nativePlayback[execution] = scope
@@ -124,10 +125,8 @@ package actor SpeechSynthesisQueue {
         }
         await refreshIsland()
     }
-    package func isPlaying(sessionID: String) async -> Bool? {
-        guard !closed, binding != nil else { return nil }
-        guard let playing else { return false }
-        return nativePlayback[playing]?.session == sessionID
+    package func playback() -> (installed: Bool, scope: InputScope?) {
+        (!closed && binding != nil, playing.flatMap { nativePlayback[$0] })
     }
     private func refreshIsland() async {
         await present(closed || binding == nil ? .idle : playing != nil ? .playing : active != nil ? .producing : .idle)
@@ -181,7 +180,7 @@ package actor SpeechSynthesisQueue {
         }
     }
     private func owner(_ input: InputScope) -> AudioCache.Owner {
-        .init(source: source, session: input.session, input: input.input)
+        .init(source: source, input: input.input)
     }
     private func admit(_ job: Job) async throws -> String {
         try Task.checkCancellation()
@@ -210,6 +209,7 @@ package actor SpeechSynthesisQueue {
     package func cancel(audioID: String, input: InputScope, generation: UUID? = nil) async throws {
         if let generation, generation != binding?.id { throw ActionHostError.scopeClosed }
         guard let binding else { throw SpeechQueueError.notRunning }
+        if let job = handles[audioID], job.input !== input { throw AudioCacheError.forbidden }
         try await binding.store.cancel(audioID, owner: owner(input))
     }
     func cancel(input: InputScope, generation: UUID?) async throws {
@@ -286,7 +286,8 @@ package actor SpeechSynthesisQueue {
             try Task.checkCancellation()
             let audio = try await job.binding.store.begin(job.id)
             let request = try SpeechSynthesisRequest(
-                text: job.text, locale: job.locale, context: .init(requestID: job.id, scopeID: job.input.session))
+                text: job.text, locale: job.locale,
+                context: .init(requestID: job.id, scopeID: job.binding.id.uuidString))
             try await SpeechFrameProducer.synthesize(request, using: job.binding.synthesis) { frame in
                 let first = try await audio.append(
                     .init(

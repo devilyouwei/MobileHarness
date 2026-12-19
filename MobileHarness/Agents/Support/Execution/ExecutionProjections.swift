@@ -114,8 +114,8 @@ extension ScheduledAction {
 
 }
 extension ActionExecutionManagement {
-    @discardableResult public func cancel(agent: AgentID, incarnation: String, sessionID: String? = nil) async -> Bool {
-        await cancel(endpoint: agent.rawValue, incarnation: incarnation, sessionID: sessionID)
+    @discardableResult public func cancel(agent: AgentID, incarnation: String) async -> Bool {
+        await cancel(endpoint: agent.rawValue, incarnation: incarnation)
     }
     public func closeResources(agent: AgentID, incarnation: String) async throws {
         try await closeResources(endpoint: agent.rawValue, incarnation: incarnation)

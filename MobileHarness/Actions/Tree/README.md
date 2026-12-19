@@ -25,7 +25,7 @@ System ("")
 
 | Command | Observable effect |
 | --- | --- |
-| `load` / `unload` | Update the registered owner’s selection. Its next request in any session sees the change. Loading includes ancestors and required children. A module opens its direct actions, and an exact Action path selects that leaf. Load returns an operation/path receipt. Unload releases the named dynamic selection and completes without a value. Pass `recursive="true"` to also release descendant selections. By default other loads continue to expose their members and ancestor headings. |
+| `load` / `unload` | Update the registered owner’s selection. Every handle for that owner sees the committed change on its next request. Loading includes ancestors and required children. A module opens its direct actions, and an exact Action path selects that leaf. Load returns an operation/path receipt. Unload releases the named dynamic selection and completes without a value. Pass `recursive="true"` to also release descendant selections. By default other loads continue to expose their members and ancestor headings. |
 | `set` / `unset` | Set or remove a string in the root’s `GlobalState` map. All agents and sessions in one installation share the map. Scheduled and direct calls return the operation and key on success. |
 | `wait` | Delay or join scheduled work on the current source. The [execution scheduler](../Support/Shell/README.md) owns ordering, cancellation and settlement. |
 | `send` | Deliver text to a peer Agent through the injected messaging port. This Action is present only when the host binds that port; Gateway remains the peer transport. |
@@ -42,7 +42,7 @@ SystemActions validates keys of 1–64 UTF-8 bytes, values up to 1,024 UTF-8 byt
 
 ## Instance authoring pattern
 
-Use this Node as the root example: constructor-injected services, computed State properties, instance Action methods and private lifecycle/helpers. @Node collects the annotated members into nodeFunctions, nodeStates and the static declaration inventory. Do not write per-Action Function properties or manual State encoders. Source callbacks use Self.method; generated code captures the owning instance. Session lifetime and scheduling selection belong to the app entry. The empty path and the session-command port are specific to System; child apps use their own stable paths and injected business services.
+Use this Node as the root example: constructor-injected services, computed State properties, instance Action methods and private lifecycle/helpers. @Node collects the annotated members into nodeFunctions, nodeStates and the static declaration inventory. Do not write per-Action Function properties or manual State encoders. Source callbacks use Self.method; generated code captures the owning instance. System validates changes through the optional ChannelPrompt for this invocation. The empty path belongs to System. Child Apps use their own stable paths and injected business services.
 
 ## App capability tree
 

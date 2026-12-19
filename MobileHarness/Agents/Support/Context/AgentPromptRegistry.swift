@@ -6,7 +6,7 @@ import Synchronization
 
 /// Sessions retain revocable handles. Actions owns each registered type’s selection.
 public final class AgentPromptRegistry: Sendable {
-    private typealias SessionError = PromptTree.SessionError
+    private typealias HandleError = PromptTree.HandleError
     let capabilities: CapabilityTree
 
     static let maximumSessions = 64
@@ -22,9 +22,9 @@ public final class AgentPromptRegistry: Sendable {
 
     public func open(session: String) throws {
         try registry.withLock { value in
-            guard !value.closed else { throw SessionError.closed }
+            guard !value.closed else { throw HandleError.closed }
             if value.handles[session] != nil { return }
-            guard value.handles.count < Self.maximumSessions else { throw SessionError.capacityExceeded }
+            guard value.handles.count < Self.maximumSessions else { throw HandleError.capacityExceeded }
             value.handles[session] = [:]
         }
     }
@@ -49,7 +49,7 @@ public final class AgentPromptRegistry: Sendable {
         session: String, role: String, configuration: PromptTree.Configuration, credential: OwnerCredential? = nil
     ) throws -> PromptTree {
         try registry.withLock { value in
-            guard !value.closed, value.handles[session] != nil else { throw SessionError.closed }
+            guard !value.closed, value.handles[session] != nil else { throw HandleError.closed }
             let language = AgentPrompts.language
             let previous = value.handles[session]?[role]
             if let previous, previous.configuration == configuration, previous.credential === credential,
@@ -59,11 +59,11 @@ public final class AgentPromptRegistry: Sendable {
                 return previous
             }
             guard previous != nil || (value.handles[session]?.count ?? 0) < Self.maximumRolesPerSession else {
-                throw SessionError.capacityExceeded
+                throw HandleError.capacityExceeded
             }
             let next = try PromptTree(
                 tree: capabilities, configuration: configuration,
-                session: session, role: role, language: language, credential: credential,
+                language: language, credential: credential,
                 restoring: previous)
             try next.localize(language)
             previous?.close()
@@ -74,18 +74,20 @@ public final class AgentPromptRegistry: Sendable {
 
     func existing(_ session: String, _ role: String) throws -> PromptTree {
         try registry.withLock { value in
-            guard !value.closed, value.handles[session] != nil else { throw SessionError.closed }
-            guard let tree = value.handles[session]?[role] else { throw SessionError.missing }
-            guard tree.isCurrent else { throw SessionError.closed }
+            guard !value.closed, value.handles[session] != nil else { throw HandleError.closed }
+            guard let tree = value.handles[session]?[role] else { throw HandleError.missing }
+            guard tree.isCurrent else { throw HandleError.closed }
             return tree
         }
     }
 
-    private func publisher(of publication: PromptTree.Publication) -> PromptTree? {
+    private func publisher(of publication: PromptTree.Publication) -> (tree: PromptTree, role: String)? {
         guard let tree = publication.origin else { return nil }
         return registry.withLock { value in
-            guard value.handles[tree.session]?[tree.role] === tree else { return nil }
-            return tree
+            for roles in value.handles.values {
+                if let role = roles.first(where: { $0.value === tree })?.key { return (tree, role) }
+            }
+            return nil
         }
     }
 
@@ -102,8 +104,8 @@ public final class AgentPromptRegistry: Sendable {
     @MainActor public func snapshot(of publication: PromptTree.Publication)
         async throws -> ActionCapabilitySnapshot
     {
-        guard let tree = publisher(of: publication) else { throw SessionError.closed }
-        return try await Self.withEditor(role: tree.role) { try await tree.snapshot(of: publication) }
+        guard let (tree, role) = publisher(of: publication) else { throw HandleError.closed }
+        return try await Self.withEditor(role: role) { try await tree.snapshot(of: publication) }
     }
 
     /// Travel with the original XML output so earlier System commands have already committed.
@@ -112,9 +114,9 @@ public final class AgentPromptRegistry: Sendable {
         let publicationID: UUID
         let action: ActionIdentifier
 
-        func apply(owner: ExecutionOwner, grants: CapabilityRegistry) throws {
-            guard let registry else { throw PromptTree.SessionError.closed }
-            let tree = try registry.existing(owner.sessionID, owner.endpoint)
+        func apply(session: String, role: String, grants: CapabilityRegistry) throws {
+            guard let registry else { throw PromptTree.HandleError.closed }
+            let tree = try registry.existing(session, role)
             try tree.modelAccess(action, publicationID: publicationID) { view in
                 _ = try CapabilityRegistry(view: view, grants: grants)
             }
@@ -128,7 +130,7 @@ public final class AgentPromptRegistry: Sendable {
         let request = call.functionRequest
         guard call.scope != .end, manifest.action(at: request.actionPath) != nil,
             (try? manifest.verify(request, scope: call.scope)) != nil,
-            let tree = publisher(of: publication)
+            let tree = publisher(of: publication)?.tree
         else { return false }
         return tree.record(request.actionPath, publication: publication)
     }

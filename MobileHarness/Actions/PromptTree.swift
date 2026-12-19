@@ -19,7 +19,7 @@ extension Node where N == System {
 /// A revocable handle over an owner's selection. Anonymous handles have independent selections.
 public final class PromptTree: Sendable {
     public typealias Configuration = PromptSelection.Configuration
-    public enum SessionError: Error, Equatable, Sendable { case closed, capacityExceeded, missing }
+    public enum HandleError: Error, Equatable, Sendable { case closed, capacityExceeded, missing }
 
     public struct Publication: Sendable {
         package fileprivate(set) weak var origin: PromptTree?
@@ -34,23 +34,19 @@ public final class PromptTree: Sendable {
 
     public let configuration: Configuration
     private let tree: CapabilityTree
-    package let session: String
-    package let role: String
     private typealias State = PromptStateCell.State
     package var credential: OwnerCredential? { store.credential }
     private let store: PromptStateCell.Access
     private let configurationID: UUID
-    private let handleID = UUID()
+    package let handleID = UUID()
     private let closed = Mutex(false)
     public var revision: UInt64 { (try? access { $0.revision }) ?? 0 }
 
     package init(
-        tree: CapabilityTree, configuration: Configuration?, session: String = "", role: String = "",
+        tree: CapabilityTree, configuration: Configuration?,
         language: String = "en", credential: OwnerCredential? = nil, restoring previous: PromptTree? = nil
     ) throws {
         self.tree = tree
-        self.session = session
-        self.role = role
         store = try PromptStateCell.Access(directory: tree.directory, key: System.States.prompt, credential: credential)
         try tree.requireLive()
         let prior =
@@ -78,38 +74,31 @@ public final class PromptTree: Sendable {
         try tree.requireLive()
         return try store.withState { stored in
             guard !closed.withLock({ $0 }), var current = stored, current.configurationID == configurationID
-            else { throw SessionError.closed }
+            else { throw HandleError.closed }
             let result = try body(&current)
-            guard !closed.withLock({ $0 }) else { throw SessionError.closed }
+            guard !closed.withLock({ $0 }) else { throw HandleError.closed }
             stored = current
             return result
         }
     }
 
-    package func sessionPolicy(
+    package func channelPrompt(
         validateCandidate: @escaping @Sendable (ActionCapabilityView) throws -> Void
-    ) -> ChannelSession {
-        ChannelSession(
-            directory: tree.directory,
-            validate: { [weak self] owner, credential in
-                guard let self else { throw SessionError.closed }
+    ) -> ChannelPrompt {
+        ChannelPrompt(
+            directory: tree.directory, handleID: handleID,
+            validate: { [weak self] credential in
+                guard let self else { throw HandleError.closed }
                 guard self.credential === credential else { throw NodeError.staleReference }
-                try self.validate(owner: owner)
+                try self.access { _ in }
             },
             validateSelection: { [weak self] generation, view in
                 guard let self, self.configurationID == generation, !self.closed.withLock({ $0 }) else {
-                    throw SessionError.closed
+                    throw HandleError.closed
                 }
                 try validateCandidate(view)
-                guard !self.closed.withLock({ $0 }) else { throw SessionError.closed }
+                guard !self.closed.withLock({ $0 }) else { throw HandleError.closed }
             })
-    }
-
-    func validate(owner: ExecutionOwner) throws {
-        guard role.isEmpty || role == owner.endpoint,
-            session.isEmpty || session == owner.sessionID
-        else { throw ActionExecutionError.invalidInvocation }
-        try access { _ in }
     }
 
     package func localize(_ language: String) throws {
@@ -185,14 +174,14 @@ public final class PromptTree: Sendable {
     @MainActor package func snapshot(of publication: Publication) async throws
         -> ActionCapabilitySnapshot
     {
-        guard publication.origin === self else { throw SessionError.closed }
-        try access { guard $0.generation == publication.generation else { throw SessionError.closed } }
+        guard publication.origin === self else { throw HandleError.closed }
+        try access { guard $0.generation == publication.generation else { throw HandleError.closed } }
         let directory = tree.directory
         let result = try await directory.snapshot(
             publication.selection, view: publication.view, language: publication.language,
             credential: credential)
         try access { state in
-            guard state.generation == publication.generation else { throw SessionError.closed }
+            guard state.generation == publication.generation else { throw HandleError.closed }
             if let token = publication.measurement, state.measurement == token {
                 state.selection.sampledStateBytes = result.prompt.sampledStateBytes
             }

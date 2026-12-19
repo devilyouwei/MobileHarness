@@ -466,14 +466,11 @@ private func endpointInvocation(source: String, session: String)
     private(set) var plays = 0
     private(set) var captions = 0
     private(set) var listening: [Bool] = []
-    func listeningPolicy() -> SpeechActions.ListeningPolicy {
-        .init(enabled: listening.last ?? false, paused: false, revision: UInt64(listening.count))
-    }
-    func setListening(enabled: Bool, invocation: any FunctionInput) throws { listening.append(enabled) }
-    func updateListening(
-        enabled: Bool, paused: Bool, revision: UInt64, feedback: SpeechActions.ListeningFeedback,
+    func requireListeningStart() throws {}
+    func applyListening(
+        _ policy: SpeechActions.ListeningPolicy, userInitiated: Bool, feedback: SpeechActions.ListeningFeedback,
         invocation: any FunctionInput
-    ) async throws {}
+    ) async throws { listening.append(policy.enabled) }
     func playCue(_ request: UIActions.CueRequest, invocation: any FunctionInput) async throws {}
     func vibrate(_ request: UIActions.HapticRequest, invocation: any FunctionInput) async throws {}
     func setVolume(_ volume: Double) { volumes.append(volume) }
@@ -487,7 +484,7 @@ private func endpointInvocation(source: String, session: String)
     func presentExpression(_ emotion: UIActions.Emotion, invocation: any FunctionInput) async throws {}
     func restoreExpression(invocation: any FunctionInput) async throws {}
     func setExpression(_ emotion: UIActions.Emotion, invocation: any FunctionInput) throws {}
-    func observeTranscript(_ text: String, sessionID: String) {}
+    func observeTranscript(_ text: String, turnID: String) {}
     func show(_ envelope: ActionOutputObservation) async {}
 }
 
@@ -567,9 +564,9 @@ func sharedSpeechGatePreservesListeningAcrossSessions() async throws {
     try host.start()
     let shell = try host.shell
     let first = try await shell.register(
-        owner: .init(endpoint: "assistant", incarnation: "one", sessionID: "root"))
+        owner: .init(endpoint: "assistant", incarnation: "one"))
     let second = try await shell.register(
-        owner: .init(endpoint: "writer", incarnation: "two", sessionID: "other"))
+        owner: .init(endpoint: "writer", incarnation: "two"))
     let node = try host.root.node(Speech.self)
     let listening = Speech.States.listening
     #expect(try await !second.read(listening).enabled)
@@ -586,11 +583,46 @@ func sharedSpeechGatePreservesListeningAcrossSessions() async throws {
     try await node.call(Speech.setListening(enabled: false))
     #expect(try await !second.read(listening).enabled)
     let replacement = try await shell.register(
-        owner: .init(endpoint: "assistant", incarnation: "three", sessionID: "new"))
+        owner: .init(endpoint: "assistant", incarnation: "three"))
     let next = try await replacement.start(roundID: "replacement")
     try await next.push(Speech.setListening(enabled: true)).wait()
     #expect(try await next.end().results().status == .succeeded)
     #expect(voice.listening == [true, false, true])
+    try await host.stop()
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
+func speechListeningSurvivesRebindingAndReportsHoldsWithoutGrantingCapture() async throws {
+    let endpoint = SpeechExecutionEndpoint()
+    let original = EndpointVoiceFixture()
+    try endpoint.bind(original)
+    let host = ActionsContainer()
+    let app = SpeechActionApp(listener: SpeechListener(listening: endpoint), events: endpoint.events)
+    try host.configure(BehaviorAssembly(capabilityModules: [app]))
+    try host.configureExecution(resources: [])
+    try host.start()
+    let node = try host.root.node(Speech.self)
+    let events = try node.listen(Speech.Events.listeningChanged)
+    try await node.call(Speech.setListening(enabled: true))
+    endpoint.unbind(original)
+    #expect(try await node.read(Speech.States.listening).enabled)
+    let replacement = EndpointVoiceFixture()
+    try endpoint.bind(replacement)
+    #expect(replacement.listening.isEmpty)
+    #expect(try await !node.read(Speech.States.status).capturing)
+    endpoint.events.runtime.hold(true)
+    endpoint.events.runtime.hold(true)
+    let held = try await node.read(Speech.States.listening)
+    #expect(held.enabled && held.paused && held.revision == 1)
+    endpoint.events.runtime.hold(false)
+    try await node.call(Speech.setListening(enabled: false))
+    endpoint.events.runtime.hold(true)
+    events.cancel()
+    var transitions: [SpeechActions.ListeningPolicy] = []
+    for try await value in events { transitions.append(value) }
+    #expect(transitions.map(\.revision) == [1, 1, 1, 2])
+    #expect(transitions.map(\.paused) == [false, true, false, false])
+    #expect(replacement.listening == [false])
     try await host.stop()
 }
 

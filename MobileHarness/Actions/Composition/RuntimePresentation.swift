@@ -95,8 +95,8 @@ public final class RuntimePresentation: ExpressionPresentationCapability, Avatar
     public func present(_ value: PoseOverlay, invocation: any FunctionInput) async throws {
         try await pose.present(value, invocation: invocation)
     }
-    public func observeTranscript(_ text: String, sessionID: String) throws {
-        try avatar.observeTranscript(text, sessionID: sessionID)
+    public func observeTranscript(_ text: String, turnID: String) throws {
+        try avatar.observeTranscript(text, turnID: turnID)
     }
     public func output(_ observation: ActionOutputObservation) async { await avatar.output(observation) }
 }

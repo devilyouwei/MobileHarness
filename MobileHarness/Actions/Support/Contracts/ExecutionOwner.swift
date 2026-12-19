@@ -1,14 +1,16 @@
 import Foundation
 
-/// Transport-bound endpoint incarnation and session. Carries no role or permission semantics.
+/// A fresh Actions operation for one producer. Copy the handle to join the same work.
+/// It grants no State permissions. The host retains its own correlation independently.
 public struct ExecutionOwner: Codable, Hashable, Sendable {
     public let endpoint: String
     public let incarnation: String
-    public let sessionID: String
-    public init(endpoint: String, incarnation: String, sessionID: String) {
+    private let operation: UUID
+
+    public init(endpoint: String, incarnation: String) {
         self.endpoint = endpoint
         self.incarnation = incarnation
-        self.sessionID = sessionID
+        operation = UUID()
     }
 }
 public enum ActionFeedback: Sendable { case none, terminal }

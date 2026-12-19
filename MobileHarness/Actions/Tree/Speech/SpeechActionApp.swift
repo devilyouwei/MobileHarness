@@ -58,10 +58,62 @@ final class SpeechRuntime: Sendable {
         weak var input: SpeechInputSession?
         weak var output: SpeechSynthesisQueue?
         var inputSource: String?
-        var session: String?
+        var ticket = UUID()
+        var recognitionTurn: String?
+        var listening = SpeechActions.ListeningPolicy(enabled: false, paused: false, revision: 0)
         var status = SpeechStatus()
     }
     let bindings = Mutex(Bindings())
+    var listening: SpeechActions.ListeningPolicy { bindings.withLock { $0.listening } }
+
+    /// A native stop invalidates pending gestures even before capture starts.
+    @MainActor func retireListening() -> SpeechActions.ListeningPolicy? {
+        let (root, policy) = bindings.withLock { state -> (SpeechActionApp?, SpeechActions.ListeningPolicy?) in
+            state.ticket = UUID()
+            state.recognitionTurn = nil
+            guard state.listening.enabled else { return (nil, nil) }
+            state.listening = .init(enabled: false, paused: false, revision: state.listening.revision + 1)
+            return (state.root, state.listening)
+        }
+        if let policy { root?.applied(policy) }
+        return policy
+    }
+
+    @MainActor func commit(_ enabled: Bool?, ticket: UUID? = nil) throws -> SpeechActions.ListeningPolicy {
+        let (root, policy) = try bindings.withLock { state in
+            if let ticket {
+                guard state.ticket == ticket, state.input != nil else { throw ActionHostError.scopeClosed }
+            } else {
+                state.ticket = UUID()
+            }
+            let old = state.listening
+            let intent = enabled ?? !old.enabled
+            let next = SpeechActions.ListeningPolicy(
+                enabled: intent, paused: intent && old.paused,
+                revision: old.revision + 1)
+            state.listening = next
+            return (state.root, next)
+        }
+        root?.applied(policy)
+        return policy
+    }
+
+    func notify(_ policy: SpeechActions.ListeningPolicy?, userInitiated: Bool) async {
+        guard let policy else { return }
+        let target = bindings.withLock { $0.listening.revision == policy.revision ? $0.input : nil }
+        await target?.listeningChanged(policy, userInitiated: userInitiated)
+    }
+
+    @MainActor func hold(_ paused: Bool) {
+        let change = bindings.withLock { state -> (SpeechActionApp?, SpeechActions.ListeningPolicy)? in
+            let old = state.listening
+            guard old.enabled, old.paused != paused else { return nil }
+            state.listening = .init(enabled: true, paused: paused, revision: old.revision)
+            return (state.root, state.listening)
+        }
+        if let (root, policy) = change { root?.applied(policy) }
+    }
+
     var status: SpeechStatus { bindings.withLock { $0.status } }
     func update(_ change: (inout SpeechStatus) -> Void) {
         let publication = bindings.withLock { value -> (SpeechActionApp, SpeechStatus)? in
@@ -72,14 +124,19 @@ final class SpeechRuntime: Sendable {
         }
         if let (root, value) = publication { root.publish(value) }
     }
+    func recordingInput(_ invocation: any FunctionInput, fileID: UUID) throws -> SpeechInputSession {
+        try bindings.withLock {
+            guard invocation.context.source == $0.inputSource, let input = $0.input,
+                let access = invocation.attachment as? SpeechRecordingAccess, access.fileID == fileID
+            else { throw ActionHostError.unauthorized }
+            return input
+        }
+    }
     func input(_ invocation: any FunctionInput) throws -> SpeechInputSession {
         try bindings.withLock {
             guard invocation.context.source == $0.inputSource,
-                invocation.context.sessionID == $0.session, let session = $0.input
+                let session = $0.input, invocation.attachment as? SpeechInputSession === session
             else { throw ActionHostError.unauthorized }
-            if let grant = invocation.attachment as? SpeechInputSession, grant !== session {
-                throw ActionHostError.scopeClosed
-            }
             return session
         }
     }
@@ -177,7 +234,7 @@ public final class SpeechActionApp: CapabilityModule, CompiledActionApp {
     @Action(
         name: "update", native: true,
         parameters: [
-            .init("enabled", type: .boolean), .init("paused", type: .boolean), .init("revision"),
+            .init("intent"), .init("ticket"),
             .init("cue", required: false), .init("volume", type: .number, required: false),
             .init("hapticStyle", required: false), .init("hapticIntensity", type: .number, required: false),
         ], timeout: .seconds(90))

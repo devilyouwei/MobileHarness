@@ -7,17 +7,20 @@ import Synchronization
 public actor ChannelScheduler {
     private enum CancellationSelection: Hashable {
         case scope(SchedulingKey)
-        case session(String)
-        case endpoint(String, incarnation: String, session: String?)
+        case owners(Set<ExecutionOwner>)
+        case endpoint(String, incarnation: String)
         case all
 
-        func matches(_ key: SchedulingKey, session: String, incarnation: String?) -> Bool {
+        func matches(_ key: SchedulingKey) -> Bool {
             switch self {
-            case .scope(let selected): key == selected
-            case .session(let selected): session == selected
-            case .endpoint(let endpoint, let identity, let selected):
-                key.source.name == endpoint && incarnation == identity && (selected == nil || session == selected)
-            case .all: true
+            case .scope(let selected): return key == selected
+            case .owners(let owners):
+                guard case .endpoint(let owner) = key.source else { return false }
+                return owners.contains(owner)
+            case .endpoint(let endpoint, let incarnation):
+                guard case .endpoint(let owner) = key.source else { return false }
+                return owner.endpoint == endpoint && owner.incarnation == incarnation
+            case .all: return true
             }
         }
     }
@@ -56,7 +59,7 @@ public actor ChannelScheduler {
     var disposals: [UUID: Task<Void, Never>] = [:]
     private var phaseSequence: UInt64 = 0
     private var preparationCount = 0
-    private var preparingRoots: [SourceIdentity: Int] = [:]
+    private var preparingRoots: [ExecutionSource: Int] = [:]
     private var admissionWork: [UUID: (ScheduledAction, Task<String, any Error>)] = [:]
     private var closingSelections: [CancellationSelection: Int] = [:]
     private(set) var isShutdown = false
@@ -131,7 +134,7 @@ public actor ChannelScheduler {
         try roots.withLock { pool in
             guard !pool.closed else { throw ActionSchedulingError.shutdown }
             guard
-                [owner.endpoint, owner.incarnation, owner.sessionID].allSatisfy({ !$0.isEmpty && $0.utf8.count <= 128 })
+                [owner.endpoint, owner.incarnation].allSatisfy({ !$0.isEmpty && $0.utf8.count <= 128 })
             else { throw ActionExecutionError.invalidInvocation }
             if let registration = pool.registrations[owner] {
                 guard registration.retiring == 0 else { throw ActionSchedulingError.rootChannelUnavailable }
@@ -193,7 +196,7 @@ public actor ChannelScheduler {
     public func enqueue(invocation submitted: ScheduledAction) async throws -> String {
         try checkOpen()
         try checkRoot(submitted)
-        guard !isClosing(SchedulingKey(submitted), session: submitted.envelope.sessionID, owner: submitted.owner)
+        guard !isClosing(SchedulingKey(submitted))
         else {
             submitted.admissionTicket.revoke()
             throw CancellationError()
@@ -212,8 +215,8 @@ public actor ChannelScheduler {
         }
     }
 
-    private func isClosing(_ key: SchedulingKey, session: String, owner: ExecutionOwner?) -> Bool {
-        closingSelections.keys.contains { $0.matches(key, session: session, incarnation: owner?.incarnation) }
+    private func isClosing(_ key: SchedulingKey) -> Bool {
+        closingSelections.keys.contains { $0.matches(key) }
     }
 
     private func checkOpen() throws {
@@ -225,21 +228,16 @@ public actor ChannelScheduler {
     private func state(for request: ScheduledAction) throws -> ScopeState {
         try checkOpen()
         let key = SchedulingKey(request)
-        guard !isClosing(key, session: request.envelope.sessionID, owner: request.owner) else {
+        guard !isClosing(key) else {
             throw CancellationError()
         }
         if let state = scopes[key] {
-            guard state.sessionID == request.envelope.sessionID else {
-                throw ActionSchedulingError.inputSessionMismatch
-            }
             if let error = state.failure { throw error }
             guard !state.finishing && !state.cancelling else { throw ActionSchedulingError.inputClosing }
             return state
         }
         guard scopes.count < maximumTrackedScopes else { throw ActionSchedulingError.inputCapacityExceeded }
-        return ScopeState(
-            sessionID: request.envelope.sessionID,
-            source: SourceIdentity(request))
+        return ScopeState(source: ExecutionSource(request))
     }
 
     /// A retry of an admitted ticket is acknowledged; any other reuse of a live execution ID is rejected.
@@ -308,7 +306,7 @@ public actor ChannelScheduler {
             return submitted.executionID
         }
         let nodePath = submitted.channel
-        let root = SourceIdentity(submitted)
+        let root = ExecutionSource(submitted)
         let deadline = ContinuousClock.now.advanced(by: ExecutionLimits.Scheduling.channelWaitTimeout)
         while true {
             do {
@@ -549,12 +547,15 @@ public actor ChannelScheduler {
         }
     }
 
-    public func cancel(sessionID: String) async {
-        let retired = retireRoots { $0.sessionID == sessionID }
+    public func retire(owners: Set<ExecutionOwner>) async {
+        let retired = retireRoots { owners.contains($0) }
         defer { finishRetirement(retired) }
-        await cancelSelected(.session(sessionID))
-        resultLedger.close(sessionID: sessionID)
-        resultLedger.retireBatches { key in key.sessionID == sessionID }
+        await cancelSelected(.owners(owners))
+        resultLedger.close(owners: owners)
+        resultLedger.retireBatches { key in
+            guard case .endpoint(let owner) = key.source else { return false }
+            return owners.contains(owner)
+        }
         notifyBatchWaiters()
     }
 
@@ -579,37 +580,29 @@ public actor ChannelScheduler {
         executionObservers.removeAll()
     }
 
-    @discardableResult public func cancel(endpoint: String, incarnation: String, sessionID: String? = nil)
-        async -> Bool
-    {
-        let retired = retireRoots {
-            $0.endpoint == endpoint && $0.incarnation == incarnation && (sessionID == nil || $0.sessionID == sessionID)
-        }
+    /// Interrupt one operation but keep its terminal boundary for the caller to collect.
+    @discardableResult public func cancel(owner: ExecutionOwner) async -> Bool {
+        let retired = retireRoots { $0 == owner }
         defer { finishRetirement(retired) }
-        let confirmed = await cancelSelected(
-            .endpoint(endpoint, incarnation: incarnation, session: sessionID),
-            retainBoundary: sessionID != nil)
-        if sessionID == nil {
-            resultLedger.retireBatches { key in
-                if case .endpoint(let owner) = key.source {
-                    return owner.endpoint == endpoint && owner.incarnation == incarnation
-                }
-                return false
-            }
-            notifyBatchWaiters()
+        return await cancelSelected(.owners([owner]), retainBoundary: true)
+    }
+
+    @discardableResult public func cancel(endpoint: String, incarnation: String) async -> Bool {
+        let retired = retireRoots { $0.endpoint == endpoint && $0.incarnation == incarnation }
+        defer { finishRetirement(retired) }
+        let confirmed = await cancelSelected(.endpoint(endpoint, incarnation: incarnation))
+        resultLedger.retireBatches { key in
+            guard case .endpoint(let owner) = key.source else { return false }
+            return owner.endpoint == endpoint && owner.incarnation == incarnation
         }
+        notifyBatchWaiters()
         return confirmed
     }
 
     @discardableResult
     private func cancelSelected(_ selection: CancellationSelection, retainBoundary: Bool = false) async -> Bool {
-        let selected = scopes.filter {
-            selection.matches($0.key, session: $0.value.sessionID, incarnation: $0.value.source.incarnation)
-        }
-        let preparations = admissionWork.values.filter { request, _ in
-            selection.matches(
-                SchedulingKey(request), session: request.envelope.sessionID, incarnation: request.owner?.incarnation)
-        }
+        let selected = scopes.filter { selection.matches($0.key) }
+        let preparations = admissionWork.values.filter { selection.matches(SchedulingKey($0.0)) }
         guard !selected.isEmpty || !preparations.isEmpty else { return true }
         closingSelections[selection, default: 0] += 1
         defer {

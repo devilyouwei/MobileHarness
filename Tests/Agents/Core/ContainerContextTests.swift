@@ -48,19 +48,19 @@ private final class MountedStateFixture: Sendable {
     #expect(fixture.reads.withLock { $0 } == reads)
     let direct = try await context.capabilities.directory.readState(path: "Example.View.current")
     #expect(try JSONDecoder().decode(String.self, from: direct.facts) == "second")
-    await #expect(throws: PromptTree.SessionError.missing) {
+    await #expect(throws: PromptTree.HandleError.missing) {
         _ = try await context.existing("one", "missing").snapshot()
     }
     weak var issued = try context.existing("one", "assistant")
     let stale = try #require(issued).prepare()
     context.close(session: "one")
     #expect(issued == nil)
-    await #expect(throws: PromptTree.SessionError.closed) {
+    await #expect(throws: PromptTree.HandleError.closed) {
         _ = try await context.existing("one", "assistant").snapshot()
     }
     try context.open(session: "one")
     _ = try context.tree(session: "one", role: "assistant", configuration: configuration)
-    await #expect(throws: PromptTree.SessionError.closed) { _ = try await context.snapshot(of: stale) }
+    await #expect(throws: PromptTree.HandleError.closed) { _ = try await context.snapshot(of: stale) }
 }
 
 @Test func startupMountsAreResidentAndIndependentAcrossRoles() throws {
@@ -102,7 +102,7 @@ private final class MountedStateFixture: Sendable {
         }.contains("AgentTask.list") == false)
     try actions.configureExecution(resources: [])
     try actions.start()
-    let owner = ExecutionOwner(endpoint: "assistant", incarnation: "fixture", sessionID: "one")
+    let owner = ExecutionOwner(endpoint: "assistant", incarnation: "fixture")
     actor Client {}
     let client = Client()
     defer { _fixLifetime(client) }
@@ -163,7 +163,8 @@ func assistantChannelSurvivesInterleavedIslandToolsAndOtherConversations() async
     func open(_ session: String) async throws -> RootChannel {
         try registry.open(session: session)
         let bindings = try await assistant.channelBindings(session: session)
-        let owner = ExecutionOwner(endpoint: "assistant", incarnation: "fixture", sessionID: session)
+        let owner = try await manager.executionOwner(
+            .assistant, incarnation: manager.identity(.assistant), sessionID: session)
         let channel = try await actions.shell.install(owner: owner, credential: credential, bindings: bindings)
         let round = try await channel.start(roundID: UUID().uuidString)
         try await round.end().wait()
@@ -219,7 +220,7 @@ func assistantChannelSurvivesInterleavedIslandToolsAndOtherConversations() async
     let (first, grant, old) = try await open("before")
     try old.load(path: "Camera")
     await first.stop()
-    #expect(throws: PromptTree.SessionError.closed) { try old.unload(path: "Camera") }
+    #expect(throws: PromptTree.HandleError.closed) { try old.unload(path: "Camera") }
     try await host.unregisterOwner(grant)
     let (second, fresh, restored) = try await open("after")
     #expect(fresh !== grant)
@@ -261,7 +262,7 @@ func assistantChannelSurvivesInterleavedIslandToolsAndOtherConversations() async
         credential: credential)
     let ports = await assistant.ports(for: "conversation")
     let channel = try await actions.shell.install(
-        owner: .init(endpoint: "assistant", incarnation: "fixture", sessionID: "conversation"),
+        owner: .init(endpoint: "assistant", incarnation: "fixture"),
         credential: credential, bindings: .init(sender: ports))
     let log = RuntimeLogState()
     let workflow = AgentRuntimeLogWorkflow(log: log)
@@ -318,7 +319,7 @@ func assistantChannelSurvivesInterleavedIslandToolsAndOtherConversations() async
     #expect(cancelled.status == .cancelled && cancelled.reason == "User withdrew the request")
     #expect(cancelled.summary == nil)
     let isolated = try await actions.shell.register(
-        owner: .init(endpoint: "assistant", incarnation: "fixture", sessionID: "other"), credential: credential)
+        owner: .init(endpoint: "assistant", incarnation: "fixture"), credential: credential)
     let isolatedChanges = try isolated.observeState(paths: [speakingPath, taskPath])
     #expect(try await !isolated.read(Speech.States.speaking).enabled)
     #expect(try await !assistant.allowsChat())
@@ -399,9 +400,9 @@ private final class AssistantTaskFixture: Sendable {
     }
     let grant = try host.registerOwner(owner)
     let one = try await host.shell.register(
-        owner: .init(endpoint: "assistant", incarnation: "a", sessionID: "one"), credential: grant)
+        owner: .init(endpoint: "assistant", incarnation: "a"), credential: grant)
     let two = try await host.shell.register(
-        owner: .init(endpoint: "assistant", incarnation: "a", sessionID: "two"), credential: grant)
+        owner: .init(endpoint: "assistant", incarnation: "a"), credential: grant)
     #expect(try await one.read(AgentTask.States.list).map(\.id) == [prior])
     #expect(try AgentTaskActionApp.hasWork(grant))
     let registry = try AgentPromptRegistry(host.installedTree())
@@ -437,7 +438,7 @@ private final class AssistantTaskFixture: Sendable {
     try await host.unregisterOwner(grant)
     let fresh = try host.registerOwner(replacement)
     let next = try await host.shell.register(
-        owner: .init(endpoint: "assistant", incarnation: "b", sessionID: "three"), credential: fresh)
+        owner: .init(endpoint: "assistant", incarnation: "b"), credential: fresh)
     #expect(try await next.read(AgentTask.States.list) == saved)
     await #expect(throws: (any Error).self) {
         try await host.installedTree().node(AgentTask.self).call(
@@ -448,7 +449,7 @@ private final class AssistantTaskFixture: Sendable {
     let reopened = try startHost()
     let again = try reopened.registerOwner(replacement)
     let channel = try await reopened.shell.register(
-        owner: .init(endpoint: "assistant", incarnation: "c", sessionID: "four"), credential: again)
+        owner: .init(endpoint: "assistant", incarnation: "c"), credential: again)
     #expect(try await channel.read(AgentTask.States.list) == saved)
     let end = try await channel.start(roundID: "r3")
     try await end.push(AgentTask.finish(summary: "Done")).wait()
@@ -499,7 +500,7 @@ private final class DelegatedTaskFixture: Sendable {
             call: .init(actionPath: try #require(ActionIdentifier(path: "AgentTask.update"))),
             context: .init(source: role, sessionID: session, inputID: "request", delegationID: delegation),
             executionID: UUID().uuidString,
-            executionOwner: .init(endpoint: role, incarnation: "fixture", sessionID: session))
+            executionOwner: .init(endpoint: role, incarnation: "fixture"))
         call.stateDirectory = directory
         call.directCredential = grant
         let state = ActionStateContext(call)
@@ -580,7 +581,7 @@ private final class SuspendedTaskReceipt: AgentTaskRepository {
             call: .init(actionPath: try #require(ActionIdentifier(path: "AgentTask.update"))),
             context: .init(source: "assistant", sessionID: "s", inputID: text),
             executionID: UUID().uuidString,
-            executionOwner: .init(endpoint: "assistant", incarnation: "fixture", sessionID: "s"))
+            executionOwner: .init(endpoint: "assistant", incarnation: "fixture"))
         call.directCredential = grant
         call.stateDirectory = directory
         let state = ActionStateContext(call)

@@ -43,8 +43,23 @@ actor AssistantSpeechOutput: AssistantSpeechProducing {
             presentationFailure: island.lastFailure)
     }
 
-    private func scope(_ input: AgentInput) -> SpeechOutputActions.Scope {
-        .init(session: input.sessionID, input: input.id)
+    private struct InputKey: Hashable {
+        let session: String
+        let input: String
+    }
+    private struct Reference {
+        weak var value: SpeechOutputActions.Scope?
+    }
+    private var inputs: [InputKey: Reference] = [:]
+
+    private func scope(_ input: AgentInput) throws -> SpeechOutputActions.Scope {
+        let key = InputKey(session: input.sessionID, input: input.id)
+        if let existing = inputs[key]?.value { return existing }
+        inputs = inputs.filter { $0.value.value != nil }
+        guard inputs.count < SpeechOutputActions.inputCapacity else { throw HarnessError.queueFull }
+        let scope = SpeechOutputActions.Scope(input: input.id)
+        inputs[key] = Reference(value: scope)
+        return scope
     }
 
     private func adapt<T: Sendable>(_ operation: () async throws -> T) async throws -> T {
@@ -58,7 +73,12 @@ actor AssistantSpeechOutput: AssistantSpeechProducing {
     func configure(_ session: SpeechReplySession) async throws {
         try await adapt { try await actions.bind(session) }
     }
-    func isPlaying(sessionID: String) async -> Bool? { await actions.isPlaying(sessionID: sessionID) }
+    func isPlaying(sessionID: String) async -> Bool? {
+        let playback = await actions.playback()
+        guard playback.installed else { return nil }
+        guard let scope = playback.scope else { return false }
+        return inputs.contains { $0.key.session == sessionID && $0.value.value === scope }
+    }
     func prepare(text: String, input: AgentInput) async throws -> String {
         try await adapt { try await actions.synthesis(for: scope(input)).call(Speech.Synthesis.synthesize(text: text)) }
     }
@@ -67,7 +87,13 @@ actor AssistantSpeechOutput: AssistantSpeechProducing {
             try await actions.synthesis(for: scope(input)).call(Speech.Synthesis.cancel(audioID: audioID))
         }
     }
-    func cancel(input: AgentInput) async { await actions.cancelAll(input: scope(input)) }
+    func cancel(input: AgentInput) async {
+        await cancel(sessionID: input.sessionID, inputID: input.id)
+    }
+    func cancel(sessionID: String, inputID: String) async {
+        let key = InputKey(session: sessionID, input: inputID)
+        if let scope = inputs[key]?.value { await actions.cancelAll(input: scope) }
+    }
     func endSession() async { await actions.endSession() }
     func stop() async {
         await actions.stop()

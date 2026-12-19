@@ -464,7 +464,7 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
     let bytes = try files.file(files.photos)
     await #expect(throws: FileStorageError.invalidPath) { try await bytes.read("../outside", maximumBytes: 64) }
     let audio = AudioCache(report: channel.sink(module: "actions", details: ApplicationContainer.failureDetails))
-    let owner = AudioCache.Owner(source: "synthetic", session: "session", input: "input")
+    let owner = AudioCache.Owner(source: "synthetic", input: "input")
     try await audio.register("stream", owner: owner, cancel: {})
     let stream = try await audio.begin("stream")
     await stream.fail(InjectedContainerFailure.operation(3))
@@ -721,7 +721,7 @@ private func diagnosticInput(
     let channel = ContainerFailureChannel()
     let audio = AudioCache(
         report: channel.sink(module: "actions", details: ApplicationContainer.failureDetails))
-    let owner = AudioCache.Owner(source: "synthesis", session: "playback", input: "reply")
+    let owner = AudioCache.Owner(source: "synthesis", input: "reply")
     let cancellations = Mutex(0)
     try await audio.register("finished", owner: owner) {
         await Task.yield()
@@ -765,7 +765,7 @@ private func diagnosticInput(
     await #expect(throws: AudioCacheError.closed) { _ = try await audio.begin("late") }
     let cancelled = Mutex(false)
     await #expect(throws: AudioCacheError.closed) {
-        try await audio.register("late", owner: .init(source: "test", session: "s", input: "i")) {
+        try await audio.register("late", owner: .init(source: "test", input: "i")) {
             cancelled.withLock { $0 = true }
         }
     }

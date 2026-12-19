@@ -381,8 +381,8 @@ public actor ResourceCoordinator {
         try await close { $0.endpoint == endpoint && $0.incarnation == incarnation }
     }
 
-    public func close(sessionID: String) async throws {
-        try await close { $0.sessionID == sessionID }
+    public func close(owners: Set<ExecutionOwner>) async throws {
+        try await close { owners.contains($0) }
     }
 
     private func close(where matches: (ExecutionOwner) -> Bool) async throws {

@@ -154,7 +154,7 @@ private actor CaptionEndpoint {
     await ui.stop()
 }
 
-@Test(.actionCatalog) @MainActor func actionsPerceptionPortKeepsConsentAndCaptureRevisionAuthorityInTheAgent()
+@Test(.actionCatalog) @MainActor func actionsPerceptionPortRequiresCommittedSpeechConsent()
     async throws
 {
     let ui = UIContainer()
@@ -177,15 +177,14 @@ private actor CaptionEndpoint {
         return
     }
     #expect(call.path == "Speech.update")
-    let rawRevision = try #require(call.arguments["revision"])
-    let revision = try #require(UInt64(rawRevision))
-    try await perception.captureEnded(revision: revision + 1, sessionID: "voice-root")
+    #expect(call.arguments["revision"] == nil)
+    await #expect(throws: HarnessError.notRunning) { try await perception.openCapture(sessionID: "early") }
+    let ticket = try #require(call.arguments["ticket"].flatMap(UUID.init(uuidString:)))
+    try await role.commitTestListening(true, ticket: ticket)
     try await perception.openCapture(sessionID: "capture")
     await perception.closeCapture()
-    await #expect(throws: CommunicationError.scopeClosed) {
-        try await perception.captureEnded(revision: revision, sessionID: "foreign-root")
-    }
-    try await perception.captureEnded(revision: revision, sessionID: "voice-root")
+    await role.revokeTestListening()
+    await #expect(throws: ActionHostError.scopeClosed) { try await role.commitTestListening(true, ticket: ticket) }
     await #expect(throws: HarnessError.notRunning) { try await perception.openCapture(sessionID: "next") }
     await perception.stop()
     #expect(await !perception.isRunning())
@@ -332,8 +331,6 @@ private actor LateDetectionPerception: VoicePerceptionHandling {
     func startInput(sessionID: String) throws { throw HarnessError.unsupportedInput }
     func waitForInput() throws { throw HarnessError.unsupportedInput }
     func stopInput() {}
-    func stopListening(sessionID: String) throws { throw HarnessError.unsupportedInput }
-    func captureEnded(revision: UInt64, sessionID: String) throws { throw HarnessError.unsupportedInput }
     func acquirePlaybackAdmission() -> Bool { false }
     func resumeListening() throws { throw HarnessError.unsupportedInput }
 }

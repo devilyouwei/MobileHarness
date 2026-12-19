@@ -154,7 +154,7 @@ func directActionFeedbackPreservesIdentityAndRetriesTheRole() async throws {
     try await root.start()
 
     let incarnation = try await agents.manager.identity(.assistant)
-    let owner = ExecutionOwner(agent: .assistant, incarnation: incarnation, sessionID: session)
+    let owner = try await agents.manager.executionOwner(.assistant, incarnation: incarnation, sessionID: session)
     let context = ActionExecutionContext(source: owner.endpoint, sessionID: session, inputID: UUID().uuidString)
     let round = UUID().uuidString
     let call = UUID().uuidString
@@ -229,7 +229,7 @@ func directExecutionAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: B
     let xml = timedOpening ? "<wait time='60'><perform/></wait>" : "<wait time='60'/><perform/>"
     let calls = try (generator.append(xml) + generator.finish()).compactMap(\.actionCall)
     try #require(calls.count == (timedOpening ? 3 : 2))
-    let input = AgentInput(id: action.envelope.inputID, sessionID: owner.sessionID, payload: .text("fixture"))
+    let input = AgentInput(id: action.envelope.inputID, sessionID: action.envelope.sessionID, payload: .text("fixture"))
     let round = UUID().uuidString
     let stream = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(calls.count + 2))
     for output in [.roundStarted(round)] + calls.map(AgentOutput.actionCall) + [.roundFinished(round)] {
@@ -275,8 +275,7 @@ func directExecutionAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: B
             $0.path.description == "wait" && $0.phase == .running
         })
     #expect(
-        await harness.execution.cancel(
-            endpoint: owner.endpoint, incarnation: owner.incarnation, sessionID: owner.sessionID))
+        await harness.execution.cancel(owner: owner))
     #expect(await harness.engine.executionSnapshot().records.first { $0.id == job.id }?.phase == .cancelled)
     let settlement = try await handle.end()
     await #expect(throws: CancellationError.self) { try await settlement.wait() }
@@ -405,8 +404,8 @@ func directCallCanOutliveAnActionRoundWithoutJoiningItsLedger() async throws {
     }
     try await harness.root.start()
     let round = UUID().uuidString
-    let owner = ExecutionOwner(endpoint: "assistant", incarnation: "generation", sessionID: "session")
-    let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "input")
+    let owner = ExecutionOwner(endpoint: "assistant", incarnation: "generation")
+    let context = ActionExecutionContext(source: owner.endpoint, sessionID: "session", inputID: "input")
     let action = try ScheduledAction(
         envelope: .init(
             schedulingScope: .batch(round), callID: "call", context: context),
@@ -469,19 +468,19 @@ func directToolCallsPreserveLargeResultsAndCheckTheBoundOwner(secondRole: Bool) 
         ]))
     let execution = try actions.configureExecution(resources: [])
     try actions.start()
-    let owner = ExecutionOwner(endpoint: "writer", incarnation: "one", sessionID: "session")
+    let owner = ExecutionOwner(endpoint: "writer", incarnation: "one")
     let tool = NodeInvocation(id: UUID().uuidString, fixturePath: path.description)
     let foreign = FunctionInvocation(
-        tool: tool, context: .init(source: owner.endpoint, sessionID: "other", inputID: "input"))
+        tool: tool, context: .init(source: "foreign", sessionID: "other", inputID: "input"))
     await #expect(throws: ActionExecutionError.invalidInvocation) { try await execution.execute(foreign, owner: owner) }
     #expect(await calls.count == 0)
-    let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "input")
+    let context = ActionExecutionContext(source: owner.endpoint, sessionID: "session", inputID: "input")
     let firstRound = UUID().uuidString
     let secondOwner =
-        secondRole ? ExecutionOwner(endpoint: "assistant", incarnation: "two", sessionID: owner.sessionID) : owner
+        secondRole ? ExecutionOwner(endpoint: "assistant", incarnation: "two") : owner
     let secondRound = secondRole ? UUID().uuidString : firstRound
     let secondContext = ActionExecutionContext(
-        source: secondOwner.endpoint, sessionID: secondOwner.sessionID, inputID: context.inputID)
+        source: secondOwner.endpoint, sessionID: "different-correlation", inputID: context.inputID)
     let firstTool = NodeInvocation(id: tool.id, fixturePath: tool.path, arguments: ["marker": "1"])
     let secondTool = NodeInvocation(
         id: secondRole ? tool.id : UUID().uuidString, fixturePath: tool.path, arguments: ["marker": "2"])
@@ -534,8 +533,8 @@ func visionSessionCallsPresentationToolsAfterCameraRequestReturns() async throws
         _ in
     }
     let cameraFixture = try await signals.register(address: "camera.fixture", incarnation: "one") { _ in }
-    let owner = ExecutionOwner(endpoint: AgentID.visionPerception.rawValue, incarnation: "one", sessionID: "vision")
-    let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "frame")
+    let owner = ExecutionOwner(endpoint: AgentID.visionPerception.rawValue, incarnation: "one")
+    let context = ActionExecutionContext(source: owner.endpoint, sessionID: "session", inputID: "frame")
     let pose = FunctionInvocation(
         tool: .init(id: "pose", fixturePath: posePath.description), context: context)
     let gaze = FunctionInvocation(

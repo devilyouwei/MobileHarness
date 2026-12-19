@@ -40,7 +40,7 @@ actor SpeechPlayback {
     ) async throws {
         try Task.checkCancellation()
         let owner = AudioCache.Owner(
-            source: invocation.context.source, session: invocation.context.sessionID,
+            source: invocation.context.source,
             input: invocation.context.inputID)
         let audio = try await store.checkout(id, owner: owner)
         let cancellation = Mutex<Task<Void, Never>?>(nil)

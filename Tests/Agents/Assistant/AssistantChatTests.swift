@@ -696,7 +696,7 @@ func executionInterruptionPreservesTaskAndMountedApps(control: String, mode: Str
     #expect(request.messages.contains { $0.role == .system && $0.content.contains("Camera.close") })
     try await agent.applySessionControl(.cancelSession, sessionID: session)
     #expect(try taskRecords.active(agent: "assistant").map(\.id) == retained.map(\.id))
-    await #expect(throws: PromptTree.SessionError.closed) {
+    await #expect(throws: PromptTree.HandleError.closed) {
         try await publicContext.existing(session, "assistant").snapshot()
     }
     await agent.stop()

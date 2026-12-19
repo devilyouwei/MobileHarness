@@ -2,7 +2,7 @@
 
 Admission reads the saved interaction policy independently of the role’s prompt selection.
 
-Directed interaction routing checks the Assistant peer receipt for the same session and scope. Assistant input admission groups eligible signals into batches and decides when to start, continue or interrupt a reply. Listening consent and quiet-mode exit have dedicated gates. Chat and signal admission open the bound Action session. The worker reads Speech.States.speaking from that session before generation. The sessionless provider fixture uses its listening controller when present. A received terminal task publication closes its matched delegation. A send-time admission error returns to the calling workflow, as do local execution callbacks.
+Directed interaction routing checks the Assistant peer receipt for the same session and scope. Assistant input admission groups eligible signals into batches and decides when to start, continue or interrupt a reply. Listening consent and quiet-mode exit have dedicated gates. Chat and signal admission open the role’s prompt handles in Agents. The worker reads Speech.States.speaking from that session before generation. The sessionless provider fixture uses its listening controller when present. A received terminal task publication closes its matched delegation. A send-time admission error returns to the calling workflow, as do local execution callbacks.
 
 While an execution round is parked, ordinary inputs accumulate. After settlement and in-flight admission, a ready continuation takes precedence and groups eligible same-session, same-task inputs without waiting for additional speech. Only new members contribute timeline text. Interruption cleanup and the speech window still gate dispatch.
 

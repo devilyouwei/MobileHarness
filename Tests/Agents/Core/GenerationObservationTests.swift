@@ -61,7 +61,7 @@ func compactPartialFailureRetainsActualEffectAndAllLeafOutcomes(effect: ActionRe
         .init(path: "second", status: .failed, code: .handlerFailed, details: ["failureDescription": "actual failure"]),
         .init(path: "third", status: .notStarted),
     ])
-    let owner = ExecutionOwner(agent: .assistant, incarnation: UUID().uuidString, sessionID: UUID().uuidString)
+    let owner = ExecutionOwner(agent: .assistant, incarnation: UUID().uuidString)
     let action = ActionResult(
         executionID: UUID().uuidString, owner: owner,
         path: .init(domain: "Camera", module: "", function: "takePhoto"),
@@ -98,7 +98,7 @@ func compactPartialFailureRetainsActualEffectAndAllLeafOutcomes(effect: ActionRe
 }
 
 @Test func rejectedActionsKeepCallIdentityWithoutAnExecutionInstance() {
-    let owner = ExecutionOwner(agent: .assistant, incarnation: "incarnation", sessionID: "session")
+    let owner = ExecutionOwner(agent: .assistant, incarnation: "incarnation")
     let path = ActionIdentifier(domain: "Camera", module: "", function: "takePhoto")
     let causality = ExecutionCausality.root(id: "input")
     let rejected = ActionResult(

@@ -10,7 +10,7 @@ import UI
 package actor SpeechInputSession {
     enum Lifecycle { case registered, running, paused, stopped }
     let input = OrderedEventInput<SpeechInputEvent>()
-    var nodes: SpeechEventNodes
+    let nodes: SpeechEventNodes
     var features = DetectionFeatures()
     var enhancementActive = false
     var recognitionEnabled = true
@@ -24,12 +24,19 @@ package actor SpeechInputSession {
         keywordSettings = read
     }
 
-    package func authorize(_ enabled: Bool) {
-        listeningPolicy.enabled = enabled
-        if !enabled {
+    package nonisolated var listeningEnabled: Bool {
+        nodes.runtime.bindings.withLock { $0.input === self && $0.listening.enabled }
+    }
+    package nonisolated var listeningTicket: UUID? {
+        nodes.runtime.bindings.withLock { $0.input === self ? $0.ticket : nil }
+    }
+    func listeningChanged(_ policy: SpeechActions.ListeningPolicy, userInitiated: Bool) async {
+        guard residentListening, listeningTicket != nil else { return }
+        if !policy.enabled {
             revokedRecognitionGeneration = vadGeneration
             recognitionSuspended = true
         }
+        await deliver(.listening(policy, userInitiated: userInitiated))
     }
 
     package func statistics() -> (count: Int, suppressed: Int, active: Bool) {
@@ -106,7 +113,7 @@ package actor SpeechInputSession {
     var vadGeneration: String?
     private var revokedRecognitionGeneration: String?
     func acceptsRecognition(_ generation: String?) -> Bool {
-        vadGeneration == generation && (!residentListening || listeningPolicy.enabled)
+        vadGeneration == generation && (!residentListening || listeningEnabled)
             && (generation == nil || generation != revokedRecognitionGeneration)
     }
     var recentVADWindows: [Duration] = []
@@ -120,10 +127,10 @@ package actor SpeechInputSession {
     var pipeline: SpeechRecognitionPipeline
     private let speechEnhancementEnabled: @Sendable () async throws -> Bool
     var sessionID: String
-    let interactionSessionID: String?
+    let detectsKeywords: Bool
     let residentListening: Bool
     var captureOpen: Bool
-    var listeningPolicy = (enabled: false, fullDuplex: false)
+    var fullDuplex = false
     /// An onset candidate has been published and neither confirmed nor cleared yet.
     var onsetCandidatePublished = false
     var oldestWindowBeforeOnset: Duration?
@@ -153,7 +160,7 @@ package actor SpeechInputSession {
         keywordSpotting: (any KeywordSpottingCapability)? = nil,
         endpointConfirmation: (any SpeechEndpointCapability)? = nil,
         keywordDetection: @escaping @Sendable () async throws -> (enabled: Bool, threshold: Double) = { (false, 0.25) },
-        sessionID: String, interactionSessionID: String? = nil,
+        sessionID: String, detectsKeywords: Bool = false,
         mode: Mode = .speechAndSoundSource, residentListening: Bool = false,
         microphoneInput: (any AudioCaptureObserving)? = nil,
         microphoneSpectrum: (any SpectrumPresenting)? = nil,
@@ -165,7 +172,6 @@ package actor SpeechInputSession {
         recognizer = recognition
         nodes = events
         if residentListening {
-            guard interactionSessionID != nil else { throw SpeechAdmissionError.scopeClosed }
             guard mode == .speechAndSoundSource else { throw SpeechAdmissionError.scopeClosed }
         }
         self.microphoneSpectrum = microphoneSpectrum
@@ -179,7 +185,7 @@ package actor SpeechInputSession {
         self.keywordDetection = keywordDetection
         self.speechDetection = speechDetection
         self.sessionID = sessionID
-        self.interactionSessionID = interactionSessionID
+        self.detectsKeywords = detectsKeywords
         self.mode = mode
         self.keywordTestAudio = keywordTestAudio
         self.residentListening = residentListening
@@ -190,7 +196,8 @@ package actor SpeechInputSession {
         nodes.runtime.bindings.withLock {
             $0.inputSource = source
             $0.input = self
-            $0.session = interactionSessionID ?? sessionID
+            $0.ticket = UUID()
+            $0.recognitionTurn = nil
         }
 
         if mode != .speechAndSoundSource || residentListening {
@@ -212,7 +219,7 @@ package actor SpeechInputSession {
     }
     package func isUtteranceActive() -> Bool { phase == .speaking || phase == .processing }
     package func acquirePlaybackAdmission() async -> Bool {
-        if listeningPolicy.fullDuplex { return lifecycle == .running }
+        if fullDuplex { return lifecycle == .running }
         guard lifecycle == .running, !isUtteranceActive() else { return false }
         playbackAdmission = UUID()
         recognitionSuspended = true
@@ -226,7 +233,7 @@ package actor SpeechInputSession {
     }
     private func traceListening(_ point: String) {
         let value =
-            "perception.\(point) enabled=\(listeningPolicy.enabled) capture=\(captureOpen) awaiting=\(recognitionSuspended) nativeProcessing=\(nativeProcessing) phase=\(phase.rawValue)"
+            "perception.\(point) enabled=\(listeningEnabled) capture=\(captureOpen) awaiting=\(recognitionSuspended) nativeProcessing=\(nativeProcessing) phase=\(phase.rawValue)"
         Logger(subsystem: "dev.mobileharness", category: "SpeechListening").notice("\(value, privacy: .public)")
     }
     /// Onset evidence for false-trigger analysis: gates and levels only, never audio or text.
@@ -234,21 +241,21 @@ package actor SpeechInputSession {
         _ onset: SpeechOnsetPolicy, playing: Bool, probability: Float, level: Float, gates: SpeechLevelAdmission.Gates
     ) {
         let value =
-            "onset playing=\(playing) probability=\(probability) onsetThreshold=\(onset.onsetThreshold) windows=\(onset.onsetWindows) level=\(level)dBFS noiseFloor=\(gates.noiseFloor) onsetLevel=\(gates.onset) continuationLevel=\(gates.continuation) fullDuplex=\(listeningPolicy.fullDuplex)"
+            "onset playing=\(playing) probability=\(probability) onsetThreshold=\(onset.onsetThreshold) windows=\(onset.onsetWindows) level=\(level)dBFS noiseFloor=\(gates.noiseFloor) onsetLevel=\(gates.onset) continuationLevel=\(gates.continuation) fullDuplex=\(fullDuplex)"
         Logger(subsystem: "dev.mobileharness", category: "SpeechOnset").notice("\(value, privacy: .public)")
     }
     package func resumeListening() async throws {
         traceListening("resume.begin")
         defer { traceListening("resume.end") }
         guard lifecycle == .running, recognitionSuspended else { return }
-        guard !residentListening || (captureOpen && listeningPolicy.enabled) else { return }
+        guard !residentListening || (captureOpen && listeningEnabled) else { return }
         let admission = playbackAdmission
         // Wait for the current native packet before resetting its ASR/VAD state.
         try await joinNativePacket()
         traceListening("resume.joined")
         guard admission == playbackAdmission else { return }
         guard lifecycle == .running else { throw SpeechAdmissionError.notRunning }
-        guard !residentListening || (captureOpen && listeningPolicy.enabled) else { return }
+        guard !residentListening || (captureOpen && listeningEnabled) else { return }
         guard let activeInput else {
             microphoneAdmissionOpenedAt = .now
             recognitionSuspended = false
@@ -283,7 +290,8 @@ package actor SpeechInputSession {
             if $0.input === self {
                 $0.input = nil
                 $0.inputSource = nil
-                $0.session = nil
+                $0.ticket = UUID()
+                $0.recognitionTurn = nil
             }
         }
         nativeInput?.cancel()
@@ -300,15 +308,15 @@ package actor SpeechInputSession {
     /// The native route decides whether capture can stay open during playback.
     package func setCaptureDuplex(_ supported: Bool) async {
         microphoneAdmissionOpenedAt = nil
-        listeningPolicy.fullDuplex = supported
+        fullDuplex = supported
         nodes.setDuplex(supported)
     }
     package func openCapture(sessionID: String) async throws {
-        guard residentListening, lifecycle == .running, listeningPolicy.enabled else {
+        guard residentListening, lifecycle == .running, listeningEnabled else {
             throw SpeechAdmissionError.notRunning
         }
         await closeCapture()
-        guard lifecycle == .running, listeningPolicy.enabled else { throw SpeechAdmissionError.notRunning }
+        guard lifecycle == .running, listeningEnabled else { throw SpeechAdmissionError.notRunning }
         self.sessionID = sessionID
         captureOpen = true
         recognitionEnabled = true
@@ -320,6 +328,7 @@ package actor SpeechInputSession {
     }
     package func closeCapture() async {
         captureOpen = false
+        nodes.runtime.bindings.withLock { if $0.input === self { $0.recognitionTurn = nil } }
 
         nativeInput?.cancel()
         await pipeline.cancel()
@@ -375,7 +384,7 @@ package actor SpeechInputSession {
 extension SpeechInputSession {
     private func checkDetection(_ id: String) throws {
         try Task.checkCancellation()
-        guard lifecycle == .running, captureOpen, !residentListening || listeningPolicy.enabled,
+        guard lifecycle == .running, captureOpen, !residentListening || listeningEnabled,
             nativeCaptureGeneration == id, nativeInputEpoch != nil
         else { throw ActionHostError.scopeClosed }
     }
@@ -387,19 +396,21 @@ extension SpeechInputSession {
             throw CapabilityError.inputBusy
         }
         let context = try nodes.runtime.bindings.withLock { value in
-            guard value.input === self, let source = value.inputSource, let session = value.session else {
+            guard value.input === self, let source = value.inputSource else {
                 throw ActionHostError.scopeClosed
             }
-            return ActionExecutionContext(source: source, sessionID: session, inputID: capture)
+            return ActionExecutionContext(source: source, inputID: capture)
         }
         return nodes.client(Speech.Detection.self, context: context, grant: self)
     }
 
     func startDetection(
+        capture: String,
         _ voice: Bool?, _ keyword: Bool?, _ direction: Bool?, _ spectrum: Bool?,
         _ enhanced: Bool?
     ) async throws -> String {
-        guard residentListening, listeningPolicy.enabled, captureOpen else { throw ActionHostError.unauthorized }
+        guard residentListening, listeningEnabled, captureOpen else { throw ActionHostError.unauthorized }
+        guard sessionID == capture else { throw ActionHostError.scopeClosed }
         let created = nativeInput == nil
         if created { try await startInput(sessionID: sessionID) }
         guard let id = nativeCaptureGeneration else { throw ActionHostError.scopeClosed }

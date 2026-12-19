@@ -66,8 +66,8 @@ extension OutputEnvelope {
 }
 
 extension ExecutionOwner {
-    public init(agent: AgentID, incarnation: String, sessionID: String) {
-        self.init(endpoint: agent.rawValue, incarnation: incarnation, sessionID: sessionID)
+    public init(agent: AgentID, incarnation: String) {
+        self.init(endpoint: agent.rawValue, incarnation: incarnation)
     }
     public var agent: AgentID { AgentID(rawValue: endpoint) }
 }

@@ -76,11 +76,9 @@ extension AgentObservationAccess {
             .init(
                 validate: { [manager] invocation, owner in
                     guard let owner, invocation.context.source == owner.endpoint,
-                        invocation.context.sessionID == owner.sessionID,
-                        !owner.sessionID.isEmpty, owner.sessionID.utf8.count <= 128,
                         !invocation.context.inputID.isEmpty, invocation.context.inputID.utf8.count <= 128
                     else { throw ActionExecutionError.invalidInvocation }
-                    try await manager.validate(owner.agent, incarnation: owner.incarnation, sessionID: owner.sessionID)
+                    try await manager.validate(owner, sessionID: invocation.context.sessionID)
                 },
                 deliver: { result in
                     do {

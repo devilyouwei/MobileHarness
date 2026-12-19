@@ -1237,7 +1237,6 @@
 		E9B81981CE9E5B3A8FB808BB /* MobileHarness/Agents/SpeechPerception/Input/SpeechSignalSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/SpeechPerception/Input/SpeechSignalSelection.swift; sourceTree = SOURCE_ROOT; };
 		188D54DEE57155A1AD269A53 /* MobileHarness/Agents/SpeechPerception/Output/SpeechSignalPublication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/SpeechPerception/Output/SpeechSignalPublication.swift; sourceTree = SOURCE_ROOT; };
 		F03F19A839B75716A819A54B /* MobileHarness/Agents/SpeechPerception/SpeechPerceptionContextState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/SpeechPerception/SpeechPerceptionContextState.swift; sourceTree = SOURCE_ROOT; };
-		B4F25D9CE6B15773BAC974EB /* MobileHarness/Agents/SpeechPerception/Workflow/SpeechListeningPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/SpeechPerception/Workflow/SpeechListeningPolicy.swift; sourceTree = SOURCE_ROOT; };
 		B59650B0A06A5FA4B3CCFC7D /* MobileHarness/Agents/SpeechPerception/Workflow/SpeechRecognitionWorkflow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/SpeechPerception/Workflow/SpeechRecognitionWorkflow.swift; sourceTree = SOURCE_ROOT; };
 		8E825D831E4852AF91D8A410 /* MobileHarness/Agents/VisionPerception/Workflow/CameraRequestContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/VisionPerception/Workflow/CameraRequestContext.swift; sourceTree = SOURCE_ROOT; };
 		D63B992633265CE3B6E2A579 /* MobileHarness/Agents/VisionPerception/Input/CameraSignalSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/VisionPerception/Input/CameraSignalSelection.swift; sourceTree = SOURCE_ROOT; };
@@ -4135,7 +4134,6 @@
 			isa = PBXGroup;
 			children = (
 				B59650B0A06A5FA4B3CCFC7D /* MobileHarness/Agents/SpeechPerception/Workflow/SpeechRecognitionWorkflow.swift */,
-				B4F25D9CE6B15773BAC974EB /* MobileHarness/Agents/SpeechPerception/Workflow/SpeechListeningPolicy.swift */,
 				1C40F65864AFF640B1CF3339 /* MobileHarness/Agents/SpeechPerception/Workflow/SpeechKeywordLexicon.swift */,
 				D4268CB5C60CE911B701ACA3 /* MobileHarness/Agents/SpeechPerception/Workflow/SpeechRecognitionNotice.swift */,
 			);

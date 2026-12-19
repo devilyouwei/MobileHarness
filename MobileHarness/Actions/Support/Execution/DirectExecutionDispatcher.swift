@@ -31,7 +31,7 @@ public actor DirectExecutionDispatcher {
         self.admission = admission
     }
     public func execute(_ request: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion {
-        guard request.context.source == owner.endpoint, request.context.sessionID == owner.sessionID,
+        guard request.context.source == owner.endpoint,
             request.executionOwner == nil || request.executionOwner == owner
         else { throw ActionExecutionError.invalidInvocation }
         return try await dispatch(request, owner: owner)
@@ -46,7 +46,7 @@ public actor DirectExecutionDispatcher {
     {
         let id = UUID().uuidString
         var invocation = FunctionInvocation(
-            call: call, context: .init(source: "", sessionID: "", inputID: id),
+            call: call, context: .init(source: "", inputID: id),
             executionID: id, results: output)
         invocation.directCredential = credential
         invocation.directBindings = dependencies

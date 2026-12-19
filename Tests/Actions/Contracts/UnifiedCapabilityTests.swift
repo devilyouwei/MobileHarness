@@ -196,7 +196,7 @@ private actor UnifiedReceiptAgent: Agent {
         tools: try DirectFixture(modules: [module.tools]), actions: scheduler, sink: { _ in })
     let first = AgentInput(id: UUID().uuidString, sessionID: session, payload: .event("fixture"))
     let executionOwner = ExecutionOwner(
-        agent: agent.descriptor.id, incarnation: try await manager.identity(agent.descriptor.id), sessionID: session)
+        agent: agent.descriptor.id, incarnation: try await manager.identity(agent.descriptor.id))
     let scheduled = OutputEnvelope(
         source: agent.descriptor.id, context: first.context,
         output: .actionCall(.init(actionPath: path, parameters: ["mode": "first"])), sequence: 1)

@@ -8,7 +8,9 @@ extension RootChannel {
         guard prompt.credential === bindings.credential, try prompt.belongs(to: bindings.directory()) else {
             throw NodeError.staleReference
         }
-        try prompt.validate(owner: owner)
+        if let bound = try bindings.snapshot().prompt, bound.handleID != prompt.handleID {
+            throw NodeError.staleReference
+        }
         let result = try await prompt.snapshot(language: language)
         try validate()
         return result

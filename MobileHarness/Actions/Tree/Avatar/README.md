@@ -78,7 +78,7 @@ Avatar.conversation projects voice/reply activity, readiness and queue counts fr
 
 ### Conversation implementation
 
-AvatarActionApp delegates its caption and voice indicator Actions to CaptionControl and VoiceIndicator, which use the injected AvatarPresentationCapability. ConversationPresentationController applies conversation updates to the active UI session. It checks the generation before forwarding a caption, voice-state update or presentation effect.
+AvatarActionApp delegates its caption and voice indicator Actions to CaptionControl and VoiceIndicator, which use the injected AvatarPresentationCapability. ConversationPresentationController applies conversation updates to the active UI session. It checks the presentation token, turn and sequence before forwarding each update. Transcript and voice-state calls also match the recognition turn held by Speech. Reply playback checks cancelled turns independently of caption ownership.
 
 Agents authorizes calls before Gateway admission. Actions owns execution and UI owns the rendered state.
 

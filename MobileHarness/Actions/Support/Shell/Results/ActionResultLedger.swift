@@ -48,13 +48,10 @@ struct ActionResultLedger {
     struct BatchKey: Hashable {
         let id: String
         let source: ExecutionSource
-        let sessionID: String
     }
     private func batchKey(_ invocation: ScheduledAction) -> BatchKey? {
         invocation.envelope.batchID.map {
-            BatchKey(
-                id: $0, source: .init(source: invocation.envelope.source, owner: invocation.owner),
-                sessionID: invocation.envelope.sessionID)
+            BatchKey(id: $0, source: ExecutionSource(invocation))
         }
     }
     private struct Batch {
@@ -67,7 +64,7 @@ struct ActionResultLedger {
     private var collectedBatches: [BatchKey] = []
 
     mutating func openBatch(_ id: String, owner: ExecutionOwner) throws {
-        let key = BatchKey(id: id, source: .endpoint(owner), sessionID: owner.sessionID)
+        let key = BatchKey(id: id, source: .endpoint(owner))
         guard batches[key] == nil else { throw ActionSchedulingError.invalidSchedule }
         try checkBatchCapacity()
         batches[key] = Batch()
@@ -101,7 +98,7 @@ struct ActionResultLedger {
     }
 
     mutating func batchDelivered(_ batchID: String, owner: ExecutionOwner) throws -> Bool {
-        let id = BatchKey(id: batchID, source: .endpoint(owner), sessionID: owner.sessionID)
+        let id = BatchKey(id: batchID, source: .endpoint(owner))
         guard let batch = batches[id] else { throw ActionSchedulingError.invalidSchedule }
         guard batch.pending == 0 else { return false }
         rememberCollected(id)
@@ -182,7 +179,7 @@ struct ActionResultLedger {
             envelope: invocation.envelope, status: status, effect: effect, completion: completion, failure: failure,
             invocation: reserved?.snapshot ?? invocation.envelope.invocationSnapshot)
         invocation.roundResults?.finished(result)
-        // Closing a session can retire the reservation before the worker finishes.
+        // Retiring an operation can retire the reservation before the worker finishes.
         guard var entry = reserved else { return }
         entry.result = result
         entry.completedAt = .now
@@ -247,9 +244,12 @@ struct ActionResultLedger {
             by: .milliseconds(ExecutionLimits.Results.retryStepMilliseconds * entry.attempts))
     }
 
-    mutating func close(sessionID: String? = nil) {
-        let selected = entries.filter { sessionID == nil || $0.value.invocation.envelope.sessionID == sessionID }.map(
-            \.key)
+    mutating func close(owners: Set<ExecutionOwner>? = nil) {
+        let selected = entries.compactMap { id, entry -> String? in
+            guard let owners else { return id }
+            guard let owner = entry.invocation.owner, owners.contains(owner) else { return nil }
+            return id
+        }
         for id in selected { finish(id, state: .closed) }
     }
 

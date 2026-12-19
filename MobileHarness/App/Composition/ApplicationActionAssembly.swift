@@ -190,7 +190,7 @@ final class ApplicationActionAssembly {
             makeVoice: { host in
                 let voice = try ports.makeVoice(
                     ActionsVoiceHost(
-                        sessionID: host.sessionID, cancelReply: host.cancelReply,
+                        cancelReply: host.cancelReply,
                         detection: host.detection, adaptFailure: SpeechPlaybackFailure.adapting))
                 return AgentVoiceExecution(
                     lifecycle: AppVoiceLifecycle(value: voice.lifecycle), spectrum: voice.spectrum,

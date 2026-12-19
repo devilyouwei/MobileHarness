@@ -10,10 +10,7 @@ public struct SpeechPerceptionSignalPreprocessor: SignalPreprocessor {
         guard !input.metadata.expired else { throw CommunicationError.expired }
         switch input.payload {
         case .observation(let message)
-        where [
-            ListeningIntent.contract, SpeechCaptureEnded.contract,
-        ]
-        .contains(message.contract):
+        where message.contract == ListeningIntent.contract:
             return .control
         default: throw HarnessError.unsupportedInput
         }

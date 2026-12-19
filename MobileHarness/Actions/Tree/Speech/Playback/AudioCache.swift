@@ -14,7 +14,6 @@ enum SpeechBufferLimits {
 actor AudioCache {
     struct Owner: Sendable, Equatable {
         let source: String
-        let session: String
         let input: String
     }
     private struct Entry {
@@ -153,7 +152,7 @@ actor AudioCache {
     }
 
     func cancel(owner: Owner) async { await cancelMatching { $0 == owner } }
-    func cancel(sessionID: String) async { await cancelMatching { $0.session == sessionID } }
+    func cancelAll() async { await cancelMatching { _ in true } }
 
     func shutdown() async {
         if let stopping { return await stopping.value }

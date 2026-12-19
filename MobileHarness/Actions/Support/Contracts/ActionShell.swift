@@ -45,12 +45,12 @@ public actor ActionShell {
             try owners.validate(credential)
             try credential.check(installation)
         }
-        guard [owner.endpoint, owner.incarnation, owner.sessionID].allSatisfy({ !$0.isEmpty && $0.utf8.count <= 128 })
+        guard [owner.endpoint, owner.incarnation].allSatisfy({ !$0.isEmpty && $0.utf8.count <= 128 })
         else { throw ActionExecutionError.invalidInvocation }
         guard !closed, !retiring.contains(owner) else { throw NodeError.staleReference }
-        if let session = bindings.session {
-            guard installation == nil || installation === session.directory else { throw NodeError.staleReference }
-            try session.validate(owner, credential)
+        if let prompt = bindings.prompt {
+            guard installation == nil || installation === prompt.directory else { throw NodeError.staleReference }
+            try prompt.validate(credential)
         }
         _ = try lifetime()
         guard channels[owner] != nil || channels.count < FunctionContractLimits.rootChannels else {
@@ -59,7 +59,7 @@ public actor ActionShell {
         let id = try suppliedID ?? engine.acquireRootChannel(for: owner)
         if let existing = channels[owner], existing.id == id, existing.bindings.credential === credential {
             let current = try existing.bindings.snapshot()
-            try current.session?.validate(owner, credential)
+            try current.prompt?.validate(credential)
             guard current.matches(bindings) else {
                 throw ActionExecutionError.invalidInvocation
             }
@@ -122,7 +122,7 @@ public actor ActionShell {
         {
             return channel.owner
         }
-        return ExecutionOwner(endpoint: "native", incarnation: UUID().uuidString, sessionID: UUID().uuidString)
+        return ExecutionOwner(endpoint: "native", incarnation: UUID().uuidString)
     }
 
     package func suspendObservers() async {
@@ -179,10 +179,10 @@ public final class RootChannel: Sendable {
     /// Validate both the installation identity and the live owner before delivering private data.
     package func stateValidator() throws -> @Sendable () throws -> Void {
         let validate = try lifetime()
-        try bindings.snapshot().session?.validate(owner, bindings.credential)
-        return { [bindings, owner] in
+        try bindings.snapshot().prompt?.validate(bindings.credential)
+        return { [bindings] in
             try validate()
-            try bindings.snapshot().session?.validate(owner, bindings.credential)
+            try bindings.snapshot().prompt?.validate(bindings.credential)
         }
     }
 
@@ -230,13 +230,13 @@ public final class RootChannel: Sendable {
     public func start(roundID: String) async throws -> Round {
         try await start(
             roundID: roundID,
-            context: .init(source: owner.endpoint, sessionID: owner.sessionID, inputID: roundID),
+            context: .init(source: owner.endpoint, inputID: roundID),
             batchID: UUID().uuidString)
     }
 
     package func start(roundID: String, context: ActionExecutionContext, batchID: String) async throws -> Round {
         let shell = try host()
-        guard context.source == owner.endpoint, context.sessionID == owner.sessionID, !context.inputID.isEmpty,
+        guard context.source == owner.endpoint, !context.inputID.isEmpty,
             (1...FunctionContractLimits.roundIDBytes).contains(roundID.utf8.count)
         else { throw NodeError.invalidRound }
         try Task.checkCancellation()
@@ -244,7 +244,7 @@ public final class RootChannel: Sendable {
         let validate: @Sendable () throws -> Void = { [weak self] in
             guard let self, state.withLock({ !$0.closed && !$0.cancelling }) else { throw NodeError.staleReference }
             try validInstallation()
-            try self.bindings.snapshot().session?.validate(owner, self.bindings.credential)
+            try self.bindings.snapshot().prompt?.validate(self.bindings.credential)
         }
         try validate()
         let round = Round(

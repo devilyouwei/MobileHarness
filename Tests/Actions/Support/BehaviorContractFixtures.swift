@@ -45,8 +45,8 @@ extension ChannelScheduler {
     func cancel(scope: ExecutionScope, source: AgentID) async {
         await cancel(scope: scope, source: .host(source.rawValue))
     }
-    func cancel(agent: AgentID, incarnation: String, sessionID: String? = nil) async {
-        await cancel(endpoint: agent.rawValue, incarnation: incarnation, sessionID: sessionID)
+    func cancel(agent: AgentID, incarnation: String) async {
+        await cancel(endpoint: agent.rawValue, incarnation: incarnation)
     }
     @discardableResult func enqueue(invocation: any FunctionInput) async throws -> String {
         try await enqueue(invocation: ScheduledAction(envelope: invocation.testEnvelope))

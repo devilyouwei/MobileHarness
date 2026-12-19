@@ -279,7 +279,9 @@ public actor AgentOutputRouter {
             submit: { try await submit($0, .protocolFeedback) },
             retireTask: { [self] terminal in
                 try await retireTask(
-                    terminal, owner: .init(agent: id, incarnation: incarnation, sessionID: terminal.scope.sessionID))
+                    terminal,
+                    owner: try await manager.executionOwner(
+                        id, incarnation: incarnation, sessionID: terminal.scope.sessionID))
             },
             authorizeReceivedTask: { [manager] scope, input in
                 guard scope.executor == id, scope.sessionID == input.sessionID, scope.id == input.id,
@@ -462,29 +464,28 @@ public actor AgentOutputRouter {
         for call in calls.values { call.cancel() }
         for call in calls.values { _ = await call.result }
     }
-    private func executionOwner(_ envelope: OutputEnvelope) async throws -> ExecutionOwner {
+    /// Recheck the captured handle after a suspension. Never issue a replacement for an in-flight call.
+    private func validateExecution(_ owner: ExecutionOwner, for envelope: OutputEnvelope) async throws {
         try await bindLifecycle()
-        let identity = try await sourceIdentity(envelope)
-        try await manager.validate(envelope.source, incarnation: identity, sessionID: envelope.sessionID)
         if let scope = envelope.taskScope, envelope.output.terminalReason == nil {
             try await manager.validateTaskInput(scope, agent: envelope.source)
         }
-        return ExecutionOwner(agent: envelope.source, incarnation: identity, sessionID: envelope.sessionID)
+        try await manager.validate(owner, sessionID: envelope.sessionID)
     }
 
     public func resourceControl(for source: AgentID, sessionID: String) async throws -> ResourceControl {
         try await bindLifecycle()
-        let owner = ExecutionOwner(agent: source, incarnation: try await manager.identity(source), sessionID: sessionID)
-        try await manager.validate(source, incarnation: owner.incarnation, sessionID: sessionID)
+        let owner = try await manager.executionOwner(
+            source, incarnation: manager.identity(source), sessionID: sessionID)
         let manager = self.manager
         guard let execution else { throw ActionSchedulingError.unavailable }
         return ResourceControl(
             acquire: { ids, duration in
-                try await manager.validate(source, incarnation: owner.incarnation, sessionID: sessionID)
+                try await manager.validate(owner, sessionID: sessionID)
                 let lease = try await execution.acquireLease(resources: ids, owner: owner, duration: duration)
                 do {
                     try Task.checkCancellation()
-                    try await manager.validate(source, incarnation: owner.incarnation, sessionID: sessionID)
+                    try await manager.validate(owner, sessionID: sessionID)
                     return lease
                 } catch let primary {
                     do { try await execution.releaseLease(lease, owner: owner) } catch {
@@ -494,7 +495,7 @@ public actor AgentOutputRouter {
                 }
             },
             renew: { lease, duration in
-                try await manager.validate(source, incarnation: owner.incarnation, sessionID: sessionID)
+                try await manager.validate(owner, sessionID: sessionID)
                 return try await execution.renewLease(lease, owner: owner, duration: duration)
             },
             release: { lease in try await execution.releaseLease(lease, owner: owner) })
@@ -505,13 +506,12 @@ public actor AgentOutputRouter {
         guard !closed else { throw CommunicationError.scopeClosed }
         let id = producer.descriptor.id
         let incarnation = try await manager.outputIdentity(for: producer)
-        try await manager.validate(id, incarnation: incarnation, sessionID: sessionID)
+        let owner = try await manager.executionOwner(id, incarnation: incarnation, sessionID: sessionID)
         let producer = ProducerSession(source: id, session: sessionID)
         guard cancellingProducers[producer] == nil else { throw HarnessError.invalidTransition }
         let reason: ExecutionEnd.Reason = interruptionID == nil ? .cancelled : .interrupted
         cancellingProducers[producer] = reason
         cancelledScopes.formUnion(outputScopes.keys.filter { $0.source == id && $0.session == sessionID })
-        let owner = ExecutionOwner(agent: id, incarnation: incarnation, sessionID: sessionID)
         let rounds = openRounds.filter { $0.key.owner == owner }.values.map(\.envelope)
         let ending = endingRounds.filter { key, _ in
             key.owner == owner && openRounds[key] == nil
@@ -521,7 +521,7 @@ public actor AgentOutputRouter {
             $0.scope.source == id && $0.scope.session == sessionID && !$0.interruption
         }
         for execution in direct { execution.task.cancel() }
-        async let scheduled = execution?.cancel(agent: id, incarnation: incarnation, sessionID: sessionID)
+        async let scheduled = execution?.cancel(owner: owner)
         var failure: String?
         for execution in direct {
             switch await execution.task.result {
@@ -626,11 +626,17 @@ public actor AgentOutputRouter {
         cancelledScopes.formUnion(outputScopes.keys.filter { $0.session == sessionID })
         let direct = directExecutions.values.filter { $0.scope.session == sessionID }
         for execution in direct { execution.task.cancel() }
-        async let cancelled: Void? = execution?.cancel(sessionID: sessionID)
-        async let cleanup: Void? = execution?.closeResources(sessionID: sessionID)
+        let owners = await manager.retireExecution(sessionID: sessionID)
+        let ending = endingRounds.filter { owners.contains($0.key.owner) }
+        for item in ending.values { item.task.cancel() }
+        openRounds = openRounds.filter { !owners.contains($0.key.owner) }
+        roundFailures = roundFailures.filter { !owners.contains($0.key.owner) }
+        async let cancelled: Void? = execution?.retire(owners: owners)
+        async let cleanup: Void? = execution?.closeResources(owners: owners)
         for execution in direct { _ = await execution.task.result }
         _ = await cancelled
-        await retireOwners { $0.sessionID == sessionID }
+        for item in ending.values { _ = await item.task.result }
+        await retireOwners { owners.contains($0) }
         _ = try await cleanup
     }
 
@@ -721,15 +727,18 @@ public actor AgentOutputRouter {
     ) async throws {
         // Keep the local output failure even if the producer has already retired.
         guard let incarnation = try? await sourceIdentity(envelope) else { return }
-        let key = RoundKey(
-            owner: .init(agent: envelope.source, incarnation: incarnation, sessionID: envelope.sessionID), id: roundID)
+        guard
+            let owner = await manager.existingOwner(
+                envelope.source, incarnation: incarnation, sessionID: envelope.sessionID)
+        else { return }
+        let key = RoundKey(owner: owner, id: roundID)
         guard openRounds[key] != nil || envelope.callID != nil else { return }
         guard roundFailures.count < 128 || roundFailures[key] != nil else { throw HarnessError.queueFull }
         if code == .deliveryFailed {
             roundFailures[key] = failure
         } else if let callID = envelope.callID {
             do {
-                let owner = try await executionOwner(envelope)
+                try await validateExecution(owner, for: envelope)
                 switch envelope.output {
                 case .actionCall(let call):
                     let cancelled = code == .cancelled
@@ -908,8 +917,8 @@ public actor AgentOutputRouter {
         var toolResult: ToolResponse?
         try Task.checkCancellation()
         let identity = try await sourceIdentity(envelope)
-        try await manager.validate(envelope.source, incarnation: identity, sessionID: envelope.sessionID)
-        let owner = ExecutionOwner(agent: envelope.source, incarnation: identity, sessionID: envelope.sessionID)
+        let owner = try await manager.executionOwner(
+            envelope.source, incarnation: identity, sessionID: envelope.sessionID)
         let producer = try await manager.agent(envelope.source)
         let descriptor = producer.descriptor
         let dependencySource = producer as? any ChannelDependenciesProviding
@@ -955,7 +964,7 @@ public actor AgentOutputRouter {
             guard let id = envelope.roundID,
                 openRounds[RoundKey(owner: owner, id: id)]?.handle.inputID == envelope.inputID
             else { throw CancellationError() }
-            try access.apply(owner: owner, grants: descriptor.capabilities)
+            try access.apply(session: envelope.sessionID, role: owner.endpoint, grants: descriptor.capabilities)
         }
         switch envelope.output {
         case .rejectedCall(let rejection):
@@ -966,9 +975,7 @@ public actor AgentOutputRouter {
                 failureCode: rejection.reason == .invalidParameters ? .invalidArguments : .unknownTool)
         case .communication(let call):
             try await bindLifecycle()
-            let owner = ExecutionOwner(
-                agent: envelope.source, incarnation: try await sourceIdentity(envelope), sessionID: envelope.sessionID)
-            try await manager.validate(owner.agent, incarnation: owner.incarnation, sessionID: owner.sessionID)
+            try await manager.validate(owner, sessionID: envelope.sessionID)
             let report: DeliveryReport
             do {
                 report = try await emit(
@@ -1033,7 +1040,7 @@ public actor AgentOutputRouter {
             guard envelope.roundID == nil else {
                 throw CommunicationError.unauthorized
             }
-            let owner = try await executionOwner(envelope)
+            try await validateExecution(owner, for: envelope)
             guard let shell else { throw ActionSchedulingError.unavailable }
             if let receipt = try await shell.engine.control(control, owner: owner) {
                 try await feedback.deliverExecutionFeedback(
@@ -1041,7 +1048,7 @@ public actor AgentOutputRouter {
             }
         case .nodeRequest(let call):
             guard let tools else { throw ActionSchedulingError.unavailable }
-            let owner = try await executionOwner(envelope)
+            try await validateExecution(owner, for: envelope)
             if let round = envelope.roundID, descriptor.executionContracts.contains(ExecutionFeedback.contract) {
                 let key = RoundKey(owner: owner, id: round)
                 guard let active = openRounds[key], active.handle.inputID == envelope.inputID,
@@ -1075,7 +1082,7 @@ public actor AgentOutputRouter {
                 toolResult = try await tools.dispatch(call, envelope: envelope, owner: owner, credential: credential)
             }
         case .actionsSubmitted(let id):
-            let owner = try await executionOwner(envelope)
+            try await validateExecution(owner, for: envelope)
             let key = RoundKey(owner: owner, id: id)
             guard envelope.roundID == id, let active = openRounds[key], active.handle.inputID == envelope.inputID,
                 !isCancelled(OutputScope(envelope))
@@ -1086,7 +1093,7 @@ public actor AgentOutputRouter {
         case .roundStarted(let id):
             guard id == envelope.roundID, descriptor.executionContracts.contains(ExecutionFeedback.contract)
             else { throw CommunicationError.invalidPayload }
-            let owner = try await executionOwner(envelope)
+            try await validateExecution(owner, for: envelope)
             let key = RoundKey(owner: owner, id: id)
             guard openRounds[key] == nil, endingRounds[key] == nil, openRounds.count + opening.count < 128,
                 opening.insert(key).inserted
@@ -1096,7 +1103,7 @@ public actor AgentOutputRouter {
             do {
                 guard let shell else { throw ActionSchedulingError.unavailable }
                 let bindings =
-                    try await dependencySource?.channelBindings(session: owner.sessionID) ?? ChannelBindings()
+                    try await dependencySource?.channelBindings(session: envelope.sessionID) ?? ChannelBindings()
                 let credential = try credential(for: owner)
                 let rootID = try await manager.acquireRootChannel(for: owner, execution: shell.engine)
                 let channel = try await shell.install(
@@ -1130,7 +1137,7 @@ public actor AgentOutputRouter {
             else {
                 throw CommunicationError.invalidPayload
             }
-            let owner = try await executionOwner(envelope)
+            try await validateExecution(owner, for: envelope)
             try await closeRound(roundID, envelope: envelope, owner: owner, reason: .completed)
         case .roundAborted(let id, let failure):
             guard descriptor.executionContracts.contains(ExecutionFeedback.contract), envelope.roundID == id else {
@@ -1158,8 +1165,9 @@ public actor AgentOutputRouter {
                 let scope = OutputScope(envelope)
                 let producer = ProducerSession(source: scope.source, session: scope.session)
                 cancelledScopes.insert(scope)
+                try await validateExecution(owner, for: envelope)
                 try await closeRound(
-                    roundID, envelope: envelope, owner: executionOwner(envelope),
+                    roundID, envelope: envelope, owner: owner,
                     reason: cancellingProducers[producer] ?? reason)
             } else if let roundID = envelope.roundID, let ending = endingRounds[RoundKey(owner: owner, id: roundID)] {
                 try await ending.task.value

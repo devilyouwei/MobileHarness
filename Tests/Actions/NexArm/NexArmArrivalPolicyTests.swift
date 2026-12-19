@@ -206,8 +206,8 @@ extension LiveRuntimeTests {
         ])
         let scheduler = ChannelScheduler(registry: try ScheduledFixture(definitions: [action]), resources: resources)
         let owner = ExecutionOwner(
-            agent: .assistant, incarnation: UUID().uuidString, sessionID: UUID().uuidString)
-        let input = AgentInput(id: UUID().uuidString, sessionID: owner.sessionID, payload: .event("deadline"))
+            agent: .assistant, incarnation: UUID().uuidString)
+        let input = AgentInput(id: UUID().uuidString, sessionID: "session", payload: .event("deadline"))
         for quick in [false, true] {
             let call = ActionCall(
                 actionPath: ActionIdentifier(

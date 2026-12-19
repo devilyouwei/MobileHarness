@@ -3,7 +3,6 @@ import FunctionContracts
 
 public struct SynthesisIdentity: Sendable, Equatable {
     public let audioID: String
-    public let sessionID: String
     public let inputID: String
 }
 
@@ -48,10 +47,10 @@ public final class SpeechSynthesisNode: Sendable {
     ) {
         try runtime.bindings.withLock {
             guard let output = $0.output, input.context.source == output.source,
-                (input.attachment as? SpeechSynthesisQueue.Grant).map({ $0.queue === output })
-                    ?? (input.context.sessionID == $0.session)
+                let grant = input.attachment as? SpeechSynthesisQueue.Grant,
+                grant.queue === output, grant.scope.input == input.context.inputID
             else { throw ActionHostError.unauthorized }
-            return (output, .init(session: input.context.sessionID, input: input.context.inputID))
+            return (output, grant.scope)
         }
     }
 
@@ -102,13 +101,14 @@ public final class SpeechSynthesisNode: Sendable {
 /// A role may schedule scoped speech without owning the FIFO, model or PCM store.
 package struct SpeechOutputActions: Sendable {
     package typealias Scope = SpeechSynthesisQueue.InputScope
+    package static let inputCapacity = SpeechBufferLimits.jobs + SpeechBufferLimits.streams
     let queue: SpeechSynthesisQueue
     package init(source: String, present: @escaping @Sendable (SpeechSynthesisQueue.Phase) async -> Void) {
         queue = SpeechSynthesisQueue(source: source, present: present)
     }
     package func bind(_ session: SpeechReplySession) async throws { try await queue.configure(session) }
     package func snapshot() async -> SpeechSynthesisQueue.Snapshot { await queue.snapshot() }
-    package func isPlaying(sessionID: String) async -> Bool? { await queue.isPlaying(sessionID: sessionID) }
+    package func playback() async -> (installed: Bool, scope: Scope?) { await queue.playback() }
     package func synthesis(for input: Scope) async throws -> NodeClient<Speech.Synthesis> {
         try await queue.client(input)
     }

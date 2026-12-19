@@ -2126,7 +2126,7 @@ extension LiveRuntimeTests {
         let session = UUID().uuidString
         let input = AgentInput(
             id: UUID().uuidString, sessionID: session, payload: .text("Explicit user movement"))
-        let owner = ExecutionOwner(agent: .assistant, incarnation: UUID().uuidString, sessionID: session)
+        let owner = ExecutionOwner(agent: .assistant, incarnation: UUID().uuidString)
         for target in [2000, 2100] {
             let call = ActionCall(
                 actionPath: ActionIdentifier(domain: "NexArm", module: "", function: "moveMotor"),
@@ -2818,8 +2818,8 @@ extension LiveRuntimeTests {
         await link.holdTelemetry()
         let input = AgentInput(
             id: UUID().uuidString, sessionID: session, payload: .text("Two accepted robot actions"))
-        let owner = ExecutionOwner(
-            agent: .assistant, incarnation: try await manager.identity(.assistant), sessionID: session)
+        let owner = try await manager.executionOwner(
+            .assistant, incarnation: manager.identity(.assistant), sessionID: session)
         let call = ActionCall(
             actionPath: ActionIdentifier(domain: "NexArm", module: "", function: "shakeBase"),
             parameters: ["cycles": "1"])

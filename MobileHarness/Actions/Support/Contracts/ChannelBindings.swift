@@ -1,18 +1,20 @@
 import Foundation
 import Synchronization
 
-/// A session can fence stale requests and reject candidate projections. It never owns or edits State.
-package struct ChannelSession: Sendable {
+/// A prompt handle can fence stale requests and reject candidate projections. It never owns or edits State.
+package struct ChannelPrompt: Sendable {
     package let directory: ActionCapabilityDirectory
-    package let validate: @Sendable (ExecutionOwner, OwnerCredential?) throws -> Void
+    package let handleID: UUID
+    package let validate: @Sendable (OwnerCredential?) throws -> Void
     package let validateSelection: @Sendable (UUID, ActionCapabilityView) throws -> Void
 
     package init(
-        directory: ActionCapabilityDirectory,
-        validate: @escaping @Sendable (ExecutionOwner, OwnerCredential?) throws -> Void,
+        directory: ActionCapabilityDirectory, handleID: UUID,
+        validate: @escaping @Sendable (OwnerCredential?) throws -> Void,
         validateSelection: @escaping @Sendable (UUID, ActionCapabilityView) throws -> Void
     ) {
         self.directory = directory
+        self.handleID = handleID
         self.validate = validate
         self.validateSelection = validateSelection
     }
@@ -29,21 +31,21 @@ package enum DependencySlot: String, Sendable {
 
 /// A snapshot of one host's references. The Shell retains no producer or transport container.
 package struct ChannelBindings: Sendable {
-    package let session: ChannelSession?
+    package let prompt: ChannelPrompt?
     package let workspace: (any WorkspaceControlling)?
     package let sender: (any PeerMessageSending & AnyObject)?
 
     package init(
-        session: ChannelSession? = nil, workspace: (any WorkspaceControlling)? = nil,
+        prompt: ChannelPrompt? = nil, workspace: (any WorkspaceControlling)? = nil,
         sender: (any PeerMessageSending & AnyObject)? = nil
     ) {
-        self.session = session
+        self.prompt = prompt
         self.workspace = workspace
         self.sender = sender
     }
 
     func matches(_ other: Self) -> Bool {
-        workspace === other.workspace && session?.directory === other.session?.directory
+        workspace === other.workspace && prompt?.handleID == other.prompt?.handleID
             && sender === other.sender
     }
 
@@ -71,7 +73,7 @@ package final class ChannelLease: Sendable {
     ) {
         self.dispatchContext = dispatchContext
         self.credential = credential
-        live = Mutex(Live(bindings: bindings, directory: directory ?? bindings.session?.directory))
+        live = Mutex(Live(bindings: bindings, directory: directory ?? bindings.prompt?.directory))
     }
 
     private func current() throws -> Live {

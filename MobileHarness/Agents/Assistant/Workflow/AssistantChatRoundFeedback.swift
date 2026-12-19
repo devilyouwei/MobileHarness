@@ -142,8 +142,7 @@ extension AssistantChatWorker {
     }
 
     func acceptActionTerminal(_ result: ActionResult, input: ExecutionReceipt) async throws {
-        guard result.causality == input.causality, result.owner.agent == descriptor.id,
-            result.owner.sessionID == input.sessionID
+        guard result.causality == input.causality, result.owner.agent == descriptor.id
         else { throw CommunicationError.unauthorized }
 
         guard let callID = result.callID else {
@@ -164,7 +163,7 @@ extension AssistantChatWorker {
                 return
             }
         }
-        recordReplyActionCompletion(result)
+        recordReplyActionCompletion(result, sessionID: input.sessionID)
         try await persistFeedback(input)
         // Scheduled Actions join once at settlement. Direct rejections have no Shell slot.
         guard !input.isShellProgress else { return }
@@ -192,7 +191,7 @@ extension AssistantChatWorker {
         var total = bytes
         for action in actions {
             guard let callID = action.callID, let index = indices.removeValue(forKey: callID),
-                action.roundID == id, action.owner.agent == descriptor.id, action.owner.sessionID == input.sessionID,
+                action.roundID == id, action.owner.agent == descriptor.id,
                 action.causality.inputID == input.causality.inputID, action.causality.rootID == input.causality.rootID,
                 action.causality.turn == input.causality.turn, action.causality.taskScope == input.causality.taskScope,
                 calls[index].path == action.path.description

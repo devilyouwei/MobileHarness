@@ -72,7 +72,7 @@ public final class SystemActions: Sendable {
         }
         let access = try PromptStateCell.Access(
             directory: directory, key: Requests.States.prompt, credential: context.owner())
-        let session = try input.invocationBindings()?.session
+        let prompt = try input.invocationBindings()?.prompt
         try access.withState { stored in
             var current: PromptStateCell.State
             if let stored {
@@ -82,8 +82,8 @@ public final class SystemActions: Sendable {
                 current = .init(selection: selection, revision: 0)
             }
             try change.apply(to: &current)
-            if let session {
-                try session.validateSelection(current.configurationID, current.selection.view())
+            if let prompt {
+                try prompt.validateSelection(current.configurationID, current.selection.view())
             }
             _ = try context.input()
             stored = current

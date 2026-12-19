@@ -164,7 +164,10 @@ public enum VoiceReplyCancellation {
         private lazy var projection = ConversationPresentationController(
             state: state, effects: runtime.endpoints.presentation.homeEffects,
             expressions: runtime.endpoints.presentation.expressions,
-            acceptsSession: { [weak self] in self?.accepts(session: $0) ?? false },
+            acceptsRecognition: { [weak self] turn in
+                guard let self, let turn else { return false }
+                return self.speechRuntime.bindings.withLock { $0.recognitionTurn == turn && $0.listening.enabled }
+            },
             captureAvailable: { [weak self] in self?.captureTask != nil },
             handlingTurn: { [weak self] in self?.handlingTurn ?? false },
             phaseChanged: { [weak self] in self?.presentationPhase = $0 })
@@ -209,12 +212,10 @@ public enum VoiceReplyCancellation {
         private var speech: (any VoicePerceptionHandling)?
         private var routeTask: Task<Void, Never>?
         private var cleanupTask: Task<Void, Never>?
-        private var listeningEnabled = false
-        private var listeningRevision: UInt64 = 0
-        private var listeningPaused = false {
-            didSet { updateReplyActivity() }
-        }
-        private var videoAudioHeld = false
+        private var speechRuntime: SpeechRuntime { runtime.endpoints.speech.events.runtime }
+        private var listeningRevision: UInt64 { speechRuntime.listening.revision }
+        private var videoAudioHeld = false { didSet { updateListeningHold() } }
+        private func updateListeningHold() { speechRuntime.hold(videoAudioHeld || hasPlaybackBarrier) }
         private var videoListeningGeneration: String?
         public func holdVideoAudioOnBinding() { videoAudioHeld = true }
         public func beginVideoAudio() async throws {
@@ -241,7 +242,10 @@ public enum VoiceReplyCancellation {
             }
         }
         private var playbackCount = 0 {
-            didSet { updateReplyActivity() }
+            didSet {
+                updateListeningHold()
+                state.present(.isReplyActive(playbackCount > 0))
+            }
         }
         private var listeningStatus: String {
             let context = audio.captureContext
@@ -253,8 +257,6 @@ public enum VoiceReplyCancellation {
             }
         }
         private var hasPlaybackBarrier: Bool { playbackCount > 0 && !audio.captureContext.supportsFullDuplex }
-        private func updateReplyActivity() { state.present(.isReplyActive(listeningPaused || playbackCount > 0)) }
-        private var listeningPause: Task<Void, Never>?
         private var handlingTurn = false
         private let log = Logger(subsystem: "dev.mobileharness", category: "AppLifecycle")
         private let wakeTiming = OSSignposter(subsystem: "dev.mobileharness", category: .pointsOfInterest)
@@ -321,18 +323,24 @@ public enum VoiceReplyCancellation {
             started = false
         }
 
-        public func startVoice(invocation: any FunctionInput, feedback: SpeechActions.ListeningFeedback) async throws {
-            guard state.isReady, !changingSettings, !videoAudioHeld, voiceGeneration == nil else {
+        private func startVoice(invocation: any FunctionInput, feedback: SpeechActions.ListeningFeedback) async throws {
+            guard speechRuntime.listening.enabled, state.isReady, !changingSettings, !videoAudioHeld,
+                voiceGeneration == nil
+            else {
                 throw CancellationError()
             }
             await beforeVoiceStart()
-            guard state.isReady, !changingSettings, !videoAudioHeld, voiceGeneration == nil, !Task.isCancelled else {
+            guard speechRuntime.listening.enabled, state.isReady, !changingSettings, !videoAudioHeld,
+                voiceGeneration == nil, !Task.isCancelled
+            else {
                 throw CancellationError()
             }
             await replyCancellationTask?.value
             await cleanupTask?.value
             try Task.checkCancellation()
-            guard state.isReady, !changingSettings, !videoAudioHeld, voiceGeneration == nil else {
+            guard speechRuntime.listening.enabled, state.isReady, !changingSettings, !videoAudioHeld,
+                voiceGeneration == nil
+            else {
                 throw CancellationError()
             }
             projection.beginPresentationSession()
@@ -427,7 +435,7 @@ public enum VoiceReplyCancellation {
             try await speech.openCapture(sessionID: generation)
             try Task.checkCancellation()
             guard voiceGeneration == generation else { throw CancellationError() }
-            handlingTurn = listeningPaused || hasPlaybackBarrier || videoAudioHeld
+            handlingTurn = hasPlaybackBarrier || videoAudioHeld
             if !handlingTurn {
                 try await microphone.setEnabled(true)
             }
@@ -436,7 +444,7 @@ public enum VoiceReplyCancellation {
         private func validateFeedback(_ invocation: any FunctionInput) throws {
             try Task.checkCancellation()
             let context = invocation.context
-            if context.sessionID == runtime.interactionSessionID, context.correlationID == nil {
+            if context.correlationID == nil {
                 guard voiceGeneration != nil else { throw CancellationError() }
             } else {
                 guard acceptsPlayback(context) else { throw CancellationError() }
@@ -455,13 +463,15 @@ public enum VoiceReplyCancellation {
 
         private func startMicrophone() async throws {
             try Task.checkCancellation()
-            guard let generation = voiceGeneration, !listeningPaused, !hasPlaybackBarrier, !videoAudioHeld, let speech
+            guard let generation = voiceGeneration, speechRuntime.listening.enabled, !hasPlaybackBarrier,
+                !videoAudioHeld, let speech
             else {
                 throw CancellationError()
             }
             try await audio.startCapture(preferSpatial: false)
             try Task.checkCancellation()
-            guard voiceGeneration == generation, !listeningPaused, !hasPlaybackBarrier, !videoAudioHeld else {
+            guard voiceGeneration == generation, speechRuntime.listening.enabled, !hasPlaybackBarrier, !videoAudioHeld
+            else {
                 throw CancellationError()
             }
             let epoch = UUID().uuidString
@@ -533,8 +543,7 @@ public enum VoiceReplyCancellation {
 
         public func prepareListening(pressed: Bool, invocation: any FunctionInput) async throws {
             try Task.checkCancellation()
-            guard invocation.context.sessionID == runtime.interactionSessionID,
-                started, !changingSettings
+            guard started, !changingSettings
             else { throw ActionHostError.unauthorized }
             guard pressed else { return }
             let request = try UIActions.CueRequest(cue: .wake, volume: 0.85)
@@ -545,16 +554,7 @@ public enum VoiceReplyCancellation {
             replyCancellationTask = Task { [weak self] in
                 guard let self else { return }
                 defer { replyCancellationTask = nil }
-                await publishListeningStop()
                 await cancelReplyWork()
-            }
-        }
-        private func publishListeningStop() async {
-            do {
-                try await speech?.stopListening(sessionID: runtime.interactionSessionID)
-            } catch is CancellationError {} catch {
-                state.present(.listeningControlMessage("Could not report listening stop：\(error)"))
-                record(state.listeningControlMessage ?? "Could not report listening stop")
             }
         }
         private func cancelReplyWork() async {
@@ -563,7 +563,7 @@ public enum VoiceReplyCancellation {
                     cancelReply: runtime.cancelReply,
                     waitForPlaybackStop: { await self.audio.waitForPlaybackStop() },
                     cleanupAudio: {
-                        await self.speechAudioStore?.cancel(sessionID: self.runtime.interactionSessionID)
+                        await self.speechAudioStore?.cancelAll()
                     })
             } catch is CancellationError {} catch {
                 state.present(.listeningControlMessage("Could not stop the reply：\(error)"))
@@ -571,23 +571,37 @@ public enum VoiceReplyCancellation {
             }
         }
 
-        public func listeningPolicy() -> SpeechActions.ListeningPolicy {
-            .init(enabled: listeningEnabled, paused: listeningEnabled && listeningPaused, revision: listeningRevision)
+        public func requireListeningStart() throws {
+            guard started, state.isReady, !changingSettings, !videoAudioHeld, speech != nil
+            else { throw SpeechActionError.listeningUnavailable }
         }
 
-        public func setListening(enabled: Bool, invocation: any FunctionInput) async throws {
-            try Task.checkCancellation()
-            guard invocation.context.sessionID == runtime.interactionSessionID, started, !changingSettings,
-                let speech
-            else { throw ActionHostError.unauthorized }
-            let policy = try await speech.setListening(enabled: enabled, sessionID: runtime.interactionSessionID)
-            let feedback = SpeechActions.ListeningFeedback(
-                cue: try UIActions.CueRequest(cue: .wake, volume: 0.85),
-                haptic: try UIActions.HapticRequest(style: .heavy, intensity: 1))
-            try await applyListening(
-                enabled: policy.enabled, paused: policy.paused, revision: policy.revision, feedback: feedback,
-                invocation: invocation, cancelReply: false)
-            if enabled, captureRecovery.blocked, let generation = voiceGeneration {
+        public func applyListening(
+            _ policy: SpeechActions.ListeningPolicy, userInitiated: Bool,
+            feedback: SpeechActions.ListeningFeedback, invocation: any FunctionInput
+        ) async throws {
+            guard listeningRevision == policy.revision else { throw CancellationError() }
+            updateListeningHold()
+            traceListening("policy.applied")
+            if !policy.enabled {
+                if userInitiated { requestReplyCancellation() }
+                stopVoice(message: "Voice stopped", cancelReply: userInitiated)
+                await cleanupTask?.value
+                if let failure = audio.cleanupFailure { throw failure }
+                return
+            }
+            do {
+                try await activateListening(feedback: feedback, invocation: invocation)
+            } catch {
+                if listeningRevision == policy.revision, voiceGeneration == nil,
+                    let revoked = speechRuntime.retireListening()
+                {
+                    await speechRuntime.notify(revoked, userInitiated: true)
+                }
+                throw error
+            }
+            guard listeningRevision == policy.revision else { throw CancellationError() }
+            if captureRecovery.blocked, let generation = voiceGeneration {
                 let previous = captureRecovery
                 previous.invalidate()
                 await previous.wait()
@@ -602,50 +616,12 @@ public enum VoiceReplyCancellation {
                 try Task.checkCancellation()
                 if replacement.blocked { throw SpeechActionError.listeningUnavailable }
             }
-            if !enabled {
-                await cleanupTask?.value
-                if let failure = audio.cleanupFailure { throw failure }
-            }
         }
 
-        public func updateListening(
-            enabled: Bool, paused: Bool, revision: UInt64, feedback: SpeechActions.ListeningFeedback,
-            invocation: any FunctionInput
+        private func activateListening(
+            feedback: SpeechActions.ListeningFeedback, invocation: any FunctionInput
         ) async throws {
-            try await applyListening(
-                enabled: enabled, paused: paused, revision: revision, feedback: feedback,
-                invocation: invocation, cancelReply: true)
-        }
-
-        private func applyListening(
-            enabled: Bool, paused: Bool, revision: UInt64, feedback: SpeechActions.ListeningFeedback,
-            invocation: any FunctionInput, cancelReply: Bool
-        ) async throws {
-            let received =
-                "voice.policy.received revision=\(revision) enabled=\(enabled) paused=\(paused) current=\(listeningRevision)"
-            Logger(subsystem: "dev.mobileharness", category: "SpeechListening").notice("\(received, privacy: .public)")
-            guard invocation.context.sessionID == runtime.interactionSessionID,
-                revision > listeningRevision
-            else { return }
-            listeningRevision = revision
-            listeningEnabled = enabled
-            listeningPaused = paused
-            runtime.endpoints.speech.events.runtime.bindings.withLock { $0.root }?.applied(listeningPolicy())
-            traceListening("policy.applied")
-            let previousPause = listeningPause
-            listeningPause = nil
-            previousPause?.cancel()
-            if !enabled {
-                if cancelReply { requestReplyCancellation() }
-                stopVoice(
-                    message: voiceGeneration == nil && cancelReply ? state.voiceStatus : "Voice stopped",
-                    cancelReply: cancelReply)
-                await previousPause?.value
-                return
-            }
-            await previousPause?.value
             try Task.checkCancellation()
-            guard revision == listeningRevision else { return }
             if voiceGeneration == nil {
                 startupTask?.cancel()
                 let id = UUID().uuidString
@@ -668,40 +644,7 @@ public enum VoiceReplyCancellation {
                 return
             }
             guard let generation = voiceGeneration else { return }
-            if paused {
-                listeningPause = Task { [weak self] in
-                    guard let self else { return }
-                    do {
-                        try await self.pauseListening(generation: generation, revision: revision)
-                    } catch is CancellationError {} catch { self.captureFault("Could not pause listening: \(error)") }
-                }
-            } else if !hasPlaybackBarrier && !videoAudioHeld {
-                try await resumeListening(generation: generation)
-            }
-        }
-
-        private func pauseListening(generation: String, revision: UInt64) async throws {
-            // Finish a confirmed utterance before closing host capture admission.
-            if let speech {
-                while !(await speech.acquirePlaybackAdmission()) {
-                    try Task.checkCancellation()
-                    guard revision == listeningRevision, voiceGeneration == generation else { return }
-                    try await Task.sleep(for: .milliseconds(10))
-                }
-            }
-            guard revision == listeningRevision, voiceGeneration == generation else {
-                // A late acquire must not undo a newer resume, or reopen a user-off session.
-                if !listeningPaused, voiceGeneration == generation, !hasPlaybackBarrier, !videoAudioHeld {
-                    try await resumeListening(generation: generation)
-                }
-                return
-            }
-            handlingTurn = true
-            // Speech.Detection gates recognition and drains suppressed packets. Keep native audio alive
-            // across model latency so an already-enabled conversation can continue in the background.
-            guard revision == listeningRevision, voiceGeneration == generation else { return }
-            presentationPhase = .processing
-            state.present(.voiceStatus("Replying · Listening paused"))
+            if !hasPlaybackBarrier && !videoAudioHeld { try await resumeListening(generation: generation) }
         }
 
         private func stopPerception(message: String, restart: Bool = true) async {
@@ -778,10 +721,7 @@ public enum VoiceReplyCancellation {
                 resetExpression()
                 state.present(.playbackSpectrum(AudioSpectrum.silence))
             }
-            if listeningEnabled {
-                listeningEnabled = false
-                runtime.endpoints.speech.events.runtime.bindings.withLock { $0.root }?.applied(listeningPolicy())
-            }
+            let revocation = speechRuntime.retireListening()
             voiceGeneration = nil
             captureEpoch = nil
             microphone.invalidate()
@@ -793,16 +733,13 @@ public enum VoiceReplyCancellation {
             let previousStartup = oldGeneration == nil ? nil : startupTask
             startupTask = nil
             startupID = nil
-            let stoppedRevision = listeningRevision
             let previousCleanup = cleanupTask
             let previousSpeech = speech
-            let previousPause = listeningPause
             let previousEvents = routeTask
             routeTask = nil
             previousEvents?.cancel()
-            listeningPause = nil
-            previousPause?.cancel()
             cleanupTask = Task {
+                async let notification: Void = speechRuntime.notify(revocation, userInitiated: true)
                 await previousCleanup?.value
                 await previousRecovery.wait()
                 await previousEvents?.value
@@ -815,13 +752,7 @@ public enum VoiceReplyCancellation {
                     await audio.stopCapture()
                 }
                 await previousSpeech?.closeCapture()
-                await previousPause?.value
-                if oldGeneration != nil, stoppedRevision > 0 {
-                    do {
-                        try await speech?.captureEnded(
-                            revision: stoppedRevision, sessionID: runtime.interactionSessionID)
-                    } catch { record("Could not report recording completion: \(error)") }
-                }
+                await notification
             }
             captureTask?.cancel()
             routeTask?.cancel()
@@ -831,20 +762,21 @@ public enum VoiceReplyCancellation {
             state.present(.voiceStatus(message))
         }
 
-        public func observeTranscript(_ text: String, sessionID: String) {
-            guard accepts(session: sessionID) else { return }
+        public func observeTranscript(_ text: String, turnID: String) {
+            guard speechRuntime.bindings.withLock({ $0.recognitionTurn == turnID }) else { return }
             record("User (voice): \(text)")
         }
         private func traceListening(_ point: String) {
             let value =
-                "voice.\(point) revision=\(listeningRevision) paused=\(listeningPaused) playback=\(playbackCount) generation=\(voiceGeneration != nil) capture=\(captureEpoch != nil) handling=\(handlingTurn) video=\(videoAudioHeld)"
+                "voice.\(point) revision=\(listeningRevision) paused=\(speechRuntime.listening.paused) playback=\(playbackCount) generation=\(voiceGeneration != nil) capture=\(captureEpoch != nil) handling=\(handlingTurn) video=\(videoAudioHeld)"
             Logger(subsystem: "dev.mobileharness", category: "SpeechListening").notice("\(value, privacy: .public)")
         }
         private func resumeListening(generation: String) async throws {
             traceListening("resume.begin")
             defer { traceListening("resume.end") }
             func canResume() -> Bool {
-                voiceGeneration == generation && !listeningPaused && !hasPlaybackBarrier && !videoAudioHeld
+                voiceGeneration == generation && speechRuntime.listening.enabled && !hasPlaybackBarrier
+                    && !videoAudioHeld
                     && !captureRecovery.blocked
             }
             guard canResume() else { return }
@@ -885,6 +817,7 @@ public enum VoiceReplyCancellation {
         }
 
         public func play(source: SpeechPlaybackSource, invocation: any FunctionInput) async throws {
+            try invocation.requireActiveCall()
             guard !videoAudioHeld else { throw AudioIOError.busy }
             guard let speechPlayback else { throw ActionHostError.scopeClosed }
             guard acceptsPlayback(invocation.context) else { throw CancellationError() }
@@ -903,7 +836,7 @@ public enum VoiceReplyCancellation {
                 if let speech {
                     while !(await speech.acquirePlaybackAdmission()) {
                         try Task.checkCancellation()
-                        guard accepts(session: invocation.context.sessionID), !videoAudioHeld else {
+                        guard acceptsPlayback(invocation.context), !videoAudioHeld else {
                             throw CancellationError()
                         }
                         guard await speech.isRunning() else { throw CapabilityError.sessionClosed }
@@ -979,7 +912,7 @@ public enum VoiceReplyCancellation {
                 throw SpeechQueueError.notRunning
             }
             try await output.preparePlayback(
-                execution: executionID, cachedID: cachedID, session: envelope.sessionID, input: envelope.inputID)
+                execution: executionID, cachedID: cachedID, input: envelope.inputID)
             var started = false
             try await nativeEffects.play(
                 stream, control: control,
@@ -987,7 +920,7 @@ public enum VoiceReplyCancellation {
                     guard let self, self.acceptsPlayback(envelope), !self.videoAudioHeld else {
                         throw CancellationError()
                     }
-                }, currentSession: { [weak self] in self?.accepts(session: envelope.sessionID) ?? false },
+                }, playbackAllowed: { [weak self] in self?.acceptsPlayback(envelope) ?? false },
                 activeChanged: { [weak self] active, time in
                     guard let self else { return }
                     if active, !started {
@@ -1000,12 +933,8 @@ public enum VoiceReplyCancellation {
                 })
         }
 
-        private func accepts(session: String) -> Bool {
-            session == runtime.interactionSessionID || session == voiceGeneration
-        }
         private func acceptsPlayback(_ context: ActionExecutionContext) -> Bool {
-            conversationPresentation.acceptsPlayback(
-                context, activeSessions: Set([runtime.interactionSessionID, voiceGeneration].compactMap { $0 }))
+            started && state.isReady && conversationPresentation.acceptsPlayback(context)
         }
 
         private func resetExpression() { projection.resetExpression() }
@@ -1036,13 +965,6 @@ public enum VoiceReplyCancellation {
         }
 
         public func show(_ envelope: ActionOutputObservation) async {
-            if case .control(let value) = envelope.kind,
-                value == "agent.cancelled" || value.hasPrefix("agent.error:")
-            {
-                await speechAudioStore?.cancel(
-                    owner: .init(
-                        source: envelope.source, session: runtime.interactionSessionID, input: envelope.inputID))
-            }
             switch envelope.kind {
             case .tool(let path): record("Tool call: \(path)")
             case .control(let state):

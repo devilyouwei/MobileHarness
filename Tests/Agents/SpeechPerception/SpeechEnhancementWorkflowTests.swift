@@ -216,7 +216,7 @@ func speechWorkflowAppliesNativePlaybackAtPCMCaptureTime() async throws {
         context: AgentContextRepository(
             agent: .speechPerception, scope: UUID().uuidString, state: SpeechPerceptionContextState()))
     try await agent.start()
-    _ = try await agent.setListening(enabled: true, sessionID: session)
+    try await agent.commitTestListening(true)
     try await agent.openCapture(sessionID: session)
 
     func send(_ index: Int) async throws {
@@ -261,7 +261,7 @@ func speechWorkflowAppliesNativePlaybackAtPCMCaptureTime() async throws {
             return DeliveryReport()
         })
     try await agent.start()
-    _ = try await agent.setListening(enabled: true, sessionID: session)
+    try await agent.commitTestListening(true)
     try await agent.openCapture(sessionID: session)
     let pump = Task { for await _ in fixtureOutputs(agent) {} }
     func send(_ index: Int) async throws {

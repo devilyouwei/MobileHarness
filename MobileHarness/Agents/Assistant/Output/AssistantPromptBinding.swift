@@ -25,11 +25,11 @@ extension AssistantChatWorker: ChannelDependenciesProviding, OwnerStateConsumer 
 
     func channelBindings(session: String) throws -> ChannelBindings {
         let services = descriptor.id == .assistant ? ports(for: session) : nil
-        let policy = try promptTree(session: session)?.sessionPolicy { [weak self] view in
+        let policy = try promptTree(session: session)?.channelPrompt { [weak self] view in
             guard let self else { throw CommunicationError.scopeClosed }
             _ = try self.actionRegistry(for: view)
         }
-        return ChannelBindings(session: policy, sender: services)
+        return ChannelBindings(prompt: policy, sender: services)
     }
 
     func recordCommand(

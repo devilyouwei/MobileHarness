@@ -721,7 +721,10 @@ extension LiveRuntimeTests {
             return
         }
         #expect(call.path == "Speech.update")
-        #expect(call.arguments["enabled"] == "true")
+        #expect(call.arguments["intent"] == "true")
+        #expect(call.arguments["revision"] == nil && consent.withLock { $0.isEmpty })
+        let ticket = try #require(call.arguments["ticket"].flatMap(UUID.init(uuidString:)))
+        try await agent.commitTestListening(true, ticket: ticket)
         #expect(enabled.roundID == nil)
         #expect(enabled.inputMetadata.generation == ui.home.listeningRequests.generation.uuidString)
         try await agent.pause()
@@ -732,11 +735,12 @@ extension LiveRuntimeTests {
         try await ui.home.listeningRequests.submitControl(.setEnabled(false))
         let disabled = try #require(await outputs.next())
         guard case .nodeRequest(let stopCall) = disabled.output else { throw HarnessError.invalidTransition }
-        #expect(stopCall.arguments["enabled"] == "false")
+        #expect(stopCall.arguments["intent"] == "false")
+        try await agent.commitTestListening(false, ticket: ticket)
         let gestureUpdates = consent.withLock { $0 }
         #expect(gestureUpdates.map(\.enabled) == [true, false])
         #expect(gestureUpdates.map(\.cancelsReply) == [false, true])
-        let action = try await agent.setListening(enabled: false, sessionID: "listening-ui")
+        let action = try await agent.commitTestListening(false)
         #expect(!action.enabled)
         let actionUpdate = try #require(consent.withLock { $0.last })
         #expect(!actionUpdate.enabled && !actionUpdate.cancelsReply)
@@ -763,17 +767,15 @@ extension LiveRuntimeTests {
         let enabled = try #require(await outputs.next())
         guard case .nodeRequest(let enableCall) = enabled.output else { throw HarnessError.invalidTransition }
         #expect(enableCall.path == "Speech.update")
+        let ticket = try #require(enableCall.arguments["ticket"].flatMap(UUID.init(uuidString:)))
+        try await agent.commitTestListening(true, ticket: ticket)
         ui.invalidate()
         try await agent.pause()
-        try await agent.stopListening(sessionID: "listening-revoke")
-        var disabled = try #require(await outputs.next())
-        while case .communication = disabled.output { disabled = try #require(await outputs.next()) }
-        guard case .nodeRequest(let call) = disabled.output else {
-            Issue.record("Revocation must select the protected listening Tool")
-            await agent.stop()
-            return
+        await agent.revokeTestListening()
+        #expect(await !agent.actions.listeningEnabled)
+        await #expect(throws: ActionHostError.scopeClosed) {
+            try await agent.commitTestListening(true, ticket: ticket)
         }
-        #expect(call.path == "Speech.update" && call.arguments["enabled"] == "false")
         await #expect(throws: UIRequestError.unavailable) {
             try await ui.home.listeningRequests.submitControl(.setEnabled(true))
         }
@@ -820,7 +822,7 @@ extension LiveRuntimeTests {
         var entered = gate.entered.stream.makeAsyncIterator()
         let enabling = Task { try await ui.home.listeningRequests.submitControl(.setEnabled(true)) }
         await entered.next()
-        try await agent.stopListening(sessionID: "consent-fence")
+        await agent.revokeTestListening()
         await gate.release()
         await #expect(throws: CommunicationError.scopeClosed) { try await enabling.value }
         try await ui.home.listeningRequests.submitControl(.setEnabled(false))
@@ -831,7 +833,7 @@ extension LiveRuntimeTests {
             await agent.stop()
             return
         }
-        #expect(call.path == "Speech.update" && call.arguments["enabled"] == "false")
+        #expect(call.path == "Speech.update" && call.arguments["intent"] == "false")
         await agent.stop()
         await ui.stop()
     }

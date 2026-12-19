@@ -191,7 +191,7 @@ func fixtureSpeakingAction(
         executionOwner: envelope.map {
             ExecutionOwner(
                 endpoint: $0.source.rawValue,
-                incarnation: "fixture", sessionID: $0.sessionID)
+                incarnation: "fixture")
         })
     input.stateDirectory = directory
     let state = ActionStateContext(input)

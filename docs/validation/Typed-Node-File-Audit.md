@@ -988,7 +988,7 @@ The [Support layout change](../requirements/technical/Actions-Directory-Cleanup.
 | Source | Lines | Representative declarations | Protocol evidence | Review |
 | --- | ---: | --- | --- | --- |
 | [SpeechKeywordLexicon.swift](../../MobileHarness/Agents/SpeechPerception/Workflow/SpeechKeywordLexicon.swift) | 183 | SpeechKeywordLexicon, Entry, KeywordEditError | — | Supporting code |
-| [SpeechListeningPolicy.swift](../../MobileHarness/Agents/SpeechPerception/Workflow/SpeechListeningPolicy.swift) | 15 | SpeechPhase, WakeNameProfile, WakeNameEnrollment | — | Supporting code |
+| SpeechListeningPolicy.swift | 15 | SpeechPhase, WakeNameProfile, WakeNameEnrollment | — | Supporting code |
 | [SpeechRecognitionNotice.swift](../../MobileHarness/Agents/SpeechPerception/Workflow/SpeechRecognitionNotice.swift) | 38 | SpeechRecognitionNotice | — | Supporting code |
 | [SpeechRecognitionWorkflow.swift](../../MobileHarness/Agents/SpeechPerception/Workflow/SpeechRecognitionWorkflow.swift) | 87 | SpeechPerceptionAgent | generated, Tool, speech input | In scope |
 

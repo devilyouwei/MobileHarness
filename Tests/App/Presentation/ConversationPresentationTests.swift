@@ -17,7 +17,7 @@ import Testing
         source: "assistant", sessionID: session, inputID: UUID().uuidString, sequence: 1,
         correlationID: turn.id, ordinal: turn.ordinal)
     let child = ActionExecutionContext(
-        source: "visionPerception", sessionID: session, inputID: UUID().uuidString, sequence: 2,
+        source: "visionPerception", sessionID: UUID().uuidString, inputID: UUID().uuidString, sequence: 2,
         correlationID: turn.id, ordinal: turn.ordinal, replyGroupID: UUID().uuidString)
     var presentation = ConversationPresentation()
     let parentAccepted = presentation.accept(parent, update: .beginReply)
@@ -25,10 +25,11 @@ import Testing
     let childAccepted = presentation.accept(child, update: .beginReply)
     #expect(childAccepted)
     #expect(!presentation.isCurrent(parent))
-    #expect(presentation.acceptsPlayback(parent, activeSessions: [session]))
-    #expect(presentation.acceptsPlayback(child, activeSessions: [session]))
-    #expect(!presentation.acceptsPlayback(parent, activeSessions: []))
-    #expect(!presentation.acceptsPlayback(child, activeSessions: [UUID().uuidString]))
+    #expect(presentation.acceptsPlayback(parent))
+    #expect(presentation.acceptsPlayback(child))
+    presentation.suspendReplies()
+    #expect(!presentation.acceptsPlayback(parent))
+    #expect(!presentation.acceptsPlayback(child))
 }
 
 @Test @MainActor func recognitionPreservesStreamingReplyUntilNextReplyTurnBegins() {
@@ -97,14 +98,14 @@ import Testing
     presentation.suspendReplies()
     #expect(!accept(context(turn, 2), update: .reply))
     #expect(!accept(context(turn, 3), update: .expression))
-    #expect(!presentation.acceptsPlayback(context(turn, 4), activeSessions: [session]))
+    #expect(!presentation.acceptsPlayback(context(turn, 4)))
     presentation.beginRecognitionScope()
     #expect(!accept(context(turn, 5), update: .reply))
-    #expect(!presentation.acceptsPlayback(context(turn, 6), activeSessions: [session]))
+    #expect(!presentation.acceptsPlayback(context(turn, 6)))
     let next = AgentTurn(id: UUID().uuidString, ordinal: 2)
     #expect(accept(context(next, 2, source: "speechPerception"), update: .transcript))
     #expect(accept(context(next, 7), update: .beginReply))
-    #expect(presentation.acceptsPlayback(context(next, 8), activeSessions: [session]))
+    #expect(presentation.acceptsPlayback(context(next, 8)))
 }
 
 @Test(.timeLimit(.minutes(1))) @MainActor

@@ -3,11 +3,11 @@ import FunctionContracts
 
 /// A Channel of the scheduling tree: one root per registered host or leased owner, then shared business Node prefixes.
 enum ChannelID: Hashable {
-    case root(SourceIdentity)
+    case root(ExecutionSource)
     case node(String)
 
     /// Root first, then every dotted prefix of the Node path. An empty Node path stays on the root.
-    static func path(from source: SourceIdentity, to nodePath: String) -> [ChannelID] {
+    static func path(from source: ExecutionSource, to nodePath: String) -> [ChannelID] {
         [.root(source)] + businessPrefixes(of: nodePath).map(ChannelID.node)
     }
 
@@ -63,7 +63,7 @@ struct ChannelTree {
 
     var queuedPhases: [ScheduledPhase] { channels.values.flatMap(\.queue) }
 
-    func pending(atRoot source: SourceIdentity) -> Int {
+    func pending(atRoot source: ExecutionSource) -> Int {
         channels[.root(source)]?.queue.count ?? 0
     }
 
@@ -123,7 +123,7 @@ struct ChannelTree {
         _ id: ChannelID, readiness: (ScheduledPhase) -> Readiness, into started: inout [ScheduledPhase]
     ) {
         guard var channel = channels[id], channel.running == nil else { return }
-        var waitingSources: Set<SourceIdentity> = []
+        var waitingSources: Set<ExecutionSource> = []
         var deferred: Set<ChannelID> = []
         var receivers: [ChannelID] = []
         var index = 0

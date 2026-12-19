@@ -103,8 +103,7 @@ struct FixtureGenerationOutputs: AsyncSequence {
                     case .actionCall(let call):
                         let (completion, failure) = actionCompletion(call)
                         let owner = ExecutionOwner(
-                            agent: envelope.source, incarnation: UUID().uuidString,
-                            sessionID: envelope.sessionID)
+                            agent: envelope.source, incarnation: UUID().uuidString)
                         payload = .executionFeedback(
                             .actionFinished(
                                 .init(

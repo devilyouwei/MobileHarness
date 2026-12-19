@@ -5,7 +5,7 @@ import FunctionContracts
 import OSLog
 import UI
 
-/// Owns listening consent, semantic input decisions, presentation and peer publication.
+/// Forwards listening intent and owns semantic input decisions, presentation and peer publication.
 public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
 
     // MARK: - Interface
@@ -40,7 +40,7 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     func refreshIsland() async {
         let visible =
             lifecycle == .running && mode == .speechAndSoundSource && captureOpen
-            && (!residentListening || listeningPolicy.enabled) && (!recognitionSuspended || phase == .processing)
+            && (!residentListening || actions.listeningEnabled) && (!recognitionSuspended || phase == .processing)
         let content: IslandContent?
         if !visible {
             islandListeningStart = nil
@@ -70,17 +70,16 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     let interactionSessionID: String?
     let residentListening: Bool
     var captureOpen: Bool
-    var listeningPolicy = SpeechListeningPolicy()
     private var listeningAdmissionEpoch = UUID()
     private let policyPublicationFailure: @Sendable (any Error) -> Void
     private var peerMessaging: AgentMessaging?
     public func bindMessaging(_ messaging: AgentMessaging) async { peerMessaging = messaging }
     private func publishListeningPolicy(
-        enabled: Bool, cancelsReply: Bool, resumeSpeaking: Bool = false, parent: AgentInput
+        enabled: Bool, cancelsReply: Bool, resumeSpeaking: Bool, changedAt: ContinuousClock.Instant, parent: AgentInput
     ) async {
         let change = ListeningPolicyChange(
             enabled: enabled, cancelsReply: cancelsReply, resumeSpeaking: resumeSpeaking,
-            elapsed: ListeningPolicyChange.clockOrigin.duration(to: .now))
+            elapsed: ListeningPolicyChange.clockOrigin.duration(to: changedAt))
         do {
             guard let peerMessaging else { throw CommunicationError.unavailableTarget }
             try await peerMessaging.publish(change.message(), parent: parent)
@@ -206,7 +205,7 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         continuation.finish()
     }
     public func openCapture(sessionID: String) async throws {
-        guard residentListening, lifecycle == .running, listeningPolicy.enabled else { throw HarnessError.notRunning }
+        guard residentListening, lifecycle == .running, actions.listeningEnabled else { throw HarnessError.notRunning }
         try await actions.openCapture(sessionID: sessionID)
         self.sessionID = sessionID
         captureOpen = true
@@ -223,97 +222,42 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
 
     func receiveListening(_ input: AgentInput, message: AgentMessage) async throws {
         guard residentListening, input.sessionID == interactionSessionID else { throw CommunicationError.scopeClosed }
-        if message.contract == ListeningIntent.contract {
-            guard input.metadata.origin == .local, input.metadata.source == "user",
-                let intent = message.content(as: ListeningIntent.self)
-            else { throw CommunicationError.unauthorized }
-            let epoch = listeningAdmissionEpoch
-            try await prepareSignal(input)
-            let generation = await uiHome?.listeningRequests.generation.uuidString
-            guard epoch == listeningAdmissionEpoch,
-                lifecycle == .running || (lifecycle == .paused && intent.enabled == false),
-                generation == nil || generation == input.metadata.generation
-            else { throw CommunicationError.scopeClosed }
-            listeningPolicy.enabled = intent.enabled ?? !listeningPolicy.enabled
-        } else if message.contract == SpeechCaptureEnded.contract {
-            guard input.metadata.origin == .local, input.metadata.source == "phone.microphone",
-                let ended = message.content(as: SpeechCaptureEnded.self)
-            else { throw CommunicationError.unauthorized }
-            try await prepareSignal(input)
-            guard ended.revision == listeningPolicy.revision, listeningPolicy.enabled else { return }
-            listeningPolicy.enabled = false
-        } else {
-            throw CommunicationError.unsupportedContract
-        }
-        try await applyListeningPolicy(parent: input)
-    }
-    private func applyListeningPolicy(parent: AgentInput) async throws {
-        guard let interactionSessionID else { throw CommunicationError.scopeClosed }
-        listeningPolicy.revision += 1
-        let revision = listeningPolicy.revision
-        let enabled = listeningPolicy.enabled
-        if !enabled {
-            recognitionSuspended = true
-        }
-        await actions.authorize(enabled)
-        guard listeningPolicy.revision == revision else { return }
-        await publishListeningPolicy(
-            enabled: enabled, cancelsReply: !enabled,
-            resumeSpeaking: enabled && parent.metadata.source == "user", parent: parent)
-        guard listeningPolicy.revision == revision, lifecycle != .stopped else { return }
+        guard message.contract == ListeningIntent.contract,
+            input.metadata.origin == .local, input.metadata.source == "user",
+            let intent = message.content(as: ListeningIntent.self)
+        else { throw CommunicationError.unauthorized }
+        let epoch = listeningAdmissionEpoch
+        guard let ticket = actions.listeningTicket else { throw CommunicationError.scopeClosed }
+        try await prepareSignal(input)
+        let generation = await uiHome?.listeningRequests.generation.uuidString
+        guard epoch == listeningAdmissionEpoch, ticket == actions.listeningTicket,
+            lifecycle == .running || (lifecycle == .paused && intent.enabled == false),
+            generation == nil || generation == input.metadata.generation
+        else { throw CommunicationError.scopeClosed }
         let context = ProcessingContext(
-            sessionID: interactionSessionID, generation: parent.context.generation, source: descriptor.id.rawValue,
-            rootID: parent.metadata.rootID, parentID: parent.id)
-        try emit(
-            .nodeRequest(
-                Speech.update(enabled: enabled, paused: false, revision: String(revision)).identified()),
-            context: context)
-        await refreshIsland()
+            sessionID: input.sessionID, generation: input.context.generation, source: descriptor.id.rawValue,
+            rootID: input.metadata.rootID, parentID: input.id)
+        let request = Speech.update(intent: intent.enabled.map(String.init) ?? "toggle", ticket: ticket.uuidString)
+        try emit(.nodeRequest(request.identified()), context: context)
     }
 
-    /// Action execution applies the returned revision directly; it must not enqueue a second Action.
-    public func setListening(enabled: Bool, sessionID: String) async throws -> SpeechActions.ListeningPolicy {
-        try Task.checkCancellation()
-        guard residentListening, sessionID == interactionSessionID,
-            lifecycle == .running || (lifecycle == .paused && !enabled)
-        else { throw HarnessError.notRunning }
-        listeningAdmissionEpoch = UUID()
-        listeningPolicy.enabled = enabled
-        if !enabled {
-            recognitionSuspended = true
-        }
-        listeningPolicy.revision += 1
-        let policy = SpeechActions.ListeningPolicy(
-            enabled: listeningPolicy.enabled, paused: false, revision: listeningPolicy.revision)
-        await actions.authorize(enabled)
-        guard listeningPolicy.revision == policy.revision else { throw CancellationError() }
+    func forwardListening(_ policy: SpeechActions.ListeningPolicy, userInitiated: Bool) async {
+        guard let interactionSessionID, lifecycle != .stopped else { return }
+        if !policy.enabled { recognitionSuspended = true }
         await publishListeningPolicy(
-            enabled: enabled, cancelsReply: false,
-            parent: ProcessingContext(sessionID: sessionID).input(.event("listening.policy")))
+            enabled: policy.enabled, cancelsReply: !policy.enabled && userInitiated,
+            resumeSpeaking: policy.enabled && userInitiated, changedAt: policy.committedAt,
+            parent: ProcessingContext(sessionID: interactionSessionID).input(.event("listening.policy")))
         await refreshIsland()
-        guard listeningPolicy.revision == policy.revision, lifecycle != .stopped else { throw CancellationError() }
-        return policy
     }
 
-    /// Lifecycle revocation is independent of UI availability and cannot grant renewed consent.
-    public func stopListening(sessionID: String) async throws {
-        guard residentListening, sessionID == interactionSessionID,
-            lifecycle == .running || lifecycle == .paused
-        else { throw HarnessError.notRunning }
-        listeningAdmissionEpoch = UUID()
-        let wasEnabled = listeningPolicy.enabled
-        listeningPolicy.enabled = false
-        guard wasEnabled else { return }
-        let context = ProcessingContext(sessionID: sessionID, source: "runtime")
-        try await applyListeningPolicy(parent: context.input(.event("listening.revoked")))
-    }
     // MARK: - Input processing
 
     public func receive(_ input: AgentInput) async throws {
 
         guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
         if case .observation(let message) = input.payload,
-            [ListeningIntent.contract, SpeechCaptureEnded.contract].contains(message.contract)
+            message.contract == ListeningIntent.contract
         {
             guard !input.metadata.expired else { throw CommunicationError.expired }
             try await receiveListening(input, message: message)
@@ -339,9 +283,6 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     }
 
     public func isRunning() -> Bool { lifecycle == .running }
-    public func captureEnded(revision: UInt64, sessionID: String) async throws {
-        try await receive(SpeechCaptureEnded(revision: revision).input(sessionID: sessionID))
-    }
     public func contextSnapshot() async throws -> AgentContext<SpeechPerceptionContextState> {
         try await contextRepository.snapshot()
     }

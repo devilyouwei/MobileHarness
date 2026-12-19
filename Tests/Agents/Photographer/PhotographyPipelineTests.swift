@@ -9,6 +9,7 @@ import Gateway
 import ModelKit
 import StorageCore
 import Testing
+
 import struct UI.PoseOverlay
 
 @testable import Agents
@@ -688,8 +689,8 @@ extension LiveRuntimeTests {
         try await manager.register(agent, sessionID: session)
         try await agent.bind(AgentMessaging { _, _, _ in DeliveryReport() })
         try await manager.start(.visionPerception)
-        let owner = ExecutionOwner(
-            agent: .visionPerception, incarnation: try await manager.identity(.visionPerception), sessionID: session)
+        let owner = try await manager.executionOwner(
+            .visionPerception, incarnation: manager.identity(.visionPerception), sessionID: session)
         let result = ActionResult(
             executionID: UUID().uuidString, owner: owner,
             path: ActionIdentifier(domain: "Avatar", module: "", function: "moveEyes"), causality: .root(),

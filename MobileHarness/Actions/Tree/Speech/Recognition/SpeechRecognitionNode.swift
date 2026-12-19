@@ -65,7 +65,7 @@ public final class SpeechRecognitionNode: Sendable {
         guard let id = UUID(uuidString: fileID), let files = input.attachment as? SpeechRecordingAccess,
             files.fileID == id
         else { throw ActionHostError.unauthorized }
-        return try await runtime.input(input).transcribe(id, files: files.store, locale: locale)
+        return try await runtime.recordingInput(input, fileID: id).transcribe(id, files: files.store, locale: locale)
     }
 
     func open(_ generation: String) {

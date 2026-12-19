@@ -133,7 +133,8 @@ public final class SpeechDetectionNode: CapabilityModule {
         spectrum: Bool?, enhancement: Bool?
     ) async throws -> String {
         let session = try runtime.input(input)
-        return try await session.startDetection(voiceActivity, keyword, soundDirection, spectrum, enhancement)
+        return try await session.startDetection(
+            capture: input.context.inputID, voiceActivity, keyword, soundDirection, spectrum, enhancement)
     }
     @Action(name: "configure", native: true, timeout: .seconds(30))
     func configure(

@@ -7,7 +7,7 @@ public actor AgentManager {
         let admissionID = UUID().uuidString
         let requester: String
         let executor: String
-        var owner: ExecutionOwner { .init(agent: scope.executor, incarnation: executor, sessionID: scope.sessionID) }
+        let owner: ExecutionOwner
         var schedulingScopes: Set<ExecutionScope> = []
         var cancelling = false
         var finishing = false
@@ -35,7 +35,8 @@ public actor AgentManager {
                 ancestor = taskGrants[id]?.scope.parentID
             }
         }
-        let grant = TaskGrant(scope: scope, requester: requester, executor: executor)
+        let owner = try executionOwner(scope.executor, incarnation: executor, sessionID: scope.sessionID)
+        let grant = TaskGrant(scope: scope, requester: requester, executor: executor, owner: owner)
         taskGrants[scope.id] = grant
         return grant.admissionID
     }
@@ -158,9 +159,52 @@ public actor AgentManager {
         guard identities[id] == incarnation else { throw CommunicationError.staleIncarnation }
         guard sessions[id].map({ $0 == sessionID }) ?? true else { throw CommunicationError.scopeClosed }
     }
-    /// Validate and grant without yielding to incarnation replacement between the two operations.
+    /// Only Agents knows which interaction an opaque execution handle belongs to.
+    private struct Route: Hashable {
+        let agent: AgentID
+        let sessionID: String
+    }
+    package static let maximumExecutionRoutes = 64
+    private var routes: [Route: ExecutionOwner] = [:]
+
+    package func existingOwner(_ agent: AgentID, incarnation: String, sessionID: String) -> ExecutionOwner? {
+        let route = routes[Route(agent: agent, sessionID: sessionID)]
+        return route?.incarnation == incarnation ? route : nil
+    }
+
+    package func executionOwner(_ agent: AgentID, incarnation: String, sessionID: String) throws -> ExecutionOwner {
+        try validate(agent, incarnation: incarnation, sessionID: sessionID)
+        guard (1...128).contains(sessionID.utf8.count) else { throw CommunicationError.invalidPayload }
+        let key = Route(agent: agent, sessionID: sessionID)
+        if let existing = routes[key] { return existing }
+        guard routes.count < Self.maximumExecutionRoutes else { throw CommunicationError.capacityExceeded }
+        let owner = ExecutionOwner(agent: agent, incarnation: incarnation)
+        routes[key] = owner
+        return owner
+    }
+
+    package func session(for owner: ExecutionOwner) throws -> String {
+        guard let route = routes.first(where: { $0.value == owner })?.key else { throw CommunicationError.scopeClosed }
+        try validate(route.agent, incarnation: owner.incarnation, sessionID: route.sessionID)
+        return route.sessionID
+    }
+
+    package func validate(_ owner: ExecutionOwner, sessionID: String) throws {
+        try validate(owner.agent, incarnation: owner.incarnation, sessionID: sessionID)
+        guard routes[Route(agent: owner.agent, sessionID: sessionID)] == owner else {
+            throw CommunicationError.scopeClosed
+        }
+    }
+
+    package func retireExecution(sessionID: String) -> Set<ExecutionOwner> {
+        let retiring = routes.filter { $0.key.sessionID == sessionID }
+        for key in retiring.keys { routes[key] = nil }
+        return Set(retiring.values)
+    }
+
+    /// Check the registered route and grant the root without yielding to replacement.
     public func acquireRootChannel(for owner: ExecutionOwner, execution: any ActionScheduling) throws -> UUID {
-        try validate(owner.agent, incarnation: owner.incarnation, sessionID: owner.sessionID)
+        _ = try session(for: owner)
         return try execution.acquireRootChannel(for: owner)
     }
     private var stopping: [AgentID: Task<Void, Never>] = [:]
@@ -175,6 +219,7 @@ public actor AgentManager {
         let cleanup = Task {
             if target is any AgentReportingOnStop { await target.stop() }
             identities[id] = nil
+            routes = routes.filter { $0.key.agent != id }
             for grant in affected { _ = retireTask(grant.scope.id, admissionID: grant.admissionID) }
             let observers = Array(stopObservers.values)
             await withTaskGroup(of: Void.self) { group in

@@ -32,14 +32,12 @@ import struct Actions.TaskActivity
 @MainActor public protocol AgentDetectionControl: AnyObject, Sendable { func stopAndWait() async }
 
 @MainActor public struct AgentVoiceHost {
-    public let sessionID: String
     public let cancelReply: @MainActor () async throws -> Void
     public let detection: AudioDetectionConnections
     public init(
-        sessionID: String, cancelReply: @escaping @MainActor () async throws -> Void,
+        cancelReply: @escaping @MainActor () async throws -> Void,
         detection: AudioDetectionConnections
     ) {
-        self.sessionID = sessionID
         self.cancelReply = cancelReply
         self.detection = detection
     }

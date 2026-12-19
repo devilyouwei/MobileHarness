@@ -147,8 +147,7 @@
             self.windows = windows
             self.photoCues = photoCues
             self.captureOwner = ExecutionOwner(
-                endpoint: Self.resourceOwnerID, incarnation: UUID().uuidString,
-                sessionID: UUID().uuidString)
+                endpoint: Self.resourceOwnerID, incarnation: UUID().uuidString)
             self.makeRuntime = makeRuntime
             self.presentation = presentation
             self.connectPerception = connectPerception
@@ -647,7 +646,8 @@
             eventSequence &+= 1
             let context =
                 captureEvent.flatMap { $0.activityID == id ? $0.context : nil }
-                ?? ActionExecutionContext(source: Self.resourceOwnerID, sessionID: captureOwner.sessionID, inputID: id)
+                ?? ActionExecutionContext(
+                    source: Self.resourceOwnerID, sessionID: captureOwner.incarnation, inputID: id)
             captureEvent = CaptureActivityEvent(
                 activityID: id, owner: captureOwner, state: state, sequence: eventSequence, context: context)
         }

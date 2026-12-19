@@ -224,7 +224,7 @@ private actor InteractionDevice: DeviceControlCapability {
     )
     try await agent.start()
     let owner = ExecutionOwner(
-        agent: agent.descriptor.id, incarnation: UUID().uuidString, sessionID: session)
+        agent: agent.descriptor.id, incarnation: UUID().uuidString)
     let root = UUID().uuidString
     let report = ActionReport.empty.recordingFailure(DeviceControlError.unavailable)
     let result = ActionResult(

@@ -93,7 +93,7 @@ func actionsChannelCancellationPreservesObservationsAndSharedEventsUntilStop() a
     try host.configureExecution(resources: [])
     try host.start()
     let shell = try host.shell
-    let owner = ExecutionOwner(endpoint: "fixture", incarnation: "one", sessionID: "test")
+    let owner = ExecutionOwner(endpoint: "fixture", incarnation: "one")
     let channel = try await shell.register(owner: owner)
     let observation = try channel.observeState(paths: [Speech.States.speaking.path])
     let speech = try host.root.node(Speech.self)
@@ -485,13 +485,16 @@ private let engineResource = ResourceID(rawValue: "fixture.writer")
         self.root = root
     }
 }
-private func engineJob(id: String = UUID().uuidString, parameters: [String: String] = [:]) throws -> ScheduledAction {
+private func engineJob(
+    id: String = UUID().uuidString, parameters: [String: String] = [:],
+    owner: ExecutionOwner = .init(endpoint: "producer", incarnation: "generation")
+) throws -> ScheduledAction {
     let context = ActionExecutionContext(source: "producer", sessionID: "session", inputID: id)
     return try ScheduledAction(
         envelope: .init(
             schedulingScope: .input(id), context: context),
         call: .init(actionPath: containerPath, parameters: parameters),
-        owner: .init(endpoint: "producer", incarnation: "generation", sessionID: "session"))
+        owner: owner)
 }
 
 @Test(.actionCatalog) @MainActor func retainedRoundReplaysAfterReleasingItsInstallation() async throws {
@@ -527,16 +530,18 @@ private func engineJob(id: String = UUID().uuidString, parameters: [String: Stri
     let harness = try EngineHarness { _ in Issue.record("Mismatched owner reached its handler") }
     let job = try engineJob()
     let owner = try #require(job.owner)
-    let foreign = ExecutionOwner(endpoint: owner.endpoint, incarnation: "other", sessionID: owner.sessionID)
-    let wrongSession = ExecutionOwner(endpoint: owner.endpoint, incarnation: owner.incarnation, sessionID: "other")
-    for candidate in [foreign, wrongSession] {
+    let foreign = ExecutionOwner(endpoint: owner.endpoint, incarnation: "other")
+    let otherOperation = ExecutionOwner(endpoint: owner.endpoint, incarnation: owner.incarnation)
+    for candidate in [foreign, otherOperation] {
         await #expect(throws: ActionExecutionError.invalidInvocation) {
             try await harness.engine.direct.execute(job.execution, owner: candidate)
         }
     }
-    let unbound = FunctionInvocation(call: job.call, context: job.envelope.context, executionID: job.executionID)
+    let unbound = FunctionInvocation(
+        call: job.call, context: .init(source: "foreign", sessionID: "session", inputID: "id"),
+        executionID: job.executionID)
     await #expect(throws: ActionExecutionError.invalidInvocation) {
-        try await harness.engine.direct.execute(unbound, owner: wrongSession)
+        try await harness.engine.direct.execute(unbound, owner: otherOperation)
     }
     try await harness.root.stop()
 }
@@ -575,7 +580,8 @@ func scheduledNodeOrdersActionsWhileDirectToolsRunConcurrently() async throws {
     let owner = try #require(first.owner)
     _ = try await harness.engine.enqueueFixture(invocation: first)
     await firstActionStarted.wait()
-    _ = try await harness.engine.enqueueFixture(invocation: engineJob(id: input, parameters: ["value": "2"]))
+    _ = try await harness.engine.enqueueFixture(
+        invocation: engineJob(id: input, parameters: ["value": "2"], owner: owner))
 
     func tool(_ value: String) -> FunctionInvocation {
         FunctionInvocation(
@@ -765,7 +771,7 @@ func actionsEngineReservesChannelCapacityBeforePreparation() async throws {
             schedulingScope: .group("input"), context: .init(source: "caller", sessionID: "s", inputID: "input")),
         call: .init(actionPath: path, parameters: ["value": "1"]))
     _ = try await engine.enqueueFixture(invocation: scheduled)
-    let owner = ExecutionOwner(endpoint: "caller", incarnation: "fixture", sessionID: "tool")
+    let owner = ExecutionOwner(endpoint: "caller", incarnation: "fixture")
     let tool = FunctionInvocation(
         call: .init(actionPath: path, parameters: ["value": "1"]),
         context: .init(source: "caller", sessionID: "tool", inputID: "native"), executionID: UUID().uuidString,

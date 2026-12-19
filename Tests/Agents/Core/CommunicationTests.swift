@@ -39,7 +39,7 @@ import Testing
 
 @Test func actionToolControlAndLifecycleFeedbackUseDistinctProtocols() {
     let action = ActionResult(
-        executionID: nil, owner: .init(agent: .assistant, incarnation: "fixture", sessionID: "session"),
+        executionID: nil, owner: .init(agent: .assistant, incarnation: "fixture"),
         path: .init(domain: "Fixture", module: "Work", function: "run"), causality: .root(),
         status: .failed, effect: .notStarted, callID: "call", roundID: "round")
     let control = ActionControl(executionID: UUID().uuidString, controlSequence: 1, command: .pause)

@@ -1249,7 +1249,7 @@ func isolatedWakeAcknowledgementDispatchesAsSoonAsInterruptionCleanupSettles(sce
     } else if scenario == "captureReplaced" {
         try await assistant.receive(speechSignal(.init(.captureStarted, generation: "replacement")))
     } else if scenario == "profileDeleted" {
-        let editor = try await names.client(editorSession: "settings")
+        let editor = try await names.editorClient()
         let id = UUID().uuidString
         try await editor.call(Speech.WakeName.open(editor: id))
         try await editor.call(Speech.WakeName.delete(editor: id))
@@ -1848,7 +1848,7 @@ func modelInterruptObservesVADWhilePlaybackActionCleansUp(keyword: Bool) async t
             source: .assistant, context: input.context, output: .actionCall(.init(actionPath: path)),
             sequence: 1, roundID: "round", callID: id)
         return .init(
-            executionID: id, owner: .init(agent: .assistant, incarnation: "fixture", sessionID: "session"),
+            executionID: id, owner: .init(agent: .assistant, incarnation: "fixture"),
             path: path, causality: ExecutionCausality(envelope: envelope), status: .succeeded,
             effect: .contractCompleted, completion: .completed, callID: id, roundID: "round")
     }
@@ -1941,7 +1941,7 @@ func interruptedReplyPersistsCompletedFunctionTokensAcrossTracks(keepCompleted: 
         }
         let receipt = ActionResult(
             executionID: executionID,
-            owner: .init(agent: envelope.source, incarnation: "fixture", sessionID: envelope.sessionID),
+            owner: .init(agent: envelope.source, incarnation: "fixture"),
             path: call.actionPath, causality: ExecutionCausality(envelope: envelope), status: status,
             effect: status == .succeeded ? .contractCompleted : .unknown, completion: .completed,
             callID: envelope.callID, roundID: round)
@@ -2611,7 +2611,7 @@ func independentPlaybackTerminalRetiresOnlyItsOwnVolumeTarget() async throws {
     try await agent.bindPlaybackExecution(id, input: started)
     for target in [UUID().uuidString, id] {
         let result = ActionResult(
-            executionID: target, owner: .init(agent: agent.descriptor.id, incarnation: "fixture", sessionID: "s"),
+            executionID: target, owner: .init(agent: agent.descriptor.id, incarnation: "fixture"),
             path: path, causality: .root(id: "reply"), status: .succeeded, effect: .contractCompleted,
             completion: .completed)
         try await agent.acceptActionTerminal(result, input: feedback(.executionFeedback(.actionFinished(result))))

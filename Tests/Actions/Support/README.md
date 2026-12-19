@@ -2,7 +2,7 @@
 
 ## Execution and isolation
 
-ResolvedCallSupport supplies synthetic NodeInvocation values for uninstalled or malformed fixture paths. Direct fixtures carry optional round correlation without opening a batch. Each Tool runs in a bounded test invocation context which closes on return or failure. Normalizing a random ID preserves the original FunctionRequest and its scalar types.
+Scheduled fixtures reuse an ExecutionOwner when jobs belong to the same operation. enqueueFixture acquires the current lease with that handle. ResolvedCallSupport supplies synthetic NodeInvocation values for uninstalled or malformed fixture paths. Direct fixtures carry optional round correlation without opening a batch. Each Tool runs in a bounded test invocation context which closes on return or failure. Normalizing a random ID preserves the original FunctionRequest and its scalar types.
 
 Ordinary tests may run concurrently. Timing-sensitive and native presentation suites run separately; their failures remain visible. Tests use explicit endpoints and synthetic media where real hardware is outside the tested boundary.
 

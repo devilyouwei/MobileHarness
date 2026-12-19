@@ -15,7 +15,7 @@ public actor AgentExecutionFeedbackDelivery {
 
     /// Module-internal: returning Tools bind the original execution owner, never public external admission.
     func deliverToolResult(_ result: ToolResult, owner: ExecutionOwner, envelope: OutputEnvelope) async throws {
-        guard owner.agent == envelope.source, owner.sessionID == envelope.sessionID else {
+        guard owner.agent == envelope.source else {
             throw CommunicationError.unauthorized
         }
         let agent = try await manager.agent(owner.agent)
@@ -47,13 +47,12 @@ public actor AgentExecutionFeedbackDelivery {
     func receiveActionResult(_ result: ExecutionResult, deadline: ContinuousClock.Instant?) async throws {
         let owner = result.owner
         let causality = result.causality
-        guard owner.sessionID == result.envelope.sessionID,
-            owner.endpoint == result.envelope.source
+        guard owner.endpoint == result.envelope.source
         else { throw CommunicationError.unauthorized }
 
         let agent = try await manager.agent(owner.agent)
         let input = ExecutionReceipt(
-            sessionID: owner.sessionID, causality: causality,
+            sessionID: result.envelope.sessionID, causality: causality,
             payload: .executionFeedback(.actionFinished(result.agentValue)), deadline: deadline)
         try await receiveReceipt(input, owner: owner, agent: agent)
     }
@@ -64,7 +63,7 @@ public actor AgentExecutionFeedbackDelivery {
     ) async throws {
         guard !closed else { throw CommunicationError.scopeClosed }
         guard input.deadline.map({ $0 > .now }) ?? true else { throw CommunicationError.expired }
-        guard input.sessionID == owner.sessionID else { throw CommunicationError.unauthorized }
+        guard input.roundActions.allSatisfy({ $0.owner == owner }) else { throw CommunicationError.unauthorized }
         var input = input
         switch input.payload {
         case .executionFeedback(.actionFinished(let result)):
@@ -85,7 +84,7 @@ public actor AgentExecutionFeedbackDelivery {
             else { throw CommunicationError.invalidPayload }
         case .toolResult, .executionFeedback: break
         }
-        try await manager.validate(owner.agent, incarnation: owner.incarnation, sessionID: owner.sessionID)
+        try await manager.validate(owner, sessionID: input.sessionID)
         try validateFeedbackReceiver(input, agent: agent)
         try Task.checkCancellation()
         guard !closed else { throw CommunicationError.scopeClosed }
@@ -94,7 +93,7 @@ public actor AgentExecutionFeedbackDelivery {
         } catch {
             try Task.checkCancellation()
             guard retryHandlerFailure else { throw error }
-            try await manager.validate(owner.agent, incarnation: owner.incarnation, sessionID: owner.sessionID)
+            try await manager.validate(owner, sessionID: input.sessionID)
             guard !closed else { throw CommunicationError.scopeClosed }
             throw CommunicationError.capacityExceeded
         }
@@ -141,7 +140,8 @@ public actor AgentExecutionFeedbackDelivery {
     ) async -> ActionResultDelivery {
         do {
             let agent = try await manager.agent(owner.agent)
-            var receipt = ExecutionReceipt(sessionID: owner.sessionID, causality: causality, payload: payload)
+            let sessionID = try await manager.session(for: owner)
+            var receipt = ExecutionReceipt(sessionID: sessionID, causality: causality, payload: payload)
             receipt.roundActions = roundActions
             try await receiveReceipt(receipt, owner: owner, agent: agent)
             return .accepted

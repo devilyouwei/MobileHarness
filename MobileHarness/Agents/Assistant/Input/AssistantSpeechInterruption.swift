@@ -745,14 +745,14 @@ extension AssistantChatWorker {
         interruptionState.playbackNeedsResume = false
     }
 
-    func recordReplyActionCompletion(_ result: ActionResult) {
+    func recordReplyActionCompletion(_ result: ActionResult, sessionID: String) {
         retirePlayback(result)
         if activeInterruption?.replyInputID == result.inputID,
-            activeInterruption?.sessionID == result.owner.sessionID,
+            activeInterruption?.sessionID == sessionID,
             activeInterruption?.cleanupConfirmed == false
         {
             activeInterruption?.replyActions?.confirm(result)
-        } else if decisionTurn?.inputID == result.inputID, decisionTurn?.sessionID == result.owner.sessionID {
+        } else if decisionTurn?.inputID == result.inputID, decisionTurn?.sessionID == sessionID {
             decisionTurn?.replyActions?.confirm(result)
         }
     }

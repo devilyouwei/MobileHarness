@@ -85,7 +85,7 @@ public final class NexArmControlService {
     private var poseValidAfter = ProcessInfo.processInfo.systemUptime
     private var lastPersonAt: TimeInterval?
     private var personPolicy = PoseTrackingPolicy()
-    private let personOwnerIncarnation = UUID().uuidString
+    private let personOwner = ExecutionOwner(endpoint: NexArmRegistration.trackingOwner, incarnation: UUID().uuidString)
 
     private func discardPersonTarget() {
         poseValidAfter = ProcessInfo.processInfo.systemUptime
@@ -142,8 +142,7 @@ public final class NexArmControlService {
             lastPersonAt = capturedAt
             guard let target = personPolicy.nextAim(pose) else { return }
             let fence = poseValidAfter
-            let owner = ExecutionOwner(
-                endpoint: NexArmRegistration.trackingOwner, incarnation: personOwnerIncarnation, sessionID: session)
+            let owner = personOwner
             do {
                 try await ResourceExecutionContext.$owner.withValue(owner) {
                     try await aim(

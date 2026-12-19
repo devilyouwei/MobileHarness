@@ -52,8 +52,8 @@ import UI
     func present(_ target: UIActions.Gaze, invocation: any FunctionInput) async throws {
         try gaze(target, invocation)
     }
-    func observeTranscript(_ text: String, sessionID: String) throws {
-        try voice().observeTranscript(text, sessionID: sessionID)
+    func observeTranscript(_ text: String, turnID: String) throws {
+        try voice().observeTranscript(text, turnID: turnID)
     }
     func output(_ observation: ActionOutputObservation) async { await observeOutput(observation) }
 }

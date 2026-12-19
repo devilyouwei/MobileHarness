@@ -287,7 +287,7 @@ func globalStateSharesCommittedValuesAcrossSessionsOnlyWithinOneInstallation() a
     var iterator = stream.makeAsyncIterator()
     #expect(try await iterator.next() == [:])
     let writer = try await host.shell.register(
-        owner: .init(endpoint: "writer", incarnation: "one", sessionID: "first"))
+        owner: .init(endpoint: "writer", incarnation: "one"))
     let round = try await writer.start(roundID: "write")
     let request = System.set(key: "topic", value: "相册")
     let handle = try await round.push(original.manifest.resolve(request.call))
@@ -305,7 +305,7 @@ func globalStateSharesCommittedValuesAcrossSessionsOnlyWithinOneInstallation() a
     try prompt.reset()
     let reader = try root.makePromptTree()
     let peer = try await host.shell.register(
-        owner: .init(endpoint: "assistant", incarnation: "two", sessionID: "second")
+        owner: .init(endpoint: "assistant", incarnation: "two")
     )
     let frozen = try await reader.snapshot()
     #expect(frozen.markdown.contains(#""topic":"相册""#))
@@ -703,9 +703,9 @@ func ownerStateSurvivesObjectReplacementAndSpansSessions() async throws {
     var original: Client? = Client()
     let grant = try host.registerOwner(try #require(original))
     let first = try await host.shell.register(
-        owner: .init(endpoint: "a", incarnation: "one", sessionID: "first"), credential: grant)
+        owner: .init(endpoint: "a", incarnation: "one"), credential: grant)
     let second = try await host.shell.register(
-        owner: .init(endpoint: "b", incarnation: "two", sessionID: "second"), credential: grant)
+        owner: .init(endpoint: "b", incarnation: "two"), credential: grant)
     let key = AgentTask.States.list
     let observation = try second.observeState(paths: [key.path])
     try await node.call(AgentTask.update(text: "remember"), credential: grant)

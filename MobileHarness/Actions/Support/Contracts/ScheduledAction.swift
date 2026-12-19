@@ -13,7 +13,6 @@ public enum ActionSchedulingError: Error, Equatable, Sendable {
     case channelCountExceeded
     case inputCapacityExceeded
     case directCapacityExceeded
-    case inputSessionMismatch
     case inputClosing
     case duplicateFinish
     case shutdown
@@ -111,7 +110,7 @@ public struct ScheduledAction: Sendable {
         admissionTicket: ActionAdmissionTicket = .init()
     ) throws {
         guard call.actionPath.isValid,
-            owner.map({ $0.endpoint == envelope.source && $0.sessionID == envelope.sessionID })
+            owner.map({ $0.endpoint == envelope.source })
                 ?? (feedback == .none && lease == nil),
             lease.map({ $0.owner == owner }) ?? true
         else { throw ActionExecutionError.invalidInvocation }

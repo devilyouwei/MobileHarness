@@ -34,7 +34,7 @@ flowchart LR
 
 ## Identity and Task authorization
 
-The manager-isolated registry admits at most 64 roles and rejects duplicates/overflow. Registration creates an incarnation with optional session binding. Each Task has at most 32 execution scopes; at most 32 active Task grants are retained. The grant table uses the delegation ID as its key. Validation takes the complete AgentTaskScope and the participant. The stored scope must match, including the delivery session, and the participant must still hold its original registration. The role owns business admission.
+The manager-isolated registry admits at most 64 roles and rejects duplicates/overflow. Registration creates an incarnation with optional session binding. AgentManager retains up to 64 execution routes. Each live producer and session pair reuses its Actions-issued operation across grants, calls, feedback and resource leases. A new route at capacity fails with capacityExceeded. Interaction retirement removes the mapping before cleanup. Producer stop removes all its mappings. Reopening a session creates a distinct operation and old receipts fail validation. Each Task has at most 32 execution scopes; at most 32 active Task grants are retained. The grant table uses the delegation ID as its key. Validation takes the complete AgentTaskScope and the participant. The stored scope must match, including the delivery session, and the participant must still hold its original registration. The role owns business admission.
 
 Beginning termination atomically checks executor/scope, closes admission and returns the grant generation and registered executions. Bound ports validate incarnation before treating a missing grant as already retired. Retirement and cleanup recovery can be generation-scoped.
 

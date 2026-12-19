@@ -73,7 +73,7 @@
         func play(
             _ stream: AudioStream, control: AudioPlaybackControl,
             validate: @escaping @MainActor () throws -> Void,
-            currentSession: @escaping @MainActor () -> Bool,
+            playbackAllowed: @escaping @MainActor () -> Bool,
             activeChanged: @escaping @MainActor (Bool, ContinuousClock.Instant) async -> Void
         ) async throws {
             let displayToken = state.token
@@ -81,8 +81,9 @@
             var startPublication: Task<Void, Never>?
             let meter = Task { [weak self] in
                 while !Task.isCancelled {
-                    guard let self, currentSession() else { return }
-                    guard let spectrum = await self.audio.playbackSpectrum(), !Task.isCancelled, currentSession() else {
+                    guard let self, playbackAllowed() else { return }
+                    guard let spectrum = await self.audio.playbackSpectrum(), !Task.isCancelled, playbackAllowed()
+                    else {
                         return
                     }
                     let smoothed = AudioSpectrum.smooth(spectrum, previous: self.state.playbackSpectrum)
@@ -96,7 +97,7 @@
                 let finishedAt = ContinuousClock.now
                 meter.cancel()
                 await meter.value
-                if currentSession() {
+                if playbackAllowed() {
                     state.present(.playbackSpectrum(AudioSpectrum.silence), token: displayToken)
                     self.spectrum(AudioSpectrum.silence, false)
                 }

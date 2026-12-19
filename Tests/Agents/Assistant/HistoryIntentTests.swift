@@ -615,7 +615,7 @@ func summarizeRejectsCurrentAndMissingArchivesWithoutInference() async throws {
     let runtime = try await intentRuntime(
         sessionID: session, store: store, mutations: mutations, taskRecords: taskRecords)
     let channel = try await runtime.actions.shell.register(
-        owner: .init(endpoint: "assistant", incarnation: "fixture", sessionID: session),
+        owner: .init(endpoint: "assistant", incarnation: "fixture"),
         credential: runtime.actions.registerOwner(runtime.assistant))
     let input = UUID().uuidString
     let round = try await channel.start(roundID: input)

@@ -12,7 +12,6 @@ import struct Actions.SpeechReplySession
         let manager: AgentManager
         let output: AgentOutputRouter
         let reportFailure: @Sendable (String, String, any Error) -> Void
-        let interactionSessionID: String
         let startInteraction: @MainActor () async throws -> Void
         let cancelReply: @MainActor () async throws -> Void
         let startSpeech: (SpeechReplySession) async throws -> Void

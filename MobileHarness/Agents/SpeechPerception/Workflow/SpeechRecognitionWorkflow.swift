@@ -8,10 +8,12 @@ import UI
 extension SpeechPerceptionAgent {
     func receiveSpeech(_ event: SpeechInputEvent) async throws {
         switch event {
+        case .listening(let policy, let userInitiated):
+            await forwardListening(policy, userInitiated: userInitiated)
         case .activity(let activity):
             await publishSpeech(activity)
         case .keyword(let match, let turn):
-            guard let interactionSessionID, !residentListening || listeningPolicy.enabled else { return }
+            guard let interactionSessionID, !residentListening || actions.listeningEnabled else { return }
             let input = AgentInput(
                 id: UUID().uuidString, sessionID: interactionSessionID, payload: .event("speech.keyword"),
                 turn: .init(id: turn.id, ordinal: turn.ordinal))
@@ -22,7 +24,7 @@ extension SpeechPerceptionAgent {
             recognitionSuspended = next == .processing
             try await transition(to: next, input: parent(context), present: present)
         case .preview(let text, let context, let generation):
-            guard lifecycle == .running, !residentListening || listeningPolicy.enabled else { return }
+            guard lifecycle == .running, !residentListening || actions.listeningEnabled else { return }
             let input = parent(context)
             try presentTranscript(text, input: input)
             if input.turn != nil, let generation {
@@ -33,7 +35,7 @@ extension SpeechPerceptionAgent {
                 } catch { reportError(error, input: input) }
             }
         case .result(let result, let context):
-            guard lifecycle == .running, !residentListening || listeningPolicy.enabled else { return }
+            guard lifecycle == .running, !residentListening || actions.listeningEnabled else { return }
             let input = parent(context)
             let notice = result.error.flatMap(SpeechRecognitionNotice.init)
             let failure = result.error.map { String(decoding: String(describing: $0).utf8.prefix(496), as: UTF8.self) }

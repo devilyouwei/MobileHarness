@@ -132,16 +132,17 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
         }
         await scheduler.cancel(scope: scope, source: source)
     }
-    public func cancel(sessionID: String) async {
-        await batches.cancel { $0.owner.sessionID == sessionID }
-        await scheduler.cancel(sessionID: sessionID)
+    public func retire(owners: Set<ExecutionOwner>) async {
+        await batches.cancel { owners.contains($0.owner) }
+        await scheduler.retire(owners: owners)
     }
-    @discardableResult public func cancel(endpoint: String, incarnation: String, sessionID: String?) async -> Bool {
-        await batches.cancel {
-            $0.owner.endpoint == endpoint && $0.owner.incarnation == incarnation
-                && (sessionID == nil || $0.owner.sessionID == sessionID)
-        }
-        return await scheduler.cancel(endpoint: endpoint, incarnation: incarnation, sessionID: sessionID)
+    @discardableResult public func cancel(owner: ExecutionOwner) async -> Bool {
+        await batches.cancel { $0.owner == owner }
+        return await scheduler.cancel(owner: owner)
+    }
+    @discardableResult public func cancel(endpoint: String, incarnation: String) async -> Bool {
+        await batches.cancel { $0.owner.endpoint == endpoint && $0.owner.incarnation == incarnation }
+        return await scheduler.cancel(endpoint: endpoint, incarnation: incarnation)
     }
     public func execute(_ input: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion {
         try await direct.execute(input, owner: owner)
@@ -170,7 +171,7 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
     public func closeResources(endpoint: String, incarnation: String) async throws {
         try await resources.close(endpoint: endpoint, incarnation: incarnation)
     }
-    public func closeResources(sessionID: String) async throws { try await resources.close(sessionID: sessionID) }
+    public func closeResources(owners: Set<ExecutionOwner>) async throws { try await resources.close(owners: owners) }
 }
 
 // The Shell wires resource revocation to scheduled cancellation at its composition boundary.

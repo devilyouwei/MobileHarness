@@ -253,7 +253,7 @@ extension SpeechInputSession {
         if let capturedAt, let microphoneAdmissionOpenedAt, capturedAt < microphoneAdmissionOpenedAt { return false }
         return !recognitionSuspended
             && (!residentListening
-                || (captureOpen && listeningPolicy.enabled))
+                || (captureOpen && listeningEnabled))
     }
 
 }

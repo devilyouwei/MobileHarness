@@ -48,10 +48,10 @@ final class AssistantInvocationPorts<State: AssistantChatState>: PeerMessageSend
         let context = input.context
         guard session == context.sessionID else { throw CommunicationError.scopeClosed }
         guard let owner = input.executionOwner, owner.endpoint == context.source,
-            owner.sessionID == context.sessionID, owner.endpoint == assistant.descriptor.id.rawValue,
+            owner.endpoint == assistant.descriptor.id.rawValue,
             owner.endpoint == AgentID.assistant.rawValue
         else { throw CommunicationError.invalidPayload }
-        return try await operation(assistant, owner.sessionID, context.inputID, context.replyRequestID)
+        return try await operation(assistant, session, context.inputID, context.replyRequestID)
     }
 
 }

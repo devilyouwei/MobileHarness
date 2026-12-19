@@ -1,16 +1,10 @@
 import Foundation
 import FunctionContracts
 
-/// The owner of one root Channel. Ownerless calls share a root per source name.
-struct SourceIdentity: Hashable {
-    let source: String
-    let incarnation: String?
-    let sessionID: String?
-
+/// Ownerless calls share a root per host. Each registered operation has its own root.
+extension ExecutionSource {
     init(_ request: ScheduledAction) {
-        source = request.envelope.source
-        incarnation = request.owner?.incarnation
-        sessionID = request.owner?.sessionID
+        self.init(source: request.envelope.source, owner: request.owner)
     }
 }
 
@@ -58,7 +52,7 @@ enum PhaseOutcome: Sendable {
 /// Routing facts shared by every phase of one call, including both phases of a pair.
 struct PhaseRoute {
     let scope: SchedulingKey
-    let source: SourceIdentity
+    let source: ExecutionSource
     /// Root first, destination last.
     let path: [ChannelID]
     let kind: ActionFunction.Kind
@@ -143,8 +137,7 @@ final class PairFrame {
 /// State is owned exclusively by the scheduler actor; it never crosses an executor boundary.
 final class ScopeState {
     let lifetime = UUID()
-    let sessionID: String
-    let source: SourceIdentity
+    let source: ExecutionSource
     let completion: Task<PhaseOutcome, Never>
     let signal: AsyncStream<PhaseOutcome>.Continuation
     /// Pairs whose close the model has not emitted yet, innermost last.
@@ -171,9 +164,8 @@ final class ScopeState {
         boundaryPhases + frames.count { !$0.closeReleased && !$0.opening.isDiscarded }
     }
 
-    init(sessionID: String, source: SourceIdentity) {
+    init(source: ExecutionSource) {
         self.source = source
-        self.sessionID = sessionID
         let pair = AsyncStream<PhaseOutcome>.makeStream(bufferingPolicy: .bufferingOldest(1))
         signal = pair.continuation
         completion = Task {

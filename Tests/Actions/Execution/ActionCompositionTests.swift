@@ -58,8 +58,8 @@ private actor CompositionCounter {
     let counter = CompositionCounter()
     let path = ActionIdentifier(domain: "Composite", module: "Control", function: "run")
     let owner = ExecutionOwner(
-        agent: .assistant, incarnation: UUID().uuidString, sessionID: UUID().uuidString)
-    let input = AgentInput(id: UUID().uuidString, sessionID: owner.sessionID, payload: .event("composition"))
+        agent: .assistant, incarnation: UUID().uuidString)
+    let input = AgentInput(id: UUID().uuidString, sessionID: "session", payload: .event("composition"))
     let report = try ActionReport(entries: [
         .init(path: "first", status: .failed, code: .feedbackLost),
         .init(path: "second", status: .succeeded),

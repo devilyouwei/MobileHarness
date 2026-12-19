@@ -43,7 +43,7 @@ extension SpeechInputSession {
         prepareRecognitionTurn()
         if discardEarlierPCM { microphoneAdmissionOpenedAt = .now }
         recognitionSuspended =
-            admission != playbackAdmission || (residentListening && (!captureOpen || !listeningPolicy.enabled))
+            admission != playbackAdmission || (residentListening && (!captureOpen || !listeningEnabled))
         activeInput = input
     }
     // MARK: - Inline native packet processing
@@ -155,6 +155,7 @@ extension SpeechInputSession {
             turnOrdinal += 1
             let utterance = UUID().uuidString
             currentTurn = SpeechTurn(id: utterance, ordinal: turnOrdinal)
+            nodes.runtime.bindings.withLock { if $0.input === self { $0.recognitionTurn = utterance } }
             if recognitionEnabled, let captureGeneration {
                 recognitionTurn = recognitionEvents.begin(generation: captureGeneration, utterance: utterance)
             }
@@ -309,7 +310,7 @@ extension SpeechInputSession {
             return
         }
         soundEstimator.reset()
-        recognitionSuspended = residentListening && (!captureOpen || !listeningPolicy.enabled)
+        recognitionSuspended = residentListening && (!captureOpen || !listeningEnabled)
         phase = .listening
 
         prepareRecognitionTurn()

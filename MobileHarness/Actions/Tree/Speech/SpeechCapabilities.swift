@@ -5,7 +5,7 @@ public protocol SpeechListeningCapability: Sendable {
     @MainActor func listeningPolicy() throws -> SpeechActions.ListeningPolicy
     func setListening(enabled: Bool, invocation: any FunctionInput) async throws
     func updateListening(
-        enabled: Bool, paused: Bool, revision: UInt64, feedback: SpeechActions.ListeningFeedback,
+        enabled: Bool?, ticket: UUID, feedback: SpeechActions.ListeningFeedback,
         invocation: any FunctionInput) async throws
 }
 

@@ -56,7 +56,7 @@ Diagnostics precedes foundations. Thin arrows are readiness dependencies and thi
 
 Stop reverses dependencies and retains ports through Agent, Gateway and Actions cleanup. The Gateway step handles its own rollback. Only the full lifecycle releases Agent bindings after Actions drains. Standalone shutdown leaves Gateway cold. Binding rollback also stops a cold or configured Actions root if startup never reached its own node. An already stopped root is not stopped again. Every root owns and joins its own tasks; App does not inspect another module's worker registry.
 
-The voice adapter binds the interaction identity, reply cancellation, error conversion and diagnostic connections. Speech handles playback reservation and activity internally.
+The voice adapter binds reply cancellation, error conversion and diagnostic connections. The cancellation closure resolves its interaction inside Agents. Speech handles playback reservation and activity internally.
 
 ## Foreground, replacement and errors
 

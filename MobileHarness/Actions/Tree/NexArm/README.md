@@ -51,7 +51,7 @@ All Swift files live directly in this App directory. NexArmActionApp.swift owns 
 
 NexArmActionApp collects the generated functions from NexArmMotion, ArmGestures and NexArmTracking. NexArmManual binds manual device operations directly. Each Node owns instance Action methods and injected ports; partial host selections live in Actions test fixtures rather than production compatibility modules.
 
-NexArmControlService coordinates connection generations, exclusive control modes and the lifetime of finite actions, jogging and tracking. PlatformKit owns the connection, device limits, encoding and native feedback. The Shell checks declared motor resources before dispatch.
+NexArmControlService coordinates connection generations, exclusive control modes and the lifetime of finite actions, jogging and tracking. Person tracking reuses one local execution handle across pose updates. PlatformKit owns the connection, device limits, encoding and native feedback. The Shell checks declared motor resources before dispatch.
 
 ```mermaid
 flowchart LR

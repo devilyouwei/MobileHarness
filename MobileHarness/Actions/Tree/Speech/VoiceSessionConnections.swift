@@ -6,18 +6,16 @@ import FunctionContracts
     /// Execution dependencies. Actual role registration remains in Agents.
     @MainActor public struct VoiceSessionConnections {
         public let endpoints: ActionEndpoints
-        public let interactionSessionID: String
         public let cancelReply: @MainActor () async throws -> Void
         public let playbackSpectrum: @MainActor ([Float], Bool) -> Void
         public let adaptFailure: @Sendable (any Error) -> any Error
         public init(
-            endpoints: ActionEndpoints, interactionSessionID: String,
+            endpoints: ActionEndpoints,
             cancelReply: @escaping @MainActor () async throws -> Void,
             adaptFailure: @escaping @Sendable (any Error) -> any Error,
             playbackSpectrum: @escaping @MainActor ([Float], Bool) -> Void = { _, _ in }
         ) {
             self.endpoints = endpoints
-            self.interactionSessionID = interactionSessionID
             self.cancelReply = cancelReply
             self.adaptFailure = adaptFailure
             self.playbackSpectrum = playbackSpectrum

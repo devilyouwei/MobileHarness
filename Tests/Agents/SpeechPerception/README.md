@@ -8,7 +8,7 @@ VoiceTests uses a native Speech.WakeName Node with in-memory stores and syntheti
 
 - [SoundSourceTests.swift](SoundSourceTests.swift)
 - [SpeechEnhancementWorkflowTests.swift](SpeechEnhancementWorkflowTests.swift)
-- [VoiceTests.swift](VoiceTests.swift) checks installed Recognition event identity and revision order against the final peer observation, the local execution identity of listening updates, correlation with gesture and capture-end requests, and rejection of stale capture revisions after reopening. Speech output tests submit invalid text through the adapter and register playback using the production execution, session and input identities.
+- [VoiceTests.swift](VoiceTests.swift) checks installed Recognition event identity and revision order against the final peer observation, the local execution identity of listening updates, gesture correlation and rejection of stale tickets and capture grants after reopening. Speech output tests submit invalid text through the adapter and register playback using the production execution ID, handle and input ID.
 
 SoundSourceTests verify best-effort publication of a committed listening policy with its session and timestamp. The snapshot requests reply cancellation for a gesture stop and preserves the caller for the listening Action.
 

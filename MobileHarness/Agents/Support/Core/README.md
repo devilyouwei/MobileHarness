@@ -48,7 +48,7 @@ flowchart LR
 
 ## Input, identity and completion
 
-AgentManager validates the registered incarnation and session and synchronously acquires its root lease through ActionScheduling. Keeping both operations in one actor turn fences incarnation replacement during registration.
+AgentManager validates the registered interaction and synchronously acquires the mapped execution handle’s root lease through ActionScheduling. Keeping both operations in one actor turn fences incarnation replacement during registration.
 
 Agent owns its actual workers and subscriptions. An effective catalog is immutable per round; deterministic roles may return nil. Core resolves calls against that catalog. Roles dispatch them to the bound Actions interfaces.
 

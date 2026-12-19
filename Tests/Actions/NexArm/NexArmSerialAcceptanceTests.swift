@@ -430,7 +430,7 @@ import Testing
                 } else {
                     // Hold an Agent-side lease with no motion; manual controls must bypass it.
                     let owner = ExecutionOwner(
-                        agent: .assistant, incarnation: UUID().uuidString, sessionID: session)
+                        agent: .assistant, incarnation: UUID().uuidString)
                     let lease = try await resources.acquire(
                         resources: [ResourceID(rawValue: "nexarm.motor.5")], owner: owner, duration: .seconds(30),
                         revoke: { _ in })

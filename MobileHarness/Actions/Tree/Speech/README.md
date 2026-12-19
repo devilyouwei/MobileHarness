@@ -6,7 +6,7 @@ This directory owns [SpeechTypes](SpeechTypes.swift), [VoiceOutputHandling](Voic
 
 ## Public interface and ownership
 
-VoiceSessionCoordinator supplies the live checks used by VoiceNativeEffects before and after each frame read. Uncorrelated feedback in the interaction session requires a live voice generation. Other feedback uses the playback policy, which checks active sessions and cancelled turns. The native player consumes the stream without retaining a separate execution context.
+VoiceSessionCoordinator supplies the live checks used by VoiceNativeEffects before and after each frame read. Uncorrelated feedback requires a live voice generation. Other feedback checks endpoint readiness, reply admission and cancelled turns. The native player consumes the stream without retaining a separate execution context.
 
 SpeechEventNodes binds one set of Detection, Recognition and Synthesis functions for the endpoint. Its scoped command clients use those same instance functions. Speech status readers preserve their typed facts for native callers and project them into model snapshots separately.
 
@@ -39,7 +39,7 @@ flowchart TD
 
 Root Actions: `Speech.setSpeaking` and `Speech.setListening`. Playback Actions: `Speech.Playback.speak` and `Speech.Playback.setVolume`.
 
-The native root members are prepare(pressed:), runDetection() with a detection attachment and update with the listening revision, policy and optional feedback.
+The native root members are prepare(pressed:), runDetection() with a detection attachment and update with a user intent, gesture ticket and optional feedback.
 
 The root exposes `speaking`, `listening` and aggregate `status`. Listening changes emit `listeningChanged` on the shared Node. A changed `setSpeaking` commit emits `speakingChanged` on that same Node. Changes to capture, detection, recognition, synthesis, playback or duplex mode emit `statusChanged`. State reads have no side effects.
 
@@ -51,7 +51,7 @@ The root exposes `speaking`, `listening` and aggregate `status`. Listening chang
 | [Synthesis](Synthesis/README.md) | synthesize, cancel, cancelAll, getJob | status and job events |
 | [Playback](Playback/README.md) | speak by audioID or fileID, setVolume | status, volume and execution events |
 
-Native operations bind to the owning source and session. They are excluded from model Action declarations. A role can use the same services directly through its scoped input and output ports.
+Live native operations require a matching input or synthesis grant. File transcription uses a selected-file grant. They are excluded from model Action declarations. A role can use the same services directly through its scoped input and output ports.
 
 Typed readers preserve SpeakingPolicySnapshot and ListeningPolicy for callers. Use `speech.read(Speech.States.speaking)` and `speech.listen(Speech.Events.speakingChanged)` on the Speech Node. Channel State observations also cover native changes to the committed policy.
 
@@ -85,7 +85,7 @@ Speech owns playback, listening, audio detection and the speaking policy interfa
 | [SpeechExecutionEndpoint.swift](SpeechExecutionEndpoint.swift) | Live invocation checks and a replaceable voice port. |
 | [SpeechActionApp.swift](SpeechActionApp.swift) | Binds playback, listening, gesture and detection. Missing optional capabilities fail explicitly. |
 | [Detection](#detection-implementation) | Runs capture-scoped PCM preparation, segmentation, keyword inference and recognition. The perception role publishes observations. |
-| [Listening](#listening-implementation) | Permission, capture lifecycle, half-duplex admission, activation feedback and native playback barriers. The perception role owns registration and listening consent. |
+| [Listening](#listening-implementation) | Permission, capture lifecycle, half-duplex admission, activation feedback and native playback barriers. The perception role forwards user gestures and committed policy changes. |
 | [Support](SpeechCapabilities.swift) | Shared playback and listening capability ports. |
 | [Playback](#playback) | Consumes generated audio handles and joins native drain, cancellation and lease release. |
 
@@ -95,16 +95,18 @@ Speech owns playback, listening, audio detection and the speaking policy interfa
 | --- | --- | --- |
 | speak | One UUID, either audioID for a cached stream or fileID for a persistent WAV. Returns after drain and lease release. | 300 seconds |
 | setVolume | One finite volume from 0 to 1. Changes current and future playback gain. | 3 seconds |
-| setListening | Read the enabled Boolean and forward explicit listening intent to the session owner. | 90 seconds |
-| update | Strict Boolean enabled and paused, positive UInt64 revision and optional startup feedback. | 90 seconds |
+| setListening | Read the enabled Boolean and commit explicit listening intent in Speech. | 90 seconds |
+| update | Intent (true, false or toggle), a ticket for the current input binding and optional startup feedback. | 90 seconds |
 
 The root preloads listening cues before readiness. The internal Speech.prepare function remains available for gesture preparation. Home starts listening directly. Speech.runDetection associates readiness and execution with the individual request.
 
 ### Listening control
 
-Speech.setListening is a finite Action with a 90-second timeout. It accepts a required enabled Boolean and rejects unknown keys. Speech.listening projects enabled, paused and revision from the voice session’s applied listening policy. A host stop clears enabled. SpeechExecutionEndpoint validates the live Actions invocation before submitting the intent to VoiceOutputHandling. The later voice run owns its own interaction checks. The session obtains and applies the perception policy directly. Missing public control capabilities produce listeningUnavailable.
+Speech.setListening is a finite Action with a 90-second timeout. It accepts a required enabled Boolean and rejects unknown keys. SpeechExecutionEndpoint validates the live invocation and readiness before a start. Its SpeechRuntime owns the shared snapshot across input and voice bindings. The initial value is disabled at revision zero. A committed intent advances the revision and publishes listeningChanged. SpeechInputSession forwards that decision and its monotonic commit time to the bound semantic subscriber. A subscriber cannot authorize capture.
 
-SpeechPerception uses the internal update function. The endpoint verifies source, session and revision. The function rejects unknown keys and passes ListeningFeedback and the invocation to the host. Cue accepts wake, confirm, cancel, error, soft or save and defaults to wake. Volume defaults to 0.85. Haptic style accepts light, medium, heavy, rigid or soft and defaults to heavy. Haptic intensity defaults to 1. Volume and intensity must be finite and between 0 and 1. The endpoint composes feedback with capture on startup and records child outcomes through the parent invocation.
+The enabled flag describes consent. A video handoff or restricted-route playback can change paused while preserving consent and its revision. Speech.status.capturing describes the actual detection stream. Host revocation invalidates outstanding gestures even before startup. Rebinding an input retires its previous ticket and leaves the snapshot and hardware unchanged. Only an explicit start can admit a new capture after revocation.
+
+SpeechPerception uses the internal update function. Speech resolves toggles from the committed value. A retired ticket fails before the next commit. The function rejects unknown keys and passes ListeningFeedback and the invocation to the host. Cue accepts wake, confirm, cancel, error, soft or save and defaults to wake. Volume defaults to 0.85. Haptic style accepts light, medium, heavy, rigid or soft and defaults to heavy. Haptic intensity defaults to 1. Volume and intensity must be finite and between 0 and 1. The endpoint composes feedback with capture on startup and records child outcomes through the parent invocation.
 
 <a id="playback"></a>
 
@@ -118,13 +120,13 @@ The native speech check uses [SpeechDiagnosticWorkflow](SpeechDiagnosticWorkflow
 
 [SpeechPlayback.swift](Playback/SpeechPlayback.swift) borrows the reserved handle while [the synthesis queue](Playback/SpeechSynthesisQueue.swift) continues to produce PCM. Cancellation joins producer cleanup and native playback. Each scheduled execution registers its own SpeechPlaybackControl. Pause and resume wait for the native transition. PlatformKit applies the gain and fades in place. Assistant uses gain 1 for normal volume and 0.35 for attenuation.
 
-Playback registers the audio ID before submitting the first PCM block and reports native start and completion under that identity. VoiceNativeEffects observes first scheduling and drain and joins notification cleanup. The root session owns listening policy. Agents/SpeechPerception owns speech-onset decisions during full-duplex playback.
+Playback registers the audio ID before submitting the first PCM block and reports native start and completion under that identity. VoiceNativeEffects observes first scheduling and drain and joins notification cleanup. The installed Speech node owns listening policy. Agents/SpeechPerception owns speech-onset decisions during full-duplex playback.
 
 <a id="speech-shared-contracts"></a>
 
 ### Shared contracts
 
-[SpeechCapabilities.swift](SpeechCapabilities.swift) defines playback and listening ports. Public setListening accepts listening intent. Internal update carries revision and pause state. [SpeechTypes.swift](SpeechTypes.swift) defines speech errors and feedback values.
+[SpeechCapabilities.swift](SpeechCapabilities.swift) defines playback and listening ports. Public setListening accepts listening intent. Internal update accepts a gesture ticket and intent. Callers cannot assign revisions or pauses. [SpeechTypes.swift](SpeechTypes.swift) defines speech errors and feedback values.
 
 [Actions design](../../README.md) · [Function contracts](../../Support/Contracts/README.md)
 
@@ -180,11 +182,11 @@ The listening endpoint owns native microphone permission checks, capture startup
 
 Before publishing isReady, VoiceSessionCoordinator.start prepares the wake cue PCM at gain 0.85 and prepares haptics. Failure propagates and triggers shutdown. Preparation runs at the root and uses neither recording permission nor active capture. prepareListening reuses the cache. A successful long press then starts feedback, lighting and capture.
 
-FunctionContracts owns the voice output, presentation and perception interfaces. The coordinator checks the current session, generation and native resources. The injected host supplies Agent cancellation policy. A voice output observation carrying agent.cancelled or agent.error: cancels retained audio for its source, interaction session and input. Other status observations leave audio ownership unchanged.
+FunctionContracts owns the voice output, presentation and perception interfaces. The coordinator checks the live voice binding, capture generation and native resources. The injected host supplies Agent cancellation policy. Voice output observations are for presentation only. Assistant resolves terminal cancellation through its input grant. Explicit host stop retires the entire voice cache.
 
 ### Starting and stopping listening
 
-SpeechActionApp binds setListening as an Action. Validation also supports preflight. VoiceSessionCoordinator.setListening verifies root session, startup and settings, then applies the authoritative enabled, paused and revision values from VoicePerceptionHandling.setListening. Revisions reject late snapshots.
+SpeechActionApp binds setListening as an Action. Validation also supports preflight. VoiceSessionCoordinator checks startup and settings, then applies the snapshot committed by Speech. The revision, voice generation and capture epoch reject late work.
 
 Setting enabled to false revokes perception permission, invalidates the capture generation and releases the microphone. PlatformKit moves active playback to its output-only graph and plays subsequent replies without capture. Completion joins cleanupTask, including prior cleanup and closeCapture, and reports native cleanup failure. The current reply retains its presentation and playback admission. This Action leaves its caller's business task running. Host stops report revocation before requesting cancellation of the reply current at revocation. System audio interruptions retire capture while preserving the reply. Capture can resume only with valid permission and an explicit user start. Explicit stop restores the stopped status even if already stopped. Internal shutdown retains failure diagnostics.
 

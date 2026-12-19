@@ -269,7 +269,7 @@ private actor ListeningEntryProbe: SpeechListeningCapability {
         self.enabled.append(enabled)
     }
     func updateListening(
-        enabled: Bool, paused: Bool, revision: UInt64, feedback: SpeechActions.ListeningFeedback,
+        enabled: Bool?, ticket: UUID, feedback: SpeechActions.ListeningFeedback,
         invocation: any FunctionInput
     ) throws { throw AuthoringFailure.device }
 }
@@ -943,8 +943,8 @@ func shellRoundRetainsFailureAndRejectsDuplicateCorrelation() async throws {
     try host.configure(BehaviorAssembly(capabilityModules: [], rootFunctions: node.nodeFunctions))
     try host.configureExecution(resources: [])
     try host.start()
-    let owner = ExecutionOwner(endpoint: "consumer", incarnation: "one", sessionID: "session")
-    let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "input")
+    let owner = ExecutionOwner(endpoint: "consumer", incarnation: "one")
+    let context = ActionExecutionContext(source: owner.endpoint, sessionID: "session", inputID: "input")
     let channel = try await host.shell.register(owner: owner)
     let round = try await channel.start(roundID: "mixed", context: context, batchID: UUID().uuidString)
     let subscribers = (0..<8).map { _ in round.events }
@@ -989,8 +989,8 @@ func shellRoundRetainsFailureAndRejectsDuplicateCorrelation() async throws {
     try host.configure(BehaviorAssembly(capabilityModules: [], rootFunctions: node.nodeFunctions))
     let engine = try host.configureExecution(resources: [])
     try host.start()
-    let owner = ExecutionOwner(endpoint: "consumer", incarnation: "one", sessionID: "session")
-    let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "input")
+    let owner = ExecutionOwner(endpoint: "consumer", incarnation: "one")
+    let context = ActionExecutionContext(source: owner.endpoint, sessionID: "session", inputID: "input")
     let registry = ActionStateObservationRegistry()
     let client = try NodeClient<CounterNode.Requests>(
         directory: directory, validate: {},
@@ -1157,7 +1157,7 @@ func sharedSpeechGateStopsActiveAndRejectsMutedPlaybackUntilReopened() async thr
     let speech = try host.root.node(Speech.self)
     let player = try host.root.node(Speech.Playback.self)
     let shell = try host.shell
-    let owner = ExecutionOwner(endpoint: "assistant", incarnation: "active", sessionID: "s")
+    let owner = ExecutionOwner(endpoint: "assistant", incarnation: "active")
     let channel = try await shell.register(owner: owner)
     let round = try await channel.start(roundID: "play")
     let cached = Speech.Playback.speak(audioID: UUID().uuidString)
@@ -1187,7 +1187,7 @@ func directAndScheduledPlaybackShareOneResourcePermit() async throws {
     try host.configure(BehaviorAssembly(capabilityModules: [app], rootFunctions: SystemActionApp.functions))
     let engine = try host.configureExecution(resources: [SpeechPlayer.resourceDefinition])
     try host.start()
-    let owner = ExecutionOwner(endpoint: "assistant", incarnation: "one", sessionID: "session")
+    let owner = ExecutionOwner(endpoint: "assistant", incarnation: "one")
     let client = try host.root.node(Speech.Playback.self)
     let channel = try await host.shell.register(
         owner: owner)
@@ -1201,7 +1201,7 @@ func directAndScheduledPlaybackShareOneResourcePermit() async throws {
 
     let tools = ToolDispatcher(
         catalog: try host.catalog(), executor: engine, feedback: .init(manager: AgentManager()))
-    let input = AgentInput(id: "input", sessionID: owner.sessionID, payload: .text("play"))
+    let input = AgentInput(id: "input", sessionID: "session", payload: .text("play"))
     let call = request.identified(id: "provider")
     let envelope = OutputEnvelope(
         source: .assistant, context: input.context, output: .nodeRequest(call), roundID: round.id)
@@ -1236,7 +1236,7 @@ func directPlaybackBlocksConflictingScheduledExecutionWithoutJoiningItsRound() a
     var started = probe.started.stream.makeAsyncIterator()
     _ = await started.next()
     defer { probe.release.continuation.finish() }
-    let owner = ExecutionOwner(endpoint: "fixture", incarnation: "one", sessionID: "session")
+    let owner = ExecutionOwner(endpoint: "fixture", incarnation: "one")
     let channel = try await host.shell.register(
         owner: owner)
     let round = try await channel.start(roundID: "conflict")
@@ -1261,8 +1261,8 @@ func directPlaybackBlocksConflictingScheduledExecutionWithoutJoiningItsRound() a
     try host.configure(BehaviorAssembly(capabilityModules: [app], rootFunctions: SystemActionApp.functions))
     try host.configureExecution(resources: [SpeechPlayer.resourceDefinition])
     try host.start()
-    let owner = ExecutionOwner(endpoint: "fixture", incarnation: "host", sessionID: "test")
-    let other = ExecutionOwner(endpoint: "writer", incarnation: "other", sessionID: "test")
+    let owner = ExecutionOwner(endpoint: "fixture", incarnation: "host")
+    let other = ExecutionOwner(endpoint: "writer", incarnation: "other")
     let root = try host.root
     let shell = try host.shell
     #expect(try host.shell === shell)
@@ -1313,8 +1313,8 @@ func directPlaybackBlocksConflictingScheduledExecutionWithoutJoiningItsRound() a
     try host.configure(BehaviorAssembly(capabilityModules: [app], rootFunctions: SystemActionApp.functions))
     try host.configureExecution(resources: [SpeechPlayer.resourceDefinition])
     try host.start()
-    let owner = ExecutionOwner(endpoint: "fixture", incarnation: "host", sessionID: "test")
-    let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "test")
+    let owner = ExecutionOwner(endpoint: "fixture", incarnation: "host")
+    let context = ActionExecutionContext(source: owner.endpoint, sessionID: "session", inputID: "test")
     let root = try host.root
     let prompt = try root.makePromptTree()
     let other = try root.makePromptTree()
@@ -1474,7 +1474,7 @@ func directTaskAccessRequiresTheIssuedCredential() async throws {
     let update = AgentTask.update(text: "work")
     #expect(update.call.parameters == ["text": "work"])
     await #expect(throws: (any Error).self) { try await node.call(update) }
-    let owner = ExecutionOwner(endpoint: "writer", incarnation: "test", sessionID: "session")
+    let owner = ExecutionOwner(endpoint: "writer", incarnation: "test")
     actor Writer {}
     let writer = Writer()
     defer { _fixLifetime(writer) }
@@ -1482,7 +1482,7 @@ func directTaskAccessRequiresTheIssuedCredential() async throws {
     let tools = ToolDispatcher(
         catalog: try host.catalog(), executor: executor, feedback: .init(manager: AgentManager()))
     let call = update.identified(id: "provider")
-    let input = AgentInput(id: "input", sessionID: owner.sessionID, payload: .text("ask"))
+    let input = AgentInput(id: "input", sessionID: "session", payload: .text("ask"))
     let envelope = OutputEnvelope(source: .writer, context: input.context, output: .nodeRequest(call))
     try await AgentToolFeedbackDelivery.$returnsToCaller.withValue(true) {
         let unbound = try await tools.dispatch(call, envelope: envelope, owner: owner)
@@ -1537,7 +1537,7 @@ func injectedDependenciesFailLocallyAndStayBoundToTheirChannel() async throws {
     let send = System.send(agent_id: "writer", text: "hello")
     #expect(Set(send.call.parameters.keys) == ["agent_id", "text"])
     #expect(Set(load.call.parameters.keys) == ["path"])
-    let owner = ExecutionOwner(endpoint: "fixture", incarnation: "one", sessionID: "s")
+    let owner = ExecutionOwner(endpoint: "fixture", incarnation: "one")
     let empty = try await shell.register(owner: owner)
     let mixed = try await empty.start(roundID: "missing")
     let typed = try await mixed.push(load)

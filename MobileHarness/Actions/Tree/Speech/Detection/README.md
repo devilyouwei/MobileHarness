@@ -1,6 +1,6 @@
 # Speech.Detection
 
-Resident capture starts through a scoped Detection request. The source and session must match the bound input owner. Diagnostics keep a separate subscription. Native status reads return SpeechDetectionFacts.
+Resident capture starts through a scoped Detection request. The source and attached input actor must match the binding. The start request also carries the current capture ID. Diagnostics keep a separate subscription. Native status reads return SpeechDetectionFacts.
 
 The [Detection node](SpeechDetectionReadings.swift) publishes the read-only `status` State when the host binds a detection source. Sampling reads retained observations, including input level, direction, keyword and capture status. Sample age and freshness are derived at read time. Reading the State does not start microphone capture.
 
@@ -10,7 +10,7 @@ The [localization catalog](Resources/Speech.Detection.xcstrings) describes the S
 
 ## Live detection
 
-[SpeechInputSession](SpeechInputSession.swift) binds one authorized source and interaction session. [SpeechCapture](SpeechCapture.swift) is the sole ordered microphone consumer. PlatformKit retains hardware ownership. [Processing](SpeechInputProcessing.swift) validates sequence and format, samples level and direction, and submits enhanced mono audio to VAD, keyword and recognition services. [SpeechObservations](SpeechObservations.swift) compiles in FunctionContracts. The role receives acknowledged semantic events without PCM.
+[SpeechInputSession](SpeechInputSession.swift) binds one source and input owner. It reads consent from the installation and owns the capture ID and route capabilities. [SpeechCapture](SpeechCapture.swift) is the sole ordered microphone consumer. PlatformKit retains hardware ownership. [Processing](SpeechInputProcessing.swift) validates sequence and format, samples level and direction, and submits enhanced mono audio to VAD, keyword and recognition services. [SpeechObservations](SpeechObservations.swift) compiles in FunctionContracts. The role receives acknowledged semantic events without PCM.
 
 Native `start` attaches to authorized capture and returns a detection ID. `configure` and `stop` require the current ID. Optional feature switches are voiceActivity, keyword, soundDirection, spectrum and enhancement. Configuration rejects unavailable services and changes during active processing. Stopping observation joins the reader. State exposes activity, level, direction and features alongside diagnostic status. The node emits started, stopped, failed, voiceStarted, voiceUpdated, voiceEnded, keywordDetected, directionChanged and levelChanged. A level update requires at least 100 ms between samples.
 
@@ -20,7 +20,7 @@ SoundSourceEstimator retains scalar statistics for one 100 ms native-rate window
 
 ## Personal wake name
 
-The [wake-name catalog](Resources/Speech.WakeName.xcstrings) describes the native members in English and Simplified Chinese. [SpeechWakeNameNode](WakeNameProfile.swift) binds native commands and two observable States in a private Speech.WakeName directory. The client uses that directory’s State index to attach its observers. ApplicationControl holds the editor client. A read-only client rejects commands even when the caller knows a valid editor ID. Profile reads project the display name, switches, compatible match revision, recording requirements and saved reply metadata. The timeout reader samples the in-memory setting. Each State publishes after the corresponding storage commit. Readers never start hardware.
+The [wake-name catalog](Resources/Speech.WakeName.xcstrings) describes the native members in English and Simplified Chinese. [SpeechWakeNameNode](WakeNameProfile.swift) binds native commands and two observable States in a private Speech.WakeName directory. The client uses that directory’s State index to attach its observers. ApplicationControl holds editorClient(). Assistant receives client() for reads. Only editor and enrollment IDs govern drafts and recordings. A read-only client rejects commands even when the caller knows a valid editor ID. Profile reads project the display name, switches, compatible match revision, recording requirements and saved reply metadata. The timeout reader samples the in-memory setting. Each State publishes after the corresponding storage commit. Readers never start hardware.
 
 Opening an editor clears the previous recording run. Beginning a run returns a native progress stream bounded to the newest 32 snapshots. Only its run ID is encoded. Capture admission stays with the diagnostic workflow. Cancellation invalidates the run and joins validation. Saving requires three compatible takes or an existing template set. The file producer reuses readable unchanged audio or prepares a persistent WAV before saving the profile. A rejected save removes newly prepared audio. Replacement and deletion retire the previous file. Startup removes orphaned files and restores the timeout.
 

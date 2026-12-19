@@ -118,7 +118,7 @@ func gatewayJob(id: String = UUID().uuidString) throws -> ScheduledAction {
     return try ScheduledAction(
         envelope: .init(
             schedulingScope: .input(id), context: context), call: .init(actionPath: gatewayPath),
-        owner: .init(endpoint: "assistant", incarnation: "generation", sessionID: "session"))
+        owner: .init(endpoint: "assistant", incarnation: "generation"))
 }
 private func gatewaySignal(id: String = UUID().uuidString, cleanup: Bool = false) -> SignalEnvelope {
     .init(

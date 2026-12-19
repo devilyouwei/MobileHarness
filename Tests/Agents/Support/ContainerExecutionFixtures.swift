@@ -162,9 +162,10 @@ private struct FixtureExecutionEngine: ActionExecutionEngine {
     func cancel(scope: ExecutionScope, source: ExecutionSource) async {
         await scheduler.cancel(scope: scope, source: source)
     }
-    func cancel(sessionID: String) async { await scheduler.cancel(sessionID: sessionID) }
-    func cancel(endpoint: String, incarnation: String, sessionID: String?) async -> Bool {
-        await scheduler.cancel(endpoint: endpoint, incarnation: incarnation, sessionID: sessionID)
+    func retire(owners: Set<ExecutionOwner>) async { await scheduler.retire(owners: owners) }
+    func cancel(owner: ExecutionOwner) async -> Bool { await scheduler.cancel(owner: owner) }
+    func cancel(endpoint: String, incarnation: String) async -> Bool {
+        await scheduler.cancel(endpoint: endpoint, incarnation: incarnation)
     }
     func execute(_ input: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion {
         try await direct.execute(input, owner: owner)
@@ -193,7 +194,7 @@ private struct FixtureExecutionEngine: ActionExecutionEngine {
     func closeResources(endpoint: String, incarnation: String) async throws {
         try await resources.close(endpoint: endpoint, incarnation: incarnation)
     }
-    func closeResources(sessionID: String) async throws { try await resources.close(sessionID: sessionID) }
+    func closeResources(owners: Set<ExecutionOwner>) async throws { try await resources.close(owners: owners) }
     func bindFeedback(_ binding: ActionExecutionFeedback) throws {}
 }
 
@@ -328,7 +329,7 @@ extension AssistantChatWorker where State == AssistantContextState {
             call: .init(actionPath: try #require(ActionIdentifier(path: path))),
             context: .init(source: "assistant", sessionID: sessionID, inputID: inputID),
             executionID: UUID().uuidString,
-            executionOwner: .init(endpoint: "assistant", incarnation: "fixture", sessionID: sessionID))
+            executionOwner: .init(endpoint: "assistant", incarnation: "fixture"))
         invocation.directCredential = credential
         invocation.stateDirectory = try ActionCapabilityDirectory(
             root: CapabilityModules.tree(for: BehaviorAssembly(capabilityModules: [node])))

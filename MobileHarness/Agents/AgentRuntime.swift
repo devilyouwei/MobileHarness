@@ -106,7 +106,7 @@ import StorageFiles
             let memoryContext = try Self.context(.memory, MemoryContextState(), scope: contextScope)
             let applicationControlAgent = try ApplicationControlAgent(
                 sessionID: interactionSessionID,
-                wakeNameEditor: try wakeNames.client(editorSession: interactionSessionID),
+                wakeNameEditor: try wakeNames.editorClient(),
                 keywordSettings: { try await interruptionWords.handle($0) }, uiSettings: settingsUI,
                 uiResources: resourcesUI, uiDevices: devicesUI,
                 uiDiagnostics: diagnosticsUI, editorRequests: business.editorRequests, uiWindows: windowsUI,
@@ -143,6 +143,7 @@ import StorageFiles
                     historyAgent.descriptor.capabilities, applicationControlAgent.descriptor.capabilities,
                     WriterAgent.capabilities(directory: business.capabilityDirectory),
                 ])
+            let speechOutput = AssistantSpeechOutput()
             let configuration = AgentRuntimeConfiguration(
                 policy: policy,
                 signalSummary: { input in
@@ -169,9 +170,9 @@ import StorageFiles
                             .observation(pose, session: input.sessionID, capturedAt: input.metadata.capturedAt))
                     }
                     if let recognition = input.payload.speechRecognition, recognition.kind == .final,
-                        !recognition.text.isEmpty
+                        !recognition.text.isEmpty, let turn = input.turn
                     {
-                        try await business.observeTranscript(recognition.text, input.sessionID)
+                        try await business.observeTranscript(recognition.text, turn.id)
                     }
                 },
                 publicationSettled: { input, delivered, rejected in
@@ -181,7 +182,15 @@ import StorageFiles
                     else { return }
                     await assistantActions.speechPublicationFailed(
                         input, reason: rejected[.assistant] ?? "Assistant did not receive the transcript")
-                }, sink: { await business.output($0.actionObservation) })
+                },
+                sink: { [weak speechOutput] envelope in
+                    if envelope.source == .assistant, case .control(let value) = envelope.output,
+                        value == "agent.cancelled" || value.hasPrefix("agent.error:")
+                    {
+                        await speechOutput?.cancel(sessionID: envelope.sessionID, inputID: envelope.inputID)
+                    }
+                    await business.output(envelope.actionObservation)
+                })
             return AgentExecutionBinding(configuration: configuration) { [home] facilities in
                 let decision = makeInputDecision(business)
                 return try AgentRuntime(
@@ -189,7 +198,7 @@ import StorageFiles
                     business: business, contextScope: contextScope,
                     home: home,
                     containerFailures: containerFailures, assistantContext: assistantContext,
-                    assistantActions: assistantActions,
+                    assistantActions: assistantActions, speechOutput: speechOutput,
                     conversations: conversations, communications: repositories.agentMessages,
                     interactionSessionID: interactionSessionID,
                     activity: activity, log: log, visionAgent: visionAgent,
@@ -221,7 +230,7 @@ import StorageFiles
             contextScope: String,
             home: UIHomeContainer, containerFailures: ContainerFailureChannel,
             assistantContext: AgentContextRepository<AssistantContextState>, assistantActions: AssistantActionBindings,
-            conversations: AssistantHistoryStore,
+            speechOutput: AssistantSpeechOutput, conversations: AssistantHistoryStore,
             communications: any AgentMessageRepository,
             interactionSessionID: String, activity: AgentRuntimeLogWorkflow, log: (any RuntimeLogWriting)?,
             visionAgent: VisionPerceptionAgent,
@@ -287,7 +296,6 @@ import StorageFiles
             applicationControlSession = intents
             let history = MemoryExecutionSession(
                 manager: manager, output: outputRouter, agent: historyAgent)
-            let speechOutput = AssistantSpeechOutput()
             let decisionLog: @MainActor @Sendable (InputDecisionSnapshot, InputDecisionOutcome, Duration) -> Void = {
                 [weak home] snapshot, decision, duration in
                 guard !Task.isCancelled else { return }
@@ -364,7 +372,6 @@ import StorageFiles
             VoiceRuntimeDependencies(
                 manager: manager, output: output,
                 reportFailure: containerFailures.sink(module: "agents"),
-                interactionSessionID: interactionSessionID,
                 startInteraction: { [interaction] in try await interaction.start() },
                 cancelReply: { [interaction, interactionSessionID] in
                     try await interaction.interruptReplyAtListeningRevocation(sessionID: interactionSessionID)
@@ -381,7 +388,7 @@ import StorageFiles
                         wakeNames, interruptionWords, keywordDetection = business.keywordDetection
                     ] in
                     let actions = try $0.live(
-                        session: interactionSessionID, events: $2, spectrum: $1,
+                        events: $2, spectrum: $1,
                         vocabulary: SpeechKeywordLexicon.load().vocabulary, enhancementEnabled: enhancementEnabled,
                         keywords: keywordDetection, detection: detection)
                     let perception = try SpeechPerceptionAgent(

@@ -11,14 +11,14 @@
         private let state: any ConversationPresenting
         private var token: UIPresentationToken?
         private let effects: any HomeEffectsPresenting
-        private let acceptsSession: @MainActor (String) -> Bool
+        private let acceptsRecognition: @MainActor (String?) -> Bool
         private let captureAvailable: @MainActor () -> Bool
         private let handlingTurn: @MainActor () -> Bool
         private let expressions: any ExpressionPresenting
         public init(
             state: any ConversationPresenting, effects: any HomeEffectsPresenting,
             expressions: any ExpressionPresenting,
-            acceptsSession: @escaping @MainActor (String) -> Bool,
+            acceptsRecognition: @escaping @MainActor (String?) -> Bool,
             captureAvailable: @escaping @MainActor () -> Bool,
             handlingTurn: @escaping @MainActor () -> Bool, phaseChanged: @escaping @MainActor (VoicePhase) -> Void
         ) {
@@ -26,7 +26,7 @@
             token = state.token
             self.expressions = expressions
             self.effects = effects
-            self.acceptsSession = acceptsSession
+            self.acceptsRecognition = acceptsRecognition
             self.captureAvailable = captureAvailable
             self.handlingTurn = handlingTurn
             self.phaseChanged = phaseChanged
@@ -41,9 +41,12 @@
 
         public func presentTranscript(_ text: String, invocation: any FunctionInput) throws {
             try Task.checkCancellation()
+            try invocation.requireActiveCall()
             try state.requirePresentation()
             guard state.accepts(token) else { throw CancellationError() }
-            guard state.isVoiceActive, acceptsSession(invocation.context.sessionID) else { throw CancellationError() }
+            guard state.isVoiceActive, acceptsRecognition(invocation.context.correlationID) else {
+                throw CancellationError()
+            }
             let previous = conversationPresentation.transcriptTurn
             guard acceptPresentation(invocation.context, update: .transcript),
                 let turn = conversationPresentation.transcriptTurn
@@ -55,9 +58,10 @@
 
         public func finishTranscript(invocation: any FunctionInput) throws {
             try Task.checkCancellation()
+            try invocation.requireActiveCall()
             try state.requirePresentation()
             guard state.accepts(token) else { throw CancellationError() }
-            guard acceptsSession(invocation.context.sessionID) else { throw CancellationError() }
+            guard acceptsRecognition(invocation.context.correlationID) else { throw CancellationError() }
             let previous = conversationPresentation.transcriptTurn
             guard acceptPresentation(invocation.context, update: .finishTranscript),
                 let turn = conversationPresentation.transcriptTurn
@@ -69,9 +73,10 @@
 
         public func beginReplyTurn(invocation: any FunctionInput) throws {
             try Task.checkCancellation()
+            try invocation.requireActiveCall()
             try state.requirePresentation()
             guard state.accepts(token) else { throw CancellationError() }
-            guard state.isVoiceActive, acceptsSession(invocation.context.sessionID) else { throw CancellationError() }
+            guard state.isVoiceActive else { throw CancellationError() }
             guard acceptPresentation(invocation.context, update: .beginReply) else { return }
             effects.replyDidBegin()
             if let id = invocation.context.correlationID { state.beginReplyCaption(turnID: id) }
@@ -79,9 +84,10 @@
 
         public func presentVoiceState(_ voiceState: UIActions.VoiceState, invocation: any FunctionInput) throws {
             try Task.checkCancellation()
+            try invocation.requireActiveCall()
             try state.requirePresentation()
             guard state.accepts(token) else { throw CancellationError() }
-            guard acceptsSession(invocation.context.sessionID) else { throw CancellationError() }
+            guard acceptsRecognition(invocation.context.correlationID) else { throw CancellationError() }
             // In-flight perception Tools cannot restore listening after capture admission has closed.
             guard captureAvailable() else { throw CancellationError() }
             // A late perception update must not reopen listening between model rounds or during playback.
@@ -108,9 +114,9 @@
 
         public func setExpression(_ emotion: UIActions.Emotion, invocation: any FunctionInput) throws {
             try Task.checkCancellation()
+            try invocation.requireActiveCall()
             try state.requirePresentation()
             guard state.accepts(token) else { throw CancellationError() }
-            guard acceptsSession(invocation.context.sessionID) else { throw CancellationError() }
             guard acceptPresentation(invocation.context, update: .expression) else {
                 throw CancellationError()
             }
@@ -118,10 +124,10 @@
         }
         public func presentExpression(_ emotion: UIActions.Emotion, invocation: any FunctionInput) async throws {
             try Task.checkCancellation()
+            try invocation.requireActiveCall()
             try state.requirePresentation()
             guard state.accepts(token) else { throw CancellationError() }
-            guard acceptsSession(invocation.context.sessionID),
-                acceptPresentation(invocation.context, update: .expression)
+            guard acceptPresentation(invocation.context, update: .expression)
             else { throw CancellationError() }
             do {
                 try await expressions.perform(
@@ -137,7 +143,7 @@
             do {
                 try await expressions.restore(
                     owner: ActionTagRuntime.current.owner ?? invocation.executionID,
-                    accepts: acceptsSession(invocation.context.sessionID)
+                    accepts: state.accepts(token)
                         && conversationPresentation.isCurrent(invocation.context))
             } catch ConversationExpressionError.busy {
                 throw UIActions.ExpressionError.busy
@@ -149,9 +155,10 @@
 
         public func present(_ text: String, invocation: any FunctionInput) throws {
             try Task.checkCancellation()
+            try invocation.requireActiveCall()
             try state.requirePresentation()
             guard state.accepts(token) else { throw CancellationError() }
-            guard state.isVoiceActive, acceptsSession(invocation.context.sessionID) else { throw CancellationError() }
+            guard state.isVoiceActive else { throw CancellationError() }
             guard acceptPresentation(invocation.context, update: .reply),
                 let id = invocation.context.correlationID, state.acceptsReplyCaption(turnID: id)
             else { return }

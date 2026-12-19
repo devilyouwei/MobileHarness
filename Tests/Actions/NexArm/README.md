@@ -26,7 +26,7 @@ flowchart LR
     Facade --> Workflow
 ```
 
-Deadline and Bluetooth queue fixtures join the admitted group with its original endpoint, incarnation and session before checking results or issuing further operations.
+Deadline and Bluetooth queue fixtures join the admitted group with its original execution handle before checking results or issuing further operations.
 
 Tests use the real Assistant and Actions Shell scheduler, canonical `NexArm` Action paths, production business workflow and shared Action recipes. The Assistant fixture mounts `NexArm` before submitting model output. Partial hosts register only the functions bound by their concrete NexArm App ports. Model text, pose observations and presentation handlers are explicit fixtures. Finite Agent success requires terminal execution records and measured movement. Person tracking uses the Actions switch and typed camera observations. The Bluetooth fixture checks explicit movement takeover, capture-time fencing and fresh-pose resumption. Serial acceptance checks measured tracking independently of pose admission. Manual submission, cancellation/replacement, an Agent lease bypass, release hold, invalid arguments and disconnected admission have separate checks. Trials use the existing gripper, torque, firmware and calibration settings. Failures stop software owners and close the port. Further movement, including a return home, requires a new explicit request.
 
