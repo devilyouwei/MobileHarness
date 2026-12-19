@@ -1,29 +1,24 @@
 import Foundation
 import Synchronization
 
-/// Capability supplied by trusted composition. The Shell never looks up an Agent or mutates a Node.
-package struct ChannelPrompt: Sendable {
-    package let identity: ObjectIdentifier
-    package let credential: OwnerCredential?
+/// A session can fence stale requests and reject candidate projections. It never owns or edits State.
+package struct ChannelSession: Sendable {
     package let directory: ActionCapabilityDirectory
-    package let validate: @Sendable (ExecutionOwner) throws -> Void
-    package let apply: @Sendable (FunctionRequest) throws -> ActionCompletion
+    package let validate: @Sendable (ExecutionOwner, OwnerCredential?) throws -> Void
+    package let validateSelection: @Sendable (UUID, ActionCapabilityView) throws -> Void
 
     package init(
-        identity: ObjectIdentifier, directory: ActionCapabilityDirectory, credential: OwnerCredential?,
-        validate: @escaping @Sendable (ExecutionOwner) throws -> Void,
-        apply: @escaping @Sendable (FunctionRequest) throws -> ActionCompletion
+        directory: ActionCapabilityDirectory,
+        validate: @escaping @Sendable (ExecutionOwner, OwnerCredential?) throws -> Void,
+        validateSelection: @escaping @Sendable (UUID, ActionCapabilityView) throws -> Void
     ) {
-        self.identity = identity
-        self.credential = credential
         self.directory = directory
         self.validate = validate
-        self.apply = apply
+        self.validateSelection = validateSelection
     }
 }
 
 package enum DependencySlot: String, Sendable {
-    case prompt = "agent.prompt"
     case workspace = "agent.workspace"
     case sender = "gateway.sender"
 
@@ -34,30 +29,27 @@ package enum DependencySlot: String, Sendable {
 
 /// A snapshot of one host's references. The Shell retains no producer or transport container.
 package struct ChannelBindings: Sendable {
-    package let prompt: ChannelPrompt?
+    package let session: ChannelSession?
     package let workspace: (any WorkspaceControlling)?
-    package let taskWriter: (any AgentTaskWriting)?
     package let sender: (any PeerMessageSending & AnyObject)?
 
     package init(
-        prompt: ChannelPrompt? = nil, workspace: (any WorkspaceControlling)? = nil,
-        taskWriter: (any AgentTaskWriting)? = nil, sender: (any PeerMessageSending & AnyObject)? = nil
+        session: ChannelSession? = nil, workspace: (any WorkspaceControlling)? = nil,
+        sender: (any PeerMessageSending & AnyObject)? = nil
     ) {
-        self.prompt = prompt
+        self.session = session
         self.workspace = workspace
-        self.taskWriter = taskWriter
         self.sender = sender
     }
 
     func matches(_ other: Self) -> Bool {
-        workspace === other.workspace && prompt?.identity == other.prompt?.identity
-            && sender === other.sender && taskWriter === other.taskWriter
+        workspace === other.workspace && session?.directory === other.session?.directory
+            && sender === other.sender
     }
 
     func contains(_ slot: DependencySlot) -> Bool {
         switch slot {
         case .workspace: workspace != nil
-        case .prompt: prompt != nil
         case .sender: sender != nil
         }
     }
@@ -72,11 +64,14 @@ package final class ChannelLease: Sendable {
     private let live: Mutex<Live?>
     package let credential: OwnerCredential?
     package let observations = ActionStateObservationRegistry()
-    let promptID: ObjectIdentifier?
-    init(_ bindings: ChannelBindings, directory: ActionCapabilityDirectory?, credential: OwnerCredential?) {
+    let dispatchContext: @Sendable (FunctionInvocation) throws -> ActionCompletion
+    init(
+        _ bindings: ChannelBindings, directory: ActionCapabilityDirectory?, credential: OwnerCredential?,
+        dispatchContext: @escaping @Sendable (FunctionInvocation) throws -> ActionCompletion
+    ) {
+        self.dispatchContext = dispatchContext
         self.credential = credential
-        live = Mutex(Live(bindings: bindings, directory: directory ?? bindings.prompt?.directory))
-        self.promptID = bindings.prompt?.identity
+        live = Mutex(Live(bindings: bindings, directory: directory ?? bindings.session?.directory))
     }
 
     private func current() throws -> Live {

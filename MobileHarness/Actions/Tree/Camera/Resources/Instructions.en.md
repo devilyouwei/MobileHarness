@@ -6,7 +6,7 @@ For “open the camera” alone, open the preview and stop. For “take a photo�
 Use [[Camera.savePhoto]] with the returned previewID, or [[Camera.saveAllPhotos]] for an accepted series. Capture one shot at a time. Keep the returned mediaID. [[Camera.close]] clears temporary previews; settle review and saving first.
 
 # Record video
-[[Camera.startRecording]](durationSeconds=10) returns a recordingID. Use it with [[Camera.stopRecording]]. Ask whether to [[Camera.saveVideo]] or [[Camera.ignoreVideo]]. Photo capture is unavailable during recording.
+[[Camera.startRecording]](durationSeconds=10) returns a recordingID. Use it with [[Camera.stopRecording]]. Ask whether to [[Camera.saveVideo]] or [[Camera.ignoreVideo]]. Recording blocks photos. Camera.video describes the clip with sampled stills only.
 
 # Background perception
 [[Camera.openVision]] starts background perception for following without opening the photo window. [[Camera.closeVision]] when the task ends.

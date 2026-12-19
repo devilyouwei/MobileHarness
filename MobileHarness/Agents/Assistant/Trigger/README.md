@@ -2,7 +2,7 @@
 
 [Development guide](../../AGENTS.md) · [Assistant](../README.md) · [Shared Trigger runtime](../../Support/README.md)
 
-Assistant exposes typed admission for a role-owned foreground workflow. The application currently starts no Trigger subscriptions. Engineering fixtures exercise admission and the shared runtime with synthetic State and time.
+Assistant exposes typed admission for a role-owned foreground workflow. Admission checks the AgentTask owner domain for active work and pending commits before yielding to the trigger. The application currently starts no Trigger subscriptions. Engineering fixtures exercise admission and the shared runtime with synthetic State and time.
 
 ```swift
 let speaking = Speech.States.speaking.path

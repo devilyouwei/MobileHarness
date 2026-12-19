@@ -41,13 +41,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Close the Camera window and clear temporary photos. Save or ignore a pending video first."
+            "value": "Close Camera and clear temporary photos and video. Save originals first to keep them."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "关闭 Camera 窗口并清除临时照片。先保存或丢弃未处理的视频。"
+            "value": "关闭 Camera 并清除临时照片和视频。需要保留的原片请先保存。"
           }
         }
       }
@@ -568,13 +568,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Load up to five cached photos into Camera.preview. previewID appends one; previewIDs (JSON array) replaces the selection."
+            "value": "Load cached photos into Camera.preview. previewID appends one; previewIDs (JSON array) replaces the selection."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将最多五张缓存照片载入 Camera.preview。previewID 追加一张;previewIDs(JSON 数组)替换选择。"
+            "value": "将缓存照片载入 Camera.preview。previewID 追加一张;previewIDs(JSON 数组)替换选择。"
           }
         }
       }
@@ -585,13 +585,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "One to five unique previewIDs."
+            "value": "Unique cached preview IDs in a nonempty array."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "一到五个不重复的 previewID。"
+            "value": "由不重复的缓存 previewID 组成的非空数组。"
           }
         }
       }
@@ -857,13 +857,30 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Selected temporary camera previews and their scoped image attachments."
+            "value": "Shared camera photos loaded for visual input."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选中的临时相机预览及其作用域内的图像附件。"
+            "value": "当前已加载的共享照片预览。"
+          }
+        }
+      }
+    },
+    "video.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full clip metadata and time-stamped sampled stills only. Unseen intervals and audio are unknown."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完整录像的元数据及带时间戳的抽样静帧。未展示的片段和声音未知。"
           }
         }
       }
@@ -993,13 +1010,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save every unsaved photo of this session to the album; returns saved items and per-item failures."
+            "value": "Save all unsaved cached photos to the album. Returns saved items and individual failures."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将本次会话所有未保存照片存入相册;返回已保存项和各项失败。"
+            "value": "将当前缓存中所有未保存照片存入相册，返回已保存项和各项失败。"
           }
         }
       }

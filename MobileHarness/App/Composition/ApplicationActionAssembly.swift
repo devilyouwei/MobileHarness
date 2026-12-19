@@ -8,6 +8,7 @@ import ModelKitDefaults
 import ModelKitRuntime
 import PlatformKit
 import Storage
+import StorageCore
 import UI
 
 @MainActor @available(iOS 27, *)
@@ -64,6 +65,14 @@ final class ApplicationActionAssembly {
             diagnostics: diagnosticsSources(storage: storage, model: model, platform: platform, ui: ui),
             files: storage.files, model: model, platform: platform, ui: ui,
             presentationLanguage: language,
+            tasks: {
+                let database = storage.database
+                let tasks = try database.agentTasks
+                guard try tasks.storageScope == database.writerExecutions.storageScope,
+                    try tasks.storageScope == database.agentMessages.storageScope
+                else { throw RecordStorageError.invalidRecord }
+                return tasks
+            }, assistantType: AssistantAgent.self, writerType: WriterAgent.self,
             workspaces: { try storage.database.workspaces },
             media: { try storage.database.media }, devices: { try storage.database.devices })
     }
@@ -145,7 +154,6 @@ final class ApplicationActionAssembly {
         selectHomeModels = ports.homeModelSelections
         let agent = AgentBusinessBindings(
             catalog: ports.catalog, capabilityDirectory: ports.capabilityDirectory,
-            presentTaskActivity: ports.presentTaskActivity,
             editorRequests: ports.editorRequests, artifactStreaming: ports.artifactStreaming,
             vimStreaming: ports.vimStreaming,
             writerModel: ports.writerModel, decisionConfiguration: ports.decisionConfiguration,

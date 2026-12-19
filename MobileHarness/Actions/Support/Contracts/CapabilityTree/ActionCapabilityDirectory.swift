@@ -174,6 +174,8 @@ public final class ActionCapabilityDirectory: Sendable {
     private let index: [String: Int]
     private let actionPaths: [ActionIdentifier]
     private let installed: InstalledActionIndex
+    private let modelIndex: InstalledActionIndex
+    private let modelGuides: [String: [String: String]]
     private let states: [ActionIdentifier: BoundAppState]
 
     public init(root: ActionCapabilityNode) throws {
@@ -206,7 +208,7 @@ public final class ActionCapabilityDirectory: Sendable {
         }
         var required: [String: [Int]] = [:]
         var leaves: [String: [Int]] = [:]
-        for (position, child) in entries.enumerated().dropFirst() {
+        for (position, child) in entries.enumerated().dropFirst() where !child.hidden {
             let parent = entries[parents[position]]
             if child.leafKind != nil { leaves[parent.path, default: []].append(position) }
             if let name = child.path.split(separator: ".").last, parent.requiredChildren.contains(String(name)) {
@@ -220,6 +222,25 @@ public final class ActionCapabilityDirectory: Sendable {
         self.parents = parents
         actionPaths = actions.map(\.path)
         installed = InstalledActionIndex(entries: members, pairedPaths: pairedPaths)
+        for action in actions where action.hidden {
+            members.removeValue(forKey: action.path)
+            pairedPaths.remove(action.path.description)
+        }
+        modelIndex = InstalledActionIndex(entries: members, pairedPaths: pairedPaths)
+        // Prune entire scenarios before exposing raw Instructions to Tool and XML clients.
+        var hidden = Set(entries.filter(\.hidden).map(\.path))
+        for action in actions where action.hidden { hidden.insert(action.path.description) }
+        for (path, state) in states where state.declaration.hidden { hidden.insert(path.description) }
+        modelGuides = entries.reduce(into: [:]) { guides, node in
+            guard !node.hidden, !node.instructions.isEmpty else { return }
+            guides[node.path] = node.instructions.mapValues { source in
+                guard !hidden.isEmpty else { return source }
+                return source.components(separatedBy: "\n# ").enumerated().compactMap { index, body in
+                    guard !hidden.contains(where: { body.contains("[[\($0)]]") }) else { return nil }
+                    return (index == 0 ? "" : "# ") + body
+                }.joined(separator: "\n")
+            }
+        }
         let domain = sharedDomain
         self.states = try states.mapValues { try $0.installed(in: domain) }
     }
@@ -294,6 +315,7 @@ public final class ActionCapabilityDirectory: Sendable {
     ) throws -> (docs: String, instructions: [String]) {
         guard maximumBytes > 0 else { throw ActionCapabilityError.promptCapacity }
         let base = try node(reference)
+        guard !base.hidden else { throw ActionCapabilityError.unknownNode(base.path) }
         var footprint = ActionCapabilityFootprint()
         func include(_ node: ActionCapabilityNode, _ scope: ActionCapabilityView.Scope) {
             footprint.visibleNodes.insert(node.path)
@@ -301,8 +323,8 @@ public final class ActionCapabilityDirectory: Sendable {
             switch scope {
             case .current:
                 for offset in leaves[node.path, default: []] { footprint.visibleNodes.insert(nodes[offset].path) }
-            case .children: for child in node.children { include(child, .current) }
-            case .subtree: for child in node.children { include(child, .subtree) }
+            case .children: for child in node.children where !child.hidden { include(child, .current) }
+            case .subtree: for child in node.children where !child.hidden { include(child, .subtree) }
             }
         }
         include(base, scope)
@@ -369,7 +391,7 @@ public final class ActionCapabilityDirectory: Sendable {
             let expose = footprint.expandedNodes.contains(node.path) || (visible && node.leafKind != nil)
             let actions: [ActionDeclaration] =
                 expose
-                ? node.actions.map { action in
+                ? node.actions.filter { !$0.hidden }.map { action in
                     let translation =
                         translations[action.path.description]
                         ?? root.actionTranslations[language]?[action.path.description]
@@ -381,17 +403,20 @@ public final class ActionCapabilityDirectory: Sendable {
             } else if base != nil {
                 children = node.children.filter { footprint.visibleNodes.contains($0.path) }
             } else if expose {
-                children = node.children
+                children = node.children.filter { !$0.hidden }
             } else {
                 children = footprint.selectedChildren(of: node.path).compactMap { index[$0] }.sorted().map { nodes[$0] }
             }
             return ActionCapabilityView(
-                installed: installed, path: node.path, summary: node.localizedSummaries[language] ?? node.summary,
+                installed: modelIndex, path: node.path, summary: node.localizedSummaries[language] ?? node.summary,
                 description: expose ? (node.descriptions[language] ?? node.descriptions["en"]) : nil, expanded: expose,
                 visible: visible,
                 actions: actions,
-                states: expose ? node.states.map { (states[$0.declaration.path] ?? $0).localized(language) } : [],
-                instructions: expose ? (node.instructions[language] ?? node.instructions["en"]) : nil,
+                states: expose
+                    ? node.states.filter { !$0.declaration.hidden }.map {
+                        (states[$0.declaration.path] ?? $0).localized(language)
+                    } : [],
+                instructions: expose ? (modelGuides[node.path]?[language] ?? modelGuides[node.path]?["en"]) : nil,
                 leafKind: node.leafKind,
                 children: children.map(project),
                 actionCount: node.actionCount,
@@ -414,6 +439,7 @@ public final class ActionCapabilityDirectory: Sendable {
 
     private func route(_ path: String) throws -> [ActionCapabilityNode] {
         var position = try reference(at: path).offset
+        guard !nodes[position].hidden else { throw ActionCapabilityError.unknownNode(path) }
         var chain = [nodes[position]]
         while position != 0 {
             position = parents[position]

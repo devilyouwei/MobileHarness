@@ -5,6 +5,7 @@
     import ModelKitDefaults
     import PlatformKit
     import StorageChat
+    import StorageTasks
     import StorageDevices
     import StorageDatabase
     import StorageFiles
@@ -24,6 +25,9 @@
         let platform: PlatformContainer
         let ui: UIContainer
         let presentationLanguage: @Sendable () -> AppLanguage
+        let tasks: @Sendable () throws -> any AgentTaskRepository
+        let assistantType: AnyClass
+        let writerType: AnyClass
         let workspaces: @Sendable () throws -> any WorkspaceRepository
         let media: @Sendable () throws -> any MediaRepository
         let devices: @Sendable () throws -> any DeviceRepository
@@ -32,6 +36,8 @@
             files: FilesContainer, model: ModelContainer,
             platform: PlatformContainer, ui: UIContainer,
             presentationLanguage: @escaping @Sendable () -> AppLanguage = { .english },
+            tasks: @escaping @Sendable () throws -> any AgentTaskRepository, assistantType: AnyClass,
+            writerType: AnyClass,
             workspaces: @escaping @Sendable () throws -> any WorkspaceRepository,
             media: @escaping @Sendable () throws -> any MediaRepository,
             devices: @escaping @Sendable () throws -> any DeviceRepository
@@ -42,6 +48,9 @@
             self.platform = platform
             self.ui = ui
             self.presentationLanguage = presentationLanguage
+            self.tasks = tasks
+            self.assistantType = assistantType
+            self.writerType = writerType
             self.workspaces = workspaces
             self.media = media
             self.devices = devices
@@ -57,7 +66,6 @@
         any ExecutionFailureReporting, any ModelArtifactsManaging, AssistantConversation
     >
     @MainActor public struct ActionsBusinessBindings {
-        public let presentTaskActivity: @MainActor @Sendable (TaskActivity) -> Void
         public let editorRequests: UIRequests<EditorWindowRequest, String>?
         public let artifactStreaming: (any ArtifactStreaming)?
         /// Vim's insertion stream, used when Writer runs with the Vim backend.
@@ -88,7 +96,6 @@
         public let makeVoice: @MainActor (ActionsVoiceHost) throws -> ActionsVoiceExecution
         public init(
             catalog: ActionCatalogSnapshot, capabilityDirectory: ActionCapabilityDirectory,
-            presentTaskActivity: @escaping @MainActor @Sendable (TaskActivity) -> Void = { _ in },
             editorRequests: UIRequests<EditorWindowRequest, String>? = nil,
             artifactStreaming: (any ArtifactStreaming)? = nil,
             vimStreaming: (any ArtifactStreaming)? = nil,
@@ -123,7 +130,6 @@
             decodeResources: @escaping @Sendable (String) throws -> ModelResourceViewSnapshot,
             makeVoice: @escaping @MainActor (ActionsVoiceHost) throws -> ActionsVoiceExecution
         ) {
-            self.presentTaskActivity = presentTaskActivity
             self.editorRequests = editorRequests
             self.artifactStreaming = artifactStreaming
             self.vimStreaming = vimStreaming

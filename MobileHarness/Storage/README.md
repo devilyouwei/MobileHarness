@@ -13,8 +13,8 @@ UI, PlatformKit or ModelKit, and does not decide model work, scheduling, renderi
 ```mermaid
 flowchart LR
     App["App"] -.->|inject paths and database backend, start / stop| S["StorageContainer"]
-    Agents["Agents"] <-->|conversation, task and communication ports| S
-    Actions["Actions"] <-->|files, workspaces, media and settings ports| S
+    Agents["Agents"] <-->|conversation, execution and communication ports| S
+    Actions["Actions"] <-->|tasks, files, workspaces, media and settings ports| S
     S -->|structured failures| App
     S <-->|confined files and SQLite transactions| IO["Sandbox filesystem / SQLite"]
     linkStyle default stroke:#64748b,stroke-width:1.5px
@@ -59,12 +59,12 @@ becomes memory-only success. Recovery records interrupted facts and never replay
 
 ## Persistence contracts
 
-[Database](Database/README.md) assembles shared agent tasks, invocation evidence, communications, conversations, messages, workspace files, devices and listening records. A task is keyed by session and owner while active. Its terminal status distinguishes completion, cancellation and failure. Conversation rotation and request-log clearing do not delete task results.
+[Database](Database/README.md) assembles shared agent tasks, invocation evidence, communications, conversations, messages, workspace files, devices and listening records. Each stable owner has at most one running task across execution sessions. Its terminal status distinguishes completion, cancellation and failure. Conversation rotation and request-log clearing do not delete task results.
 
 [Workspaces](Database/WriterWorkspaces/README.md) coordinates current filesystem source and SQL metadata. Writer-owned selection atomically binds a delegation to one workspace without moving existing messages; Storage validates persistence constraints without choosing the work from natural language.
 No source body or historical file version is stored in SQLite. [Files](Files/README.md) owns generic
 atomic replacement and sandbox checks. Media files remain independent of conversation deletion.
-Actions own transient media within their execution scopes. [Support](Support/README.md) owns reusable contracts.
+Actions own transient media. Camera shares its preview cache across interactions and publishes only explicit album saves to [MediaStore](Database/MediaFiles/README.md). [Support](Support/README.md) owns reusable contracts.
 
 ## Observation and failure reporting
 

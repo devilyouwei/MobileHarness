@@ -6,7 +6,7 @@ These types carry speech recognition, speech activity, keyword hits, pose and so
 
 ## Fixed task admission
 
-Peer scopes correlate delivery and cancellation independently of AgentTask.list. The fixed-task adapter validates scoped envelopes and preserves requester, session and causal identity. A Writer message is delivered through its scoped peer publication.
+Peer scopes correlate delivery and cancellation independently of AgentTask.list. The fixed-task adapter validates scoped envelopes and preserves requester, session and causal identity. AgentPeerOutput checks the transport session against the message scope before dispatch. Each operation asks AgentManager to validate the complete scope and participant in one actor turn. A Writer message is delivered through its scoped peer publication.
 
 ## Native inputs and internal messages
 

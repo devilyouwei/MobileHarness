@@ -107,7 +107,9 @@ public struct AppStateDeclaration: Encodable, Equatable, Sendable {
     public let path: ActionIdentifier
     public let doc: String
     public let schema: ActionStateSchema
-    public init(path: ActionIdentifier, doc: String, schema: ActionStateSchema) {
+    public let hidden: Bool
+    public init(path: ActionIdentifier, doc: String, schema: ActionStateSchema, hidden: Bool = false) {
+        self.hidden = hidden
         self.path = path
         self.doc = doc
         self.schema = schema
@@ -119,12 +121,13 @@ public struct AppStateDeclaration: Encodable, Equatable, Sendable {
         }
     }
 
-    private enum CodingKeys: String, CodingKey { case path, doc, schema }
+    private enum CodingKeys: String, CodingKey { case path, doc, schema, hidden }
     public func encode(to encoder: any Encoder) throws {
         var output = encoder.container(keyedBy: CodingKeys.self)
         try output.encode(path.description, forKey: .path)
         try output.encode(doc, forKey: .doc)
         try output.encode(schema, forKey: .schema)
+        if hidden { try output.encode(true, forKey: .hidden) }
     }
 }
 
@@ -203,12 +206,12 @@ public struct ReadOnlyAppState<Owner: Sendable>: Sendable {
     public let declaration: AppStateDeclaration
     public let read: @MainActor @Sendable (Owner) async throws -> MultimodalContextSnapshot
     public init(
-        path: ActionIdentifier, doc: String, schema: ActionStateSchema,
+        path: ActionIdentifier, doc: String, schema: ActionStateSchema, hidden: Bool = false,
         translations: [String: AppStateDeclaration] = [:],
         read: @escaping @MainActor @Sendable (Owner) async throws -> MultimodalContextSnapshot
     ) {
         self.translations = translations
-        declaration = .init(path: path, doc: doc, schema: schema)
+        declaration = .init(path: path, doc: doc, schema: schema, hidden: hidden)
         self.read = read
     }
     public func bound(

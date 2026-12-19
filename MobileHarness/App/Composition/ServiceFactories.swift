@@ -64,7 +64,6 @@ import UI
                     return try AgentRepositories(
                         assistantConversations: storage.database.assistantConversations,
                         assistantMessages: storage.database.assistantMessages,
-                        agentTasks: storage.database.agentTasks,
                         writerMessages: storage.database.writerMessages,
                         writerExecutions: storage.database.writerExecutions,
                         agentMessages: storage.database.agentMessages, logs: storage.database.logs,

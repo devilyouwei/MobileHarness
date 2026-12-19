@@ -435,13 +435,11 @@ public enum VoiceReplyCancellation {
 
         private func validateFeedback(_ invocation: any FunctionInput) throws {
             try Task.checkCancellation()
-            guard accepts(session: invocation.context.sessionID) else { throw CancellationError() }
-            if invocation.context.sessionID == runtime.interactionSessionID, invocation.context.correlationID == nil {
-                guard invocation.context.sessionID == runtime.interactionSessionID, voiceGeneration != nil else {
-                    throw CancellationError()
-                }
+            let context = invocation.context
+            if context.sessionID == runtime.interactionSessionID, context.correlationID == nil {
+                guard voiceGeneration != nil else { throw CancellationError() }
             } else {
-                guard acceptsPlayback(invocation.context) else { throw CancellationError() }
+                guard acceptsPlayback(context) else { throw CancellationError() }
             }
         }
 

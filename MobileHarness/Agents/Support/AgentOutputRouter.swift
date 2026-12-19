@@ -15,7 +15,6 @@ protocol ChannelDependenciesProviding: Sendable {
 
 /// Only the authenticated producer can explicitly supply ports for one native invocation.
 protocol DirectDependenciesProviding: Sendable {
-    func commitTask(_ change: TaskMutation, scope: AgentTaskScope, input: any FunctionInput) async throws -> TaskReceipt
     func directDependencies(for call: NodeInvocation, scope: AgentTaskScope, inputID: String)
         -> ActionShell.Dependencies?
 }
@@ -929,7 +928,13 @@ public actor AgentOutputRouter {
                 if let roundID = envelope.roundID,
                     let effective = try await producer.effectiveCapabilities(for: roundID)
                 {
-                    allowContext = dependencySource != nil && openRounds[RoundKey(owner: owner, id: roundID)] != nil
+                    if case .actionCall(let call) = envelope.output,
+                        effective.action(at: call.actionPath)?.route == .context
+                    {
+                        allowContext =
+                            try openRounds[RoundKey(owner: owner, id: roundID)] != nil
+                            && credential(for: owner) != nil
+                    }
                     validationDescriptor = AgentDescriptor(
                         category: descriptor.category,
                         id: descriptor.id, name: descriptor.name, version: descriptor.version,
@@ -1051,16 +1056,10 @@ public actor AgentOutputRouter {
                 else { throw CommunicationError.capacityExceeded }
                 let dependencies = (producer as? any DirectDependenciesProviding)?
                     .directDependencies(for: call, scope: scope, inputID: envelope.inputID)
-                let taskCommit: TaskCommit?
-                if let provider = producer as? any DirectDependenciesProviding {
-                    taskCommit = { change, input in try await provider.commitTask(change, scope: scope, input: input) }
-                } else {
-                    taskCommit = nil
-                }
                 let execution = Task {
                     try await tools.dispatch(
-                        call, envelope: envelope, owner: owner, dependencies: dependencies?.bindDirect(),
-                        credential: credential, task: taskCommit)
+                        call, envelope: envelope, owner: owner, dependencies: dependencies?.bind(),
+                        credential: credential)
                 }
                 taskCalls[scope.id, default: [:]][call.id] = execution
                 defer {

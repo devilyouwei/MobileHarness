@@ -5,7 +5,8 @@ import FunctionContracts
 /// Instance references use Self.method and bind through the owning Node.
 @attached(peer, names: suffixed(Definition), suffixed(Declaration), suffixed(FromArguments))
 public macro Action(
-    name: String, route: ActionDeclaration.Route = .scheduled, native: Bool = false, doc: ActionDocTable? = nil,
+    name: String, hidden: Bool = false, route: ActionDeclaration.Route = .scheduled, native: Bool = false,
+    doc: ActionDocTable? = nil,
     parameters: [ActionParameter] = [], values: [String: [String]] = [:],
     start: Any? = nil, end: Any? = nil,
     pause: Any? = nil, resume: Any? = nil,
@@ -18,7 +19,7 @@ public macro Action(
 /// Publish a typed, read-only state reader under its owning App.
 @attached(peer, names: suffixed(State))
 public macro State(
-    name: String, scope: StateScope = .shared, type: ActionStateSchema? = nil
+    name: String, scope: StateScope = .shared, hidden: Bool = false, type: ActionStateSchema? = nil
 ) =
     #externalMacro(module: "BehaviorDefinitions", type: "StateReaderMacro")
 

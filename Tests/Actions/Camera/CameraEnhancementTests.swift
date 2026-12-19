@@ -1,3 +1,5 @@
+import AVFoundation
+import AgentCore
 import Agents
 import ExecutionRuntime
 import Foundation
@@ -43,6 +45,9 @@ private func captureInput(
 }
 
 private actor CameraCommandProbe: CameraControlCapability {
+    let recording: MultimodalContextSnapshot
+    init(recording: MultimodalContextSnapshot = .init(facts: Data("null".utf8))) { self.recording = recording }
+    func videoSnapshot() async throws -> MultimodalContextSnapshot { recording }
     var settings: [CameraCaptureSettings.Update] = []
     var unloaded: [String] = []
     var selections: [[String]] = []
@@ -272,7 +277,7 @@ private actor RecordingCameraFixture: CameraCapturing {
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let source = root.appendingPathComponent("source.mov")
-    try Data(repeating: 7, count: 32).write(to: source)
+    try await writeSceneMovie(to: source)
     let records = try SQLiteRepositories(url: root.appendingPathComponent("store.sqlite"))
     let store = MediaStore(
         repository: records.media, files: try DiskFileStore(root: root.appendingPathComponent("media")))
@@ -296,13 +301,13 @@ private actor RecordingCameraFixture: CameraCapturing {
                 })
         },
         releaseAudio: { audio.append($0 ? "resume" : "release") },
-        activity: { activities.append($0) }, inspect: { _ in .init(width: 1920, height: 1080, duration: 2) })
+        activity: { activities.append($0) })
     var settings = CameraSettings()
     settings.flash = "auto"
     settings.zoom = 2
     settings.delaySeconds = 3
     activityState.settings = settings
-    let start = try await session.start(duration: 10, invocation: captureInput())
+    let start = try await session.start(duration: 10)
     #expect(await native.trace == ["video:true", "settings:off:2.0", "start"])
     #expect(await native.duration == 10)
     #expect(ui.island.headerActivity?.content.title == "Recording")
@@ -321,12 +326,51 @@ private actor RecordingCameraFixture: CameraCapturing {
     }
     #expect(await native.recordedRotation == 90)
     await #expect(throws: CameraControlError.busy) {
-        _ = try await session.start(duration: 10, invocation: captureInput())
+        _ = try await session.start(duration: 10)
     }
     let ready = try await session.stop(start.recordingID)
     try session.requirePhotoAccess()
-    #expect(ready.state == "ready" && ready.mediaID != nil)
-    #expect(ready.fileName == ready.mediaID.map { $0 + ".mov" })
+    #expect(ready.state == "ready" && ready.mediaID == nil && ready.fileName == nil)
+    #expect(try records.media.retainedMedia().isEmpty)
+    let sample = try session.snapshot()
+    let facts = try #require(JSONSerialization.jsonObject(with: sample.facts) as? [String: Any])
+    #expect(facts["durationSeconds"] as? Double == 4)
+    #expect(facts["recordingID"] as? String == ready.recordingID)
+    #expect(
+        facts["visualInput"] as? String
+            == "Sampled stills only. The full video, intervening events and audio are not provided.")
+    #expect(sample.images.count == 4)
+    #expect(sample.images.allSatisfy { $0.width == 64 && $0.height == 64 && $0.data.starts(with: [0xff, 0xd8]) })
+    #expect(facts["hasAudio"] as? Bool == false && facts["nominalFPS"] as? Double == 8)
+    let app = CameraActionApp(video: CameraVideo(camera: CameraCommandProbe(recording: sample)))
+    let stateRoot = try ActionCapabilityNode(
+        path: "", summary: "System",
+        children: [
+            .init(path: "Camera", summary: "Camera", states: app.appStates)
+        ])
+    let directory = try ActionCapabilityDirectory(root: stateRoot)
+    let snapshot = try await directory.snapshot(.init(["Camera"]))
+    let references = snapshot.prompt.media.map(\.reference)
+    #expect(references.count == 4 && references.allSatisfy { $0.contains("Camera.video") })
+    let bytes = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize
+    #expect(facts["byteCount"] as? Int == bytes)
+    let listed = try #require(facts["sampledFrames"] as? [[String: Any]])
+    #expect(listed.compactMap { $0["imageID"] as? String } == sample.images.map(\.id))
+    #expect(listed.compactMap { $0["timeSeconds"] as? Double }.map { Int($0) } == [0, 1, 2, 3])
+    let templates = try PromptTemplates(
+        data: Data(
+            #"{"version":1,"templates":{"latest":"{{values}}","images":"{{manifest}}"}}"#.utf8))
+    for vision in [true, false] {
+        let request = try await AgentChatContextBuilder.actionTreeProjection(
+            from: snapshot, messages: [.init(role: .system, content: "system"), .init(role: .user, content: "video?")],
+            hasCurrentInput: true, hasObservations: false, mediaTemplates: templates, supportsImages: vision)
+        let state = request.messages[1].content
+        #expect(state.contains("Sampled stills only") && state.contains("durationSeconds"))
+        #expect(state.contains(vision ? "attached" : "unsupported"))
+        #expect(sample.images.allSatisfy { state.contains($0.id) })
+        #expect((request.messages.last?.images ?? []).map(\.id) == (vision ? references : []))
+    }
+    #expect(try session.snapshot().revision == sample.revision)
     #expect(audio == ["pause", "resume"])
     #expect(activities.contains("Recording") && activities.contains("Finalizing"))
     #expect(try await store.albumPage().items.isEmpty)
@@ -334,12 +378,16 @@ private actor RecordingCameraFixture: CameraCapturing {
     #expect(ui.island.headerActivity?.content.title == "Recording ready")
     let saved = try await session.save(start.recordingID)
     #expect(saved.state == "saved")
+    #expect(try session.snapshot().images.map(\.data) == sample.images.map(\.data))
     #expect(ui.island.activities.isEmpty)
     #expect(try await session.save(start.recordingID) == saved)
     #expect(try await store.albumPage().items.map(\.id) == [saved.mediaID!])
     #expect(!FileManager.default.fileExists(atPath: source.path))
     #expect(ui.camera.snapshot.recordedVideo == nil && !session.hasClip)
     await #expect(throws: CameraControlError.busy) { _ = try await session.ignore(start.recordingID) }
+    try session.clear()
+    #expect(try session.snapshot().images.isEmpty)
+    #expect(try session.snapshot().facts == Data("null".utf8))
     try await records.shutdown()
 }
 
@@ -375,7 +423,7 @@ private actor RecordingCameraFixture: CameraCapturing {
     configured.mode = "video"
     configured.durationSeconds = 1
     activityState.settings = configured
-    let start = try await session.start(duration: 1, invocation: captureInput())
+    let start = try await session.start(duration: 1)
     #expect(await native.trace == ["start"])
     foreground = false
     session.invalidateForeground()
@@ -387,6 +435,8 @@ private actor RecordingCameraFixture: CameraCapturing {
     #expect(ui.camera.snapshot.recording.phase == .ready && session.hasClip)
     let receipt = try await session.stop(start.recordingID)
     #expect(receipt.stopReason == "durationLimit")
+    let failed = try session.snapshot()
+    #expect(failed.images.isEmpty && String(decoding: failed.facts, as: UTF8.self).contains("Frame extraction failed"))
     _ = try await session.ignore(start.recordingID)
     #expect(!FileManager.default.fileExists(atPath: source.path))
     #expect(try await store.albumPage().items.isEmpty)
@@ -394,7 +444,7 @@ private actor RecordingCameraFixture: CameraCapturing {
     try await records.shutdown()
 }
 
-@Test func videoFilesPreserveOwnershipAndNeverEnterImageReads() async throws {
+@Test func savedVideosEnterTheAlbumAndNeverEnterImageReads() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -404,20 +454,13 @@ private actor RecordingCameraFixture: CameraCapturing {
     let store = MediaStore(
         repository: records.media, files: try DiskFileStore(root: root.appendingPathComponent("media")),
         limits: .init(maximumPhotos: 1, maximumBytes: 8, overflowPolicy: .evictOldest))
-    let owner = StorageOwner(namespace: "photos", source: "assistant", session: "s", input: "i")
     let metadata = MediaMetadata(mime: "video/quicktime", width: 1920, height: 1080, capturedAt: nil, origin: "camera")
-    let id = try await store.saveVideo(source, owner: owner, metadata: metadata)
-    #expect(try Data(contentsOf: await store.videoURL(id, owner: owner)) == Data([1, 2, 3]))
-    await #expect(throws: FileStorageError.invalidFile) { _ = try await store.videoURL(id) }
-    await #expect(throws: FileStorageError.invalidFile) { _ = try await store.read(id, owner: owner) }
-    await #expect(throws: FileStorageError.invalidFile) {
-        _ = try await store.videoURL(id, owner: .init(namespace: "photos", source: "other", session: "s", input: "i"))
-    }
-    try await store.collectVideo(id, owner: owner)
+    let id = try await store.saveVideo(source, metadata: metadata)
+    #expect(try Data(contentsOf: await store.videoURL(id)) == Data([1, 2, 3]))
+    await #expect(throws: FileStorageError.invalidFile) { _ = try await store.readAlbum(id) }
     #expect(try await store.isAlbumVideo(id))
-    await #expect(throws: FileStorageError.invalidFile) { try await store.discardVideo(id, owner: owner) }
     await #expect(throws: FileStorageError.capacityExceeded) {
-        _ = try await store.saveVideo(source, owner: owner, metadata: metadata)
+        _ = try await store.saveVideo(source, metadata: metadata)
     }
     try await store.deleteAlbum(id)
     #expect(try await store.albumPage().items.isEmpty)
@@ -444,7 +487,7 @@ private actor RecordingCameraFixture: CameraCapturing {
             try await Task.sleep(for: .seconds(60))
         }, releaseAudio: { _ in releaseCount += 1 }, activity: { _ in })
     var starts = entered.stream.makeAsyncIterator()
-    let starting = Task { try await session.start(duration: 10, invocation: captureInput()) }
+    let starting = Task { try await session.start(duration: 10) }
     await starts.next()
     starting.cancel()
     await #expect(throws: CancellationError.self) { _ = try await starting.value }
@@ -546,7 +589,7 @@ func recordingStopJoinsSingleFileAndPublishesBeforeAudioResume(_ ending: String)
             if ending == "invalidFile" { throw CameraControlError.unavailable }
             return .init(width: 1920, height: 1080, duration: 4.8)
         })
-    let started = try await session.start(duration: 10, invocation: captureInput())
+    let started = try await session.start(duration: 10)
     await native.complete(ending == "invalidFile" ? "stopped" : ending)
     let waiting = Task { try await session.stop(started.recordingID) }
     if ending == "invalidFile" {
@@ -555,8 +598,8 @@ func recordingStopJoinsSingleFileAndPublishesBeforeAudioResume(_ ending: String)
     } else {
         let ready = try await waiting.value
         #expect(ready.state == "ready" && ready.durationSeconds == 4.8 && ready.stopReason == ending)
-        #expect(ready.mediaID != nil && ready.fileName?.hasSuffix(".mov") == true)
-        #expect(ready.fileName?.contains("/") == false)
+        #expect(ready.mediaID == nil && ready.fileName == nil)
+        #expect(try records.media.retainedMedia().isEmpty)
         #expect(releases == [.ready])
         // Repeated completion reads join the same result and do not prepare another file.
         #expect(try await session.stop(started.recordingID) == ready)
@@ -609,7 +652,7 @@ func recordingConfigurationFailureOrCancellationRollsBackWithoutAudioOrCapture(_
         presentation: ui.camera, activityState: activityState, foreground: { true },
         acquireAudio: { audioAcquired += 1 },
         releaseAudio: { _ in Issue.record("No audio was acquired") }, activity: { _ in })
-    let starting = Task { try await session.start(duration: 10, invocation: captureInput()) }
+    let starting = Task { try await session.start(duration: 10) }
     if cancel {
         var entered = camera.configurationEntered.stream.makeAsyncIterator()
         await entered.next()
@@ -879,8 +922,51 @@ private actor PreviewSaveProbe {
     #expect(repeated.alreadySaved)
     #expect(await saved.count() == 1)
     #expect(try previews.original(id) == Data([42]))
+    #expect(try previews.snapshot().images.map(\.id) == [id])
     try await previews.close()
     #expect(previews.catalog.isEmpty)
     #expect(try previews.snapshot().images.isEmpty)
     #expect(throws: CameraControlError.unavailable) { try previews.open() }
+}
+
+@Test func videoSamplesPreferDiverseScenesAndSpanTheRecording() {
+    let times = CameraFrameSelection.times(duration: 600)
+    #expect(times.count == 24)
+    let staticScene = Array(repeating: [UInt8(100)], count: times.count)
+    #expect(CameraFrameSelection.indices(times: times, colors: staticScene, duration: 600) == [0])
+    let colors: [[UInt8]] = [[0], [1], [200], [200], [100], [50], [255]]
+    let indices = CameraFrameSelection.indices(times: [0, 1, 2, 3, 4, 5, 6], colors: colors, duration: 6)
+    #expect(indices.count == 4)
+    #expect(indices == indices.sorted() && indices.first == 0 && indices.last == 6)
+    #expect(!indices.contains(1))
+    #expect(Set(indices.map { colors[$0] }).count == indices.count)
+}
+
+private func writeSceneMovie(to file: URL) async throws {
+    let writer = try AVAssetWriter(outputURL: file, fileType: .mov)
+    let input = AVAssetWriterInput(
+        mediaType: .video,
+        outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64,
+        ])
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+    writer.add(input)
+    try #require(writer.startWriting())
+    writer.startSession(atSourceTime: .zero)
+    for index in 0..<32 {
+        var storage: CVPixelBuffer?
+        try #require(CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &storage) == kCVReturnSuccess)
+        let pixels = try #require(storage)
+        CVPixelBufferLockBaseAddress(pixels, [])
+        memset(CVPixelBufferGetBaseAddress(pixels), Int32(32 + index / 8 * 64), CVPixelBufferGetDataSize(pixels))
+        CVPixelBufferUnlockBaseAddress(pixels, [])
+        for _ in 0..<100 where !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(input.isReadyForMoreMediaData)
+        try #require(adaptor.append(pixels, withPresentationTime: CMTime(value: Int64(index), timescale: 8)))
+    }
+    writer.endSession(atSourceTime: CMTime(value: 4, timescale: 1))
+    input.markAsFinished()
+    await writer.finishWriting()
+    try #require(writer.status == .completed)
+
 }

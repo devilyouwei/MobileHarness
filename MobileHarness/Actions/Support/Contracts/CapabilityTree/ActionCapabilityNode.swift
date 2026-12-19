@@ -15,7 +15,8 @@ public final class ActionCapabilityNode: Sendable {
     public let states: [BoundAppState]
     public let instructions: [String: String]
     public let children: [ActionCapabilityNode]
-    /// Available declarations in this entire subtree, independent of any caller selection.
+    /// Model-visible declarations in this subtree, independent of expansion.
+    let hidden: Bool
     public let actionCount: Int
     public let stateCount: Int
     public let requiredChildren: Set<String>
@@ -58,8 +59,12 @@ public final class ActionCapabilityNode: Sendable {
         self.states = states
         self.instructions = instructions
         self.children = children.sorted { $0.path < $1.path }
-        actionCount = actions.count + children.reduce(0) { $0 + $1.actionCount }
-        stateCount = states.count + children.reduce(0) { $0 + $1.stateCount }
+        actionCount = actions.count { !$0.hidden } + children.reduce(0) { $0 + $1.actionCount }
+        stateCount = states.count { !$0.declaration.hidden } + children.reduce(0) { $0 + $1.stateCount }
+        hidden =
+            !path.isEmpty && actionCount == 0 && stateCount == 0
+            && (!actions.isEmpty || !states.isEmpty || children.contains { $0.hidden })
+            && children.allSatisfy { $0.hidden }
         self.requiredChildren = requiredChildren
     }
 

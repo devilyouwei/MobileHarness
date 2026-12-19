@@ -1269,7 +1269,6 @@
 		6B1862D58F4A5092AD081CFA /* MobileHarness/Agents/VisionPerception/Resources/VisionPerception.bundle/Description.zh-Hans.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Agents/VisionPerception/Resources/VisionPerception.bundle/Description.zh-Hans.md; sourceTree = SOURCE_ROOT; };
 		4A0CEBAA2C075D7C9669EE29 /* MobileHarness/Agents/Writer/Resources/Writer.bundle/Description.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Agents/Writer/Resources/Writer.bundle/Description.md; sourceTree = SOURCE_ROOT; };
 		60F85097D7C55942A03E0097 /* MobileHarness/Agents/Writer/Resources/Writer.bundle/Description.zh-Hans.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Agents/Writer/Resources/Writer.bundle/Description.zh-Hans.md; sourceTree = SOURCE_ROOT; };
-		3E67F7148879CD6F85E12B50 /* MobileHarness/Agents/Assistant/Workflow/AssistantTaskActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Assistant/Workflow/AssistantTaskActions.swift; sourceTree = SOURCE_ROOT; };
 		EDB0EB9154F4D186613FAF77 /* MobileHarness/ModelKit/Vision/FaceCapability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/FaceCapability.swift; sourceTree = SOURCE_ROOT; };
 		2AFA3071DED4FAE66B6304A2 /* MobileHarness/ModelKit/Vision/HandCapability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/HandCapability.swift; sourceTree = SOURCE_ROOT; };
 		BC69E41462A1F67F86A989BD /* MobileHarness/ModelKit/Vision/VisionImageSampling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/VisionImageSampling.swift; sourceTree = SOURCE_ROOT; };
@@ -3828,7 +3827,6 @@
 			isa = PBXGroup;
 			children = (
 				C6E1D2B3C9EF5B1BB8605C98 /* MobileHarness/Agents/Assistant/Workflow/AssistantModelContext.swift */,
-				3E67F7148879CD6F85E12B50 /* MobileHarness/Agents/Assistant/Workflow/AssistantTaskActions.swift */,
 				CD3AF0EFEC035FDA9B379995 /* MobileHarness/Agents/Assistant/Workflow/AssistantChatRoundFeedback.swift */,
 				80859422D4795F9EA31494AF /* MobileHarness/Agents/Assistant/Workflow/AssistantConversationPersistence.swift */,
 				61A68D4D3E268A61A0C9AD76 /* MobileHarness/Agents/Assistant/Workflow/README.md */,

@@ -47,7 +47,7 @@ States: `History.presentation`.
 
 ### History reads and images
 
-[HistoryFullReadService](Reading/HistoryFullReadService.swift) reads task boundaries for the Assistant request IDs on each native detail page. An indexed batch returns task requirements and outcomes, including updates to a task seen on a previous page. Reading a single request, exporting model evidence and querying History from a model remain independent of these annotations.
+[HistoryFullReadService](Reading/HistoryFullReadService.swift) uses AgentTaskBoundaryReading from the same database as the conversation store to read task boundaries for the Assistant request IDs on each native detail page. The request IDs remain valid when producer session metadata changes or is absent. An indexed batch returns task requirements and outcomes, including updates to a task seen on a previous page. Reading a single request, exporting model evidence and querying History from a model remain independent of these annotations.
 
 List queries read conversation headers. Detail queries page through indexed messages. Full reads return typed results through a request-private slot that validates the caller and session. Diagnostic images come from the selected invocation log. Clearing that log removes its images while keeping the business record.
 

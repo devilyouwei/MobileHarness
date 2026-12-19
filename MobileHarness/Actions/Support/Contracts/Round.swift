@@ -64,7 +64,7 @@ public final class Round: Sendable {
     @discardableResult package func push(_ scheduled: ScheduledAction) async throws -> Result<
         ActionCompletion, any Error
     >? {
-        try await admit(scheduled).promptResult
+        try await admit(scheduled).contextResult
     }
 
     private func admit(_ scheduled: ScheduledAction) async throws -> Admission {
@@ -129,7 +129,7 @@ public struct RoundSettlement: Sendable {
 private struct Admission: Sendable {
     let id: String
     let output: NodeOutput?
-    let promptResult: Result<ActionCompletion, any Error>?
+    let contextResult: Result<ActionCompletion, any Error>?
 }
 
 /// Reserve the admission position before yielding. End closes admission and joins the reserved tail before sealing.
@@ -174,10 +174,11 @@ private actor RoundGate {
             let id = request.executionID
             let slot = request.results as? NodeOutput
             let result = Result {
-                guard let prompt = try bindings.snapshot().prompt else { throw DependencySlot.prompt.missing }
+                var input = request.execution
+                input.stateDirectory = try bindings.directory()
                 collected.started(
                     .init(executionID: id, owner: owner, envelope: request.envelope, path: request.call.actionPath))
-                return try prompt.apply(request.call)
+                return try bindings.dispatchContext(input)
             }
             let failure: ExecutionResult.Failure?
             let completion: ActionCompletion
@@ -188,9 +189,7 @@ private actor RoundGate {
                 status = .succeeded
                 failure = nil
             case .failure(let error):
-                failure =
-                    (error as? ActionExecutionFailure)?.executionFailureCode == .missingDependency
-                    ? .missingDependency : .handlerFailed
+                failure = .handlerFailed
                 completion = .report(ActionReport.failureReport(for: error))
                 status = .failed
             }
@@ -202,7 +201,7 @@ private actor RoundGate {
                     completion: completion, failure: failure,
                     invocation: request.envelope.invocationSnapshot))
             slot?.finish(status: status, completion: completion, failure: failure?.rawValue)
-            return Admission(id: id, output: slot, promptResult: result)
+            return Admission(id: id, output: slot, contextResult: result)
         }
         if request.scope == .end {
             guard let group = groups.last, group.path == request.call.actionPath else {
@@ -219,7 +218,7 @@ private actor RoundGate {
             collected.rollback(request)
             throw error
         }
-        let admission = Admission(id: id, output: request.results as? NodeOutput, promptResult: nil)
+        let admission = Admission(id: id, output: request.results as? NodeOutput, contextResult: nil)
         if request.scope == .start { groups.append((request.call.actionPath, admission)) }
         return admission
     }

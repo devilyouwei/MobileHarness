@@ -33,7 +33,6 @@ erDiagram
     }
     agent_tasks {
         INTEGER id PK
-        TEXT session_id
         TEXT agent_id
         TEXT requirements_json
         TEXT status
@@ -201,7 +200,7 @@ erDiagram
 
 Startup prepares the schema and recovers interrupted work before exposing repositories. Shutdown closes admission and joins in-flight operations. Recovery marks unfinished generation and business operations interrupted and preserves committed history.
 
-[SQLiteSchema.swift](SQLiteSchema.swift) opens version 20261217. The 20261215 and 20261216 upgrades rebuild only agent_tasks, preserving all identities and history. New rows can record opening and closing request IDs. Pre-existing tasks retain their known facts without inferred links. The 20261210 and 20261123 upgrades discard legacy task data, remove message membership and retain chat and file ownership. Recovery fails running tasks with an interruption reason and releases stale execution grants. Unknown versions use the development reset path.
+[SQLiteSchema.swift](SQLiteSchema.swift) opens version 20261220. Supported upgrades remove the media owner index and the source, session_id and input_id columns from media_files in place. The 20261219 upgrade preserves all other tables. The 20261215 through 20261217 upgrades also rebuild agent_tasks. They retain IDs and history and remove session_id. The latest updated running row per owner stays active, with largest ID breaking a tie. Earlier active rows retain their requirements and an explicit supersession reason. New rows can record opening and closing request IDs. Pre-existing tasks retain their known facts without inferred links. The 20261210 and 20261123 upgrades discard legacy task data, remove message membership and retain chat and file ownership. Database startup releases stale execution grants. AgentTask restores the current Assistant record at Actions startup. It settles interrupted Writer work separately. Unknown versions use the development reset path.
 
 ## Signal evidence tables
 

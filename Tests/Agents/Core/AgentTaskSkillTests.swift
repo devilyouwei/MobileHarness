@@ -10,6 +10,7 @@ import PlatformKit
 import StorageChat
 import StorageCore
 import StorageSQLite
+import StorageTasks
 import Synchronization
 import Testing
 import UI
@@ -151,11 +152,13 @@ func fullDuplexTaskEndKeepsRawHistoryWhileGenerationAndAnotherChannelAreRunning(
     let context = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let store = try AssistantConversationStorage.store(
-        repository: context, messages: database.assistantMessages, tasks: database.agentTasks,
+        repository: context, messages: database.assistantMessages,
         conversations: database.assistantConversations, logs: database.logs)
     let model = ForegroundEndModel()
     let gate = ForegroundEndActionGate()
-    let assembly = try fixtureActionAssembly(overrides: AgentTaskActionApp().definitions) { invocation in
+    let taskRecords: any AgentTaskRepository = database.agentTasks
+    let taskNode = try await fixtureTaskNode(taskRecords)
+    let assembly = try fixtureActionAssembly(overrides: taskNode.definitions) { invocation in
         if invocation.call.actionPath.description == "Expression.express",
             invocation.context.inputID == "foreground-end"
         {
@@ -189,15 +192,15 @@ func fullDuplexTaskEndKeepsRawHistoryWhileGenerationAndAnotherChannelAreRunning(
     let session = UUID().uuidString
     try await agent.receive(.init(id: "foreground-start", sessionID: session, payload: .text("开始同声传译")))
     try await waitForTaskWorkflow {
-        let active = try await store.tasks.active(session: session)
+        let active = try taskRecords.active(agent: "assistant")
         let snapshot = try await context.snapshot()
-        return await model.requestCount == 1 && !active.isEmpty
+        return await model.requestCount == 1 && active != nil
             && snapshot.state.history.current.turns.filter { $0.state == .completed }.count == 1
     }
     let dialog = try await store.readCurrent().current.id
     try await agent.receive(.init(id: "foreground-end", sessionID: session, payload: .text("结束同声传译")))
     try await waitForTaskWorkflow {
-        let closed = try await store.tasks.active(session: session).isEmpty
+        let closed = try taskRecords.active(agent: "assistant") == nil
         return await gate.entered && closed
     }
     let generated = try #require(try await database.assistantMessages.messages(dialog: dialog).last?.clientID)
@@ -211,17 +214,17 @@ func fullDuplexTaskEndKeepsRawHistoryWhileGenerationAndAnotherChannelAreRunning(
             $0.clientID == generated && $0.state == "completed" && $0.body.contains("同声传译结束")
         }
     }
-    #expect(try await store.tasks.history(agent: "assistant", before: nil, limit: 1).first?.status == .completed)
+    #expect(try await taskRecords.history(agent: "assistant", before: nil, limit: 1).first?.status == .completed)
     await gate.release()
     let raw = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.agentTasks,
+        repository: database.assistantMessages,
         conversations: database.assistantConversations, logs: database.logs)
     try await waitForTaskWorkflow {
         try await raw.read(dialog).turns.first { $0.id == "foreground-end" }?.generationRounds?.last?.resultsJSON
             .contains("AgentTask.finish") == true
     }
     #expect(await model.requestCount == 2)
-    #expect(try await store.tasks.history(agent: "assistant", before: nil, limit: 1).first?.status == .completed)
+    #expect(try await taskRecords.history(agent: "assistant", before: nil, limit: 1).first?.status == .completed)
     let detail = try await raw.read(dialog)
     let end = try #require(detail.turns.first { $0.id == "foreground-end" })
     #expect(end.generationRounds?.last?.resultsJSON.contains("AgentTask.finish") == true)
@@ -271,14 +274,16 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
     let context = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let store = try AssistantConversationStorage.store(
-        repository: context, messages: database.assistantMessages, tasks: database.agentTasks,
+        repository: context, messages: database.assistantMessages,
         conversations: database.assistantConversations, logs: database.logs)
     let classifier = DecisionCloudFixture(events: [
         .text("true"), .finished(.stop),
     ])
     let decision = AssistantInputDecision(local: UnavailableDecision(), selection: { false }, cloud: { classifier })
     let gate = ForegroundEndActionGate()
-    let assembly = try fixtureActionAssembly(overrides: AgentTaskActionApp().definitions) { invocation in
+    let taskRecords: any AgentTaskRepository = database.agentTasks
+    let taskNode = try await fixtureTaskNode(taskRecords)
+    let assembly = try fixtureActionAssembly(overrides: taskNode.definitions) { invocation in
         if invocation.call.actionPath.description == "Expression.express",
             invocation.context.inputID == "photo-old-reply"
         {
@@ -313,9 +318,9 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
     try await runtime.start()
 
     let session = UUID().uuidString
-    try await agent.changeTask(
-        .update("连续拍照"), sessionID: session,
-        inputID: "photo-start", decisionID: nil)
+    try await agent.performFixtureTask(
+        .update("连续拍照"), on: taskNode, sessionID: session,
+        inputID: "photo-start")
     let dialog = try await store.readCurrent().current.id
     try await agent.receive(.init(id: "photo-old-reply", sessionID: session, payload: .text("还有几张没保存？")))
     try await waitForTaskWorkflow {
@@ -325,13 +330,13 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
 
     try await agent.receive(.init(id: "photo-end", sessionID: session, payload: .text("照片都不要，结束任务")))
     for _ in 0..<500 {
-        if try await store.tasks.history(agent: "assistant", before: nil, limit: 1).first?.status == .completed {
+        if try await taskRecords.history(agent: "assistant", before: nil, limit: 1).first?.status == .completed {
             break
         }
         try await Task.sleep(for: .milliseconds(10))
     }
     let raw = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.agentTasks,
+        repository: database.assistantMessages,
         conversations: database.assistantConversations, logs: database.logs)
     let turns = try await raw.read(dialog).turns
     let old = try #require(turns.first { $0.id == "photo-old-reply" })
@@ -349,7 +354,7 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
     ].joined(separator: "; ")
     let end = try #require(turns.first { $0.id == "photo-end" }, Comment(rawValue: diagnostic))
     #expect(end.coordination?.interrupt == true)
-    #expect(try await store.tasks.history(agent: "assistant", before: nil, limit: 1).first?.summary == "相机已关闭，未保存照片已清空")
+    #expect(try await taskRecords.history(agent: "assistant", before: nil, limit: 1).first?.summary == "相机已关闭，未保存照片已清空")
     await gate.release()
     await runtime.shutdown()
     await gateway.shutdown()
@@ -410,10 +415,13 @@ private func photographyAcceptance(
         agent: AgentID.assistant, scope: UUID().uuidString, state: AssistantContextState()
     )
     let persistentRecords = try persistent ? SQLiteRepositories.temporary() : nil
+    let taskRecords: any AgentTaskRepository =
+        persistentRecords.map { $0.agentTasks as any AgentTaskRepository } ?? MemoryAgentTaskRepository()
+    let taskNode = try await fixtureTaskNode(taskRecords)
     let store: AssistantHistoryStore
     if let persistentRecords {
         store = try AssistantConversationStorage.store(
-            repository: context, messages: persistentRecords.assistantMessages, tasks: persistentRecords.agentTasks,
+            repository: context, messages: persistentRecords.assistantMessages,
             conversations: persistentRecords.assistantConversations, logs: persistentRecords.logs)
     } else {
         store = AssistantHistoryStore()
@@ -427,8 +435,8 @@ private func photographyAcceptance(
                 store: store, summarizeTitle: { try await ConversationTitleGenerator.summarize($0, using: model) })))
     let historyFunctions = history.definitions.filter { ["list", "read"].contains($0.path.function) }
     let assembly = try fixtureActionAssembly(
-        states: publicOwner.states() + AgentTaskActionApp().appStates,
-        overrides: AgentTaskActionApp().definitions + historyFunctions
+        states: publicOwner.states() + taskNode.appStates,
+        overrides: taskNode.definitions + historyFunctions
     ) { invocation in
         let path = invocation.call.actionPath.description
         if path == "Camera.takePhoto" {
@@ -533,7 +541,7 @@ private func photographyAcceptance(
         let snapshot = try await context.snapshot()
         let requests = await stub.requests
         let history = try #require(snapshot.state.history.current.turns.first)
-        #expect(try await store.tasks.active(session: session).isEmpty)
+        #expect(try taskRecords.active(agent: "assistant") == nil)
         #expect(history.state == .completed && history.error == nil)
         try #require(requests.count == (loadCamera ? 3 : 2))
         if loadCamera {
@@ -616,8 +624,8 @@ private func photographyAcceptance(
         await manager.stopAll()
         return
     }
-    let active = try #require(try await store.tasks.active(session: session).first?.id)
-    #expect(try await store.tasks.active(session: session).first?.status == .running)
+    let active = try #require(try taskRecords.active(agent: "assistant")?.id)
+    #expect(try taskRecords.active(agent: "assistant")?.status == .running)
     if live && run == 2 {
         _ = try await manager.receiveLocally(
             AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("重新拍一张。")), to: .assistant)
@@ -636,7 +644,7 @@ private func photographyAcceptance(
             AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("结束旧任务，再拍一张新照片")),
             to: .assistant)
         try await waitForTaskWorkflow { await effects.completed == 2 }
-        let closed = try await store.tasks.history(agent: "assistant", before: nil, limit: 1).first
+        let closed = try await taskRecords.history(agent: "assistant", before: nil, limit: 1).first
         #expect(closed?.status == .completed)
         #expect(closed?.summary == "用户切换目标，旧照片未保存")
         #expect(closed?.requirements == ["拍照 fixture", "旧照片不保存"])
@@ -644,7 +652,7 @@ private func photographyAcceptance(
         _ = try await manager.receiveLocally(
             AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("再拍一张新照片")), to: .assistant)
         try await waitForTaskWorkflow { await effects.completed == 3 }
-        let current = try await store.tasks.active(session: session).first
+        let current = try taskRecords.active(agent: "assistant")
         #expect(current?.id != nil && current?.id != active)
         let requests = await stub.requests
         try #require(requests.count == 6)
@@ -671,7 +679,7 @@ private func photographyAcceptance(
     var archive = try await store.snapshot()
     if let persistentRecords {
         archive.current = try await AssistantRecordStore(
-            repository: persistentRecords.assistantMessages, tasks: persistentRecords.agentTasks,
+            repository: persistentRecords.assistantMessages,
             conversations: persistentRecords.assistantConversations, logs: persistentRecords.logs
         )
         .read(archive.current.id)
@@ -775,13 +783,13 @@ private func photographyAcceptance(
                 AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("再拍一张")), to: .assistant
             )
             try await waitForTaskWorkflow { await effects.completed == 3 }
-            let restarted = try await store.tasks.active(session: session).first
+            let restarted = try taskRecords.active(agent: "assistant")
             #expect(restarted?.id != nil && restarted?.id != active)
             #expect(await effects.failures.isEmpty)
             var history = try await store.snapshot()
             if let persistentRecords {
                 history.current = try await AssistantRecordStore(
-                    repository: persistentRecords.assistantMessages, tasks: persistentRecords.agentTasks,
+                    repository: persistentRecords.assistantMessages,
                     conversations: persistentRecords.assistantConversations, logs: persistentRecords.logs
                 )
                 .read(history.current.id)
@@ -799,7 +807,7 @@ private func photographyAcceptance(
     if let persistentRecords {
         let id = try await store.readCurrent().current.id
         let raw = try await AssistantRecordStore(
-            repository: persistentRecords.assistantMessages, tasks: persistentRecords.agentTasks,
+            repository: persistentRecords.assistantMessages,
             conversations: persistentRecords.assistantConversations, logs: persistentRecords.logs
         )
         .read(id)
@@ -897,9 +905,11 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     let databaseURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
     defer { try? FileManager.default.removeItem(at: databaseURL) }
     let database = try SQLiteRepositories(url: databaseURL)
+    let taskRecords: any AgentTaskRepository = database.agentTasks
+    let taskNode = try await fixtureTaskNode(taskRecords)
     let history = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.agentTasks,
+            repository: database.assistantMessages,
             conversations: database.assistantConversations, logs: database.logs))
     let session = UUID().uuidString
     let context = try AgentContextRepository(
@@ -952,14 +962,14 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
         }
     }
     if foreground {
-        try await assistant.changeTask(
-            .update("继续处理独立任务"), sessionID: session,
-            inputID: UUID().uuidString, decisionID: nil)
+        try await assistant.performFixtureTask(
+            .update("继续处理独立任务"), on: taskNode, sessionID: session,
+            inputID: UUID().uuidString)
     }
-    let priorTask = try await history.tasks.active(session: session).first?.id
+    let priorTask = try taskRecords.active(agent: "assistant")?.id
     try await assistant.receive(.init(id: UUID().uuidString, sessionID: session, payload: .text("帮我画一个蓝色的流程图")))
     try await waitForTaskWorkflow { await log.finishedDecisions.count == 1 }
-    #expect(try await history.tasks.active(session: session).first?.id == priorTask)
+    #expect(try taskRecords.active(agent: "assistant")?.id == priorTask)
     if outcome.hasPrefix("rejected") {
         if outcome == "rejectedRetry" { #expect(await model.requests.count == 3) }
         #expect(try await context.snapshot().state.peerReceipts.isEmpty)
@@ -970,9 +980,9 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
         #expect(try await context.snapshot().state.peerReceipts.isEmpty)
         // Failed delegation must not leave a generating history row that blocks archival.
         if foreground {
-            try await assistant.changeTask(
-                .finish("test cleanup"), sessionID: session,
-                inputID: UUID().uuidString, decisionID: nil)
+            try await assistant.performFixtureTask(
+                .finish("test cleanup"), on: taskNode, sessionID: session,
+                inputID: UUID().uuidString)
         }
         _ = try await history.startNew()
         await assistant.stop()
@@ -1054,11 +1064,11 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     if outcome == "writerCancellation" {
         try await waitForTaskWorkflow { await log.finishedDecisions.count == 1 }
         #expect(await child.inputs.count == 1)
-        #expect(try await history.tasks.active(session: session).first?.id == priorTask)
+        #expect(try taskRecords.active(agent: "assistant")?.id == priorTask)
         if foreground {
-            try await assistant.changeTask(
-                .finish("独立前台任务已结束"), sessionID: session,
-                inputID: UUID().uuidString, decisionID: nil)
+            try await assistant.performFixtureTask(
+                .finish("独立前台任务已结束"), on: taskNode, sessionID: session,
+                inputID: UUID().uuidString)
         }
         let started = try AgentTaskContent(
             text: "已接纳", event: .init(sequence: 1, kind: .message))
@@ -1066,7 +1076,7 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
             AgentTaskResponse(started.signal(.progress, scope: scope)).message, parent: received, to: .assistant,
             port: port, inputGateway: input)
         let afterForegroundEnd = try await context.snapshot().state
-        #expect(try await history.tasks.active(session: session).first?.id == nil)
+        #expect(try taskRecords.active(agent: "assistant")?.id == nil)
         #expect(afterForegroundEnd.peerReceipts[scope.id]?.terminal == false)
         await model.requestCancellation()
         try await assistant.receive(
@@ -1078,7 +1088,7 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
         else { throw CommunicationError.invalidPayload }
         #expect(cancel.replyTo == nil && cancel.interactionID == nil)
         #expect(try await context.snapshot().state.peerReceipts[scope.id]?.terminal != true)
-        #expect(try await history.tasks.active(session: session).first?.id == nil)
+        #expect(try taskRecords.active(agent: "assistant")?.id == nil)
         #expect(cancel.text == "User cancelled")
         // Only the receiving Agent records a message; this fixture child does not.
         #expect(try await database.agentMessages.agentMessage(cancelledInput.id) == nil)
@@ -1092,7 +1102,7 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
             ended.message, parent: received, to: .assistant, port: port, inputGateway: input)
         #expect(await model.requests.count == 2)
         #expect(try await context.snapshot().state.peerReceipts[scope.id]?.terminal == true)
-        #expect(try await history.tasks.active(session: session).first?.id == nil)
+        #expect(try taskRecords.active(agent: "assistant")?.id == nil)
         _ = try await history.startNew()
         await assistant.stop()
         try await collection.value
@@ -1166,9 +1176,9 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
         let finalEvent = try #require(try AgentTaskContent.decode(finalSignal).event?.eventID)
         #expect(try await database.agentMessages.agentMessage(finalEvent)?.receiver == "assistant")
         if foreground {
-            try await assistant.changeTask(
-                .finish("test cleanup"), sessionID: session,
-                inputID: UUID().uuidString, decisionID: nil)
+            try await assistant.performFixtureTask(
+                .finish("test cleanup"), on: taskNode, sessionID: session,
+                inputID: UUID().uuidString)
         }
         _ = try await history.startNew()
         await assistant.stop()
@@ -1257,7 +1267,7 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     #expect(await signals.statistics().eventSubscriptions == subscriptionCount)
     #expect(settled.state.peerReceipts[scope.id]?.terminal == true)
     #expect(settled.state.peerReceipts[scope.id]?.event?.kind == kind)
-    #expect(try await history.tasks.active(session: session).first?.id == priorTask)
+    #expect(try taskRecords.active(agent: "assistant")?.id == priorTask)
     #expect(settled.work.count == previousWork.count + (outcome == "completed" ? 1 : 0))
     var decisions = outcome == "completed" ? 2 : 1
     #expect(await model.requests.count == decisions)
@@ -1281,9 +1291,9 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     }
 
     if foreground {
-        try await assistant.changeTask(
-            .finish("test cleanup"), sessionID: session,
-            inputID: UUID().uuidString, decisionID: nil)
+        try await assistant.performFixtureTask(
+            .finish("test cleanup"), on: taskNode, sessionID: session,
+            inputID: UUID().uuidString)
     }
     await assistant.stop()
     try await collection.value

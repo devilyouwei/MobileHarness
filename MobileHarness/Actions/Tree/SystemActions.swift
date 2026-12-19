@@ -16,6 +16,17 @@ public final class SystemActions: Sendable {
     @State(name: "GlobalState", scope: .shared, type: .map(.string))
     public let globalState: StateField<[String: String]> = .init { [:] }
 
+    @State(
+        name: "prompt", scope: .owner, hidden: true,
+        type: .object([
+            .init(name: "configured", doc: "", type: .boolean),
+            .init(name: "startup", doc: "", type: .array(.string)),
+            .init(name: "loaded", doc: "", type: .array(.string)),
+            .init(name: "capacity", doc: "", type: .integer),
+            .init(name: "revision", doc: "", type: .integer),
+        ]))
+    public let prompt: StateField<PromptSummary> = .promptSelection
+
     @Action(
         name: "wait", parameters: [.init("time", type: .number, required: false)],
         start: Self.startWait, end: Self.endWait,
@@ -45,17 +56,38 @@ public final class SystemActions: Sendable {
     }
 
     @Action(name: "load", route: .context)
-    public func load(@Inject(.agent.prompt) _ prompt: any PromptContext, path: String) throws {
-        guard path.utf8.count <= 256 else { throw ActionArguments.ValidationError.invalidValue("path") }
-        try prompt.load(path)
+    public func load(_ state: ActionStateContext, path: String) throws {
+        try updatePrompt(.load(path), state)
     }
 
     @Action(name: "unload", route: .context)
-    public func unload(@Inject(.agent.prompt) _ prompt: any PromptContext, path: String, recursive: Bool?) throws {
-        guard path.utf8.count <= 256, !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw ActionArguments.ValidationError.invalidValue("path")
+    public func unload(_ state: ActionStateContext, path: String, recursive: Bool?) throws {
+        try updatePrompt(.unload(path, recursive: recursive ?? false), state)
+    }
+
+    private func updatePrompt(_ change: PromptChange, _ context: ActionStateContext) throws {
+        let input = try context.input()
+        guard input.call.actionPath.nodePath.isEmpty, let directory = input.stateDirectory else {
+            throw NodeError.unavailable
         }
-        try prompt.unload(path, recursive: recursive ?? false)
+        let access = try PromptStateCell.Access(
+            directory: directory, key: Requests.States.prompt, credential: context.owner())
+        let session = try input.invocationBindings()?.session
+        try access.withState { stored in
+            var current: PromptStateCell.State
+            if let stored {
+                current = stored
+            } else {
+                let selection = try PromptSelection(directory: directory, configuration: .init(startup: []))
+                current = .init(selection: selection, revision: 0)
+            }
+            try change.apply(to: &current)
+            if let session {
+                try session.validateSelection(current.configurationID, current.selection.view())
+            }
+            _ = try context.input()
+            stored = current
+        }
     }
 
     @Action(name: "set")
@@ -107,8 +139,26 @@ public final class SystemActions: Sendable {
     }
 }
 
-/// A staged prompt mutation supplied by the owning channel, never by model arguments.
-public protocol PromptContext: Sendable {
-    func load(_ path: String) throws
-    func unload(_ path: String, recursive: Bool) throws
+/// The same transactional edit serves the System handler and isolated native projections.
+enum PromptChange {
+    case load(String)
+    case unload(String, recursive: Bool)
+
+    func apply(to state: inout PromptStateCell.State) throws {
+        let previous = state.selection.selection
+        switch self {
+        case .load(let path):
+            guard path.utf8.count <= 256 else { throw ActionArguments.ValidationError.invalidValue("path") }
+            try state.selection.load(path)
+        case .unload(let path, let recursive):
+            guard path.utf8.count <= 256, !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ActionArguments.ValidationError.invalidValue("path")
+            }
+            try state.selection.unload(path, recursive: recursive)
+        }
+        if previous.paths != state.selection.selection.paths {
+            state.measurement = nil
+            state.revision &+= 1
+        }
+    }
 }

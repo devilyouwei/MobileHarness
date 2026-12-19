@@ -17,6 +17,7 @@ protocol SelfContainedActionApp: CompiledActionApp, CapabilityModule {
 
 /// Optional long-lived work contributed by the same instance as its Action handlers.
 struct ActionAppLifetime: Sendable {
+    var startup: (@MainActor @Sendable (OwnerRegistry) throws -> Void)? = nil
     let worker: (@Sendable () async -> Void)?
     let shutdown: @MainActor @Sendable () async throws -> Void
 }
@@ -153,7 +154,9 @@ extension CapabilityModules {
         guard SystemActions.nodeDefinition.summaries["en"] != nil else {
             throw ActionCapabilityError.invalidNode("System")
         }
-        let scheduled = SystemActionApp.commands.compactMap { assembly.functions.find($0.path)?.declaration }
+        let scheduled = SystemActionApp.commands.filter { $0.route != .context }.compactMap {
+            assembly.functions.find($0.path)?.declaration
+        }
         let rootActions = (SystemActionApp.contextCommands + scheduled).sorted {
             $0.path.description < $1.path.description
         }

@@ -1,6 +1,5 @@
 import Foundation
 import StorageCore
-import StorageTasks
 
 public struct AssistantCheckpoint: Sendable {
     public let version = 1
@@ -16,7 +15,6 @@ public struct AssistantCheckpoint: Sendable {
 /// SQL adapter for complete messages; no document/index/rotation persistence remains.
 public actor AssistantRecordStore {
     internal nonisolated let repository: any AssistantMessageRepository
-    public nonisolated let tasks: any AgentTaskRepository
     internal nonisolated let conversations: any AssistantConversationRepository
     internal nonisolated let logs: any ModelRequestLogRepository
     public private(set) var checkpointCount = 0
@@ -24,14 +22,13 @@ public actor AssistantRecordStore {
     package var cachedFingerprintCount: Int { saved.count }
     private var saved: [String: Data] = [:]
     public init(
-        repository: any AssistantMessageRepository, tasks: any AgentTaskRepository,
+        repository: any AssistantMessageRepository,
         conversations: any AssistantConversationRepository, logs: any ModelRequestLogRepository
     ) throws {
-        guard repository.storageScope == tasks.storageScope, repository.storageScope == conversations.storageScope,
+        guard repository.storageScope == conversations.storageScope,
             repository.storageScope == logs.storageScope
         else { throw RecordStorageError.invalidRecord }
         self.repository = repository
-        self.tasks = tasks
         self.conversations = conversations
         self.logs = logs
     }
@@ -305,11 +302,6 @@ extension AssistantRecordStore {
                 request.producerMetadata = [
                     "actionObservations": prefix.endIndex == observations.endIndex ? String(prefix) : prefix + "…"
                 ]
-            }
-            if let session = preview.metadata["sessionID"] {
-                var metadata = request.producerMetadata ?? [:]
-                metadata["sessionID"] = session
-                request.producerMetadata = metadata
             }
             request.isObservation = preview.isObservation
             turn.modelRequests = [request]

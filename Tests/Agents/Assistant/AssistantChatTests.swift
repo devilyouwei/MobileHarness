@@ -2,10 +2,12 @@ import Actions
 import AgentCore
 import CallRuntime
 import Foundation
+import FunctionContracts
 import Gateway
 @_spi(InferenceAdapter) import ModelKit
 import StorageChat
 import StorageCore
+import StorageTasks
 import Synchronization
 import Testing
 
@@ -657,14 +659,19 @@ func executionInterruptionPreservesTaskAndMountedApps(control: String, mode: Str
     let publicContext = try fixturePromptRegistry()
     try publicContext.open(session: session)
     let configuration = try AgentConfigurations.promptConfiguration(named: "Assistant")
-    try publicContext.tree(session: session, role: "assistant", configuration: configuration).load(path: "Camera")
     let model = ChatFixture()
     let agent = try AssistantAgent(promptRegistry: publicContext, chat: model, context: repository)
+    let grant = try OwnerRegistry().register(agent)
+    await agent.bindStateCredential(grant)
+    try publicContext.tree(session: session, role: "assistant", configuration: configuration, credential: grant).load(
+        path: "Camera")
     _ = try await bindSpeechRequests(agent)
     try await agent.start()
+    let taskRecords: any AgentTaskRepository = MemoryAgentTaskRepository()
+    let taskNode = try await fixtureTaskNode(taskRecords)
     if mode != "default" {
-        try await agent.changeTask(
-            .update("拍照并等待选择"), sessionID: session, inputID: original.id, decisionID: nil)
+        try await agent.performFixtureTask(
+            .update("拍照并等待选择"), on: taskNode, sessionID: session, inputID: original.id)
     }
     if mode == "running" {
         try await agent.receive(original)
@@ -676,8 +683,8 @@ func executionInterruptionPreservesTaskAndMountedApps(control: String, mode: Str
     } else {
         try await agent.applySessionControl(.interruptSession, sessionID: session)
     }
-    let retained = try await agent.conversations.tasks.active(session: session)
-    #expect(retained.count == (mode == "default" ? 0 : 1))
+    let retained = try taskRecords.active(agent: "assistant")
+    #expect((retained == nil) == (mode == "default"))
     #expect(await model.requests.count == (mode == "running" ? 1 : 0))
     if control == "pause" { try await agent.resume() }
     // A new user input cannot replay the interrupted request.
@@ -688,6 +695,7 @@ func executionInterruptionPreservesTaskAndMountedApps(control: String, mode: Str
     let request = try #require(await model.requests.last)
     #expect(request.messages.contains { $0.role == .system && $0.content.contains("Camera.close") })
     try await agent.applySessionControl(.cancelSession, sessionID: session)
+    #expect(try taskRecords.active(agent: "assistant").map(\.id) == retained.map(\.id))
     await #expect(throws: PromptTree.SessionError.closed) {
         try await publicContext.existing(session, "assistant").snapshot()
     }
@@ -752,6 +760,9 @@ func modelProtocolFailureKeepsAgentClassificationHistoryAndGatewayCorrelation() 
     _ = await failures.next()
     var outputs = FixtureGenerationOutputs(agent: agent).makeAsyncIterator()
     let input = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("查看历史"))
+    let records = MemoryAgentTaskRepository()
+    let node = try await fixtureTaskNode(records)
+    try await agent.performFixtureTask(.update("Read history"), on: node, sessionID: session, inputID: input.id)
     try await agent.receive(input)
     let events = try await completedTurn(&outputs)
     let terminal = try #require(events.last)
@@ -772,6 +783,7 @@ func modelProtocolFailureKeepsAgentClassificationHistoryAndGatewayCorrelation() 
     #expect(record.sessionID == session && record.roundID == terminal.roundID && record.inputID == input.id)
     let turn = try #require(try await history.snapshot().current.turns.last)
     #expect(turn.state == .failed && turn.error?.contains("tool=loadSkills") == true)
+    #expect(records.active(agent: "assistant")?.requirements == ["Read history"])
     #expect(turn.modelRequests?.last?.error?.contains("response.output_item.added") == true)
     await agent.stop()
 }

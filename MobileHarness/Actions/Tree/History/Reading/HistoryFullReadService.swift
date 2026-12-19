@@ -1,11 +1,16 @@
 import Foundation
 import FunctionContracts
 import StorageChat
+import StorageTasks
 import UI
 
 public struct HistoryFullReadService: HistoryFullReadCapability {
     private let store: AssistantHistoryStore
-    public init(store: AssistantHistoryStore) { self.store = store }
+    private let tasks: (any AgentTaskBoundaryReading)?
+    public init(store: AssistantHistoryStore, tasks: (any AgentTaskBoundaryReading)? = nil) {
+        self.store = store
+        self.tasks = tasks
+    }
     public func read(_ query: HistoryReadQuery) async throws -> HistoryReadResult {
         try query.validate()
         try Task.checkCancellation()
@@ -25,12 +30,26 @@ public struct HistoryFullReadService: HistoryFullReadCapability {
     private func page(_ id: String, after: UInt64 = 0) async throws -> HistoryConversation {
         let source = try await store.page(id, after: after)
         var page = try HistoryPresentationAdapter.conversation(source)
-        page.tasks = try await store.taskBoundaries(for: source).map { task in
-            guard let status = HistoryTaskStatus(rawValue: task.status) else { throw HistoryDetailError.unavailable }
-            return HistoryTask(
-                id: task.id, session: task.session, startRequestID: task.startRequestID,
-                endRequestID: task.endRequestID,
-                requirements: task.requirements, status: status, result: task.result, finishedAt: task.finishedAt)
+        guard let tasks else { return page }
+        guard store.storageScope == nil || store.storageScope == tasks.storageScope else {
+            throw HistoryDetailError.unavailable
+        }
+        let ids = source.turns.flatMap { $0.modelRequests?.map(\.id) ?? [] }
+        var seen: Set<String> = []
+        for offset in stride(from: 0, to: ids.count, by: 50) {
+            try Task.checkCancellation()
+            let records = try await tasks.boundaries(agent: "assistant", requestIDs: Set(ids[offset...].prefix(50)))
+            for task in records {
+                guard let start = task.startRequestID, seen.insert(task.id).inserted else { continue }
+                guard let status = HistoryTaskStatus(rawValue: task.status.rawValue) else {
+                    throw HistoryDetailError.unavailable
+                }
+                page.tasks.append(
+                    HistoryTask(
+                        id: task.id, startRequestID: start, endRequestID: task.endRequestID,
+                        requirements: task.requirements, status: status, result: task.summary ?? task.reason,
+                        finishedAt: task.finishedAt))
+            }
         }
         return page
     }

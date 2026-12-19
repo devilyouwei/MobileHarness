@@ -2,6 +2,7 @@ import AgentCore
 import CallRuntime
 import ExecutionRuntime
 import Foundation
+import StorageTasks
 import Testing
 
 @testable import Actions
@@ -74,7 +75,6 @@ func fixtureExecutionPort(actions: [ActionBinding], tools: [ActionBinding] = [])
                     roundID: input.roundID)
                 local.channelLease = input.channelLease
                 local.directBindings = input.directBindings
-                local.directTask = input.directTask
                 local.directCredential = input.directCredential
             }
             return try await port.prepare(local, callProtocol)
@@ -233,7 +233,9 @@ extension AgentOutputRouter {
             manager: manager, requests: requests,
             actions: .init(
                 catalog: catalog, owners: owners,
-                shell: ActionShell(engine: engine, revision: catalog.revision, owners: owners), direct: engine),
+                shell: ActionShell(
+                    engine: engine, revision: catalog.revision, owners: owners, dispatchContext: SystemActionApp.apply),
+                direct: engine),
             policy: policy, observedContracts: observedContracts,
             observeEvent: observeEvent, admission: admission, sink: sink)
     }
@@ -297,4 +299,44 @@ struct FixtureActionReceipts: Sendable {
     }
 
     var results: [ActionResult] { values }
+}
+
+/// Some fixtures transfer just the handlers into a recording scheduler. Start the same Node explicitly there.
+@MainActor func fixtureTaskNode(_ records: any AgentTaskRepository) throws -> AgentTaskActionApp {
+    let node = try AgentTaskActionApp(repository: records, assistant: AssistantAgent.self, writer: WriterAgent.self)
+    try node.appLifetime?.startup?(OwnerRegistry())
+    return node
+}
+
+extension AssistantChatWorker where State == AssistantContextState {
+    enum FixtureTask {
+        case update(String)
+        case finish(String)
+    }
+
+    func performFixtureTask(_ task: FixtureTask, on node: AgentTaskActionApp, sessionID: String, inputID: String)
+        async throws
+    {
+        if stateCredential == nil { bindStateCredential(try OwnerRegistry().register(self)) }
+        let credential = try #require(stateCredential)
+        let path: String
+        switch task {
+        case .update: path = "AgentTask.update"
+        case .finish: path = "AgentTask.finish"
+        }
+        var invocation = FunctionInvocation(
+            call: .init(actionPath: try #require(ActionIdentifier(path: path))),
+            context: .init(source: "assistant", sessionID: sessionID, inputID: inputID),
+            executionID: UUID().uuidString,
+            executionOwner: .init(endpoint: "assistant", incarnation: "fixture", sessionID: sessionID))
+        invocation.directCredential = credential
+        invocation.stateDirectory = try ActionCapabilityDirectory(
+            root: CapabilityModules.tree(for: BehaviorAssembly(capabilityModules: [node])))
+        let state = ActionStateContext(invocation)
+        defer { state.close() }
+        switch task {
+        case .update(let text): try await node.update(state, text: text)
+        case .finish(let summary): try await node.finish(state, summary: summary)
+        }
+    }
 }

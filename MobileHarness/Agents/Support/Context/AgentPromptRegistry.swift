@@ -81,11 +81,29 @@ public final class AgentPromptRegistry: Sendable {
         }
     }
 
+    private func publisher(of publication: PromptTree.Publication) -> PromptTree? {
+        guard let tree = publication.origin else { return nil }
+        return registry.withLock { value in
+            guard value.handles[tree.session]?[tree.role] === tree else { return nil }
+            return tree
+        }
+    }
+
+    @MainActor static func withEditor<Value: Sendable>(
+        role: String, _ body: @MainActor () async throws -> Value
+    ) async rethrows -> Value {
+        guard role == AgentID.assistant.rawValue else { return try await body() }
+        let id = OutputEnvelope.assistantEditorID
+        return try await EditorStatePublication.$editorID.withValue(id) {
+            try await VimStatePublication.$editorID.withValue(id) { try await body() }
+        }
+    }
+
     @MainActor public func snapshot(of publication: PromptTree.Publication)
         async throws -> ActionCapabilitySnapshot
     {
-        guard let tree = try? existing(publication.session, publication.role) else { throw SessionError.closed }
-        return try await tree.snapshot(of: publication)
+        guard let tree = publisher(of: publication) else { throw SessionError.closed }
+        return try await Self.withEditor(role: tree.role) { try await tree.snapshot(of: publication) }
     }
 
     /// Travel with the original XML output so earlier System commands have already committed.
@@ -110,7 +128,7 @@ public final class AgentPromptRegistry: Sendable {
         let request = call.functionRequest
         guard call.scope != .end, manifest.action(at: request.actionPath) != nil,
             (try? manifest.verify(request, scope: call.scope)) != nil,
-            let tree = try? existing(publication.session, publication.role)
+            let tree = publisher(of: publication)
         else { return false }
         return tree.record(request.actionPath, publication: publication)
     }

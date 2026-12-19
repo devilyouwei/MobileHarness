@@ -6,7 +6,7 @@ This directory owns [SpeechTypes](SpeechTypes.swift), [VoiceOutputHandling](Voic
 
 ## Public interface and ownership
 
-VoiceSessionCoordinator validates the playback session and supplies the live checks used by VoiceNativeEffects before and after each frame read. The native player consumes the stream without retaining a separate execution context.
+VoiceSessionCoordinator supplies the live checks used by VoiceNativeEffects before and after each frame read. Uncorrelated feedback in the interaction session requires a live voice generation. Other feedback uses the playback policy, which checks active sessions and cancelled turns. The native player consumes the stream without retaining a separate execution context.
 
 SpeechEventNodes binds one set of Detection, Recognition and Synthesis functions for the endpoint. Its scoped command clients use those same instance functions. Speech status readers preserve their typed facts for native callers and project them into model snapshots separately.
 

@@ -2,49 +2,33 @@ import FunctionContracts
 import Synchronization
 
 /// Path values contain only the declaration and a typed factory, never a host reference.
-public struct DependencyPath<Route, Value: Sendable>: Sendable {
+public struct DependencyPath<Value: Sendable>: Sendable {
     package let slot: DependencySlot
-    let resolve: @Sendable (Route) throws -> Value
+    let resolve: @Sendable (InvocationInjection) throws -> Value
     public static var agent: AgentPaths { AgentPaths() }
     public static var gateway: GatewayPaths { GatewayPaths() }
 }
 
 public struct AgentPaths: Sendable {
-    public let prompt = DependencyPath<PromptInjection, any PromptContext>(slot: .prompt) { $0 }
-    public let workspace = DependencyPath<InvocationInjection, any WorkspaceAssignment>(slot: .workspace) { scope in
+    public let workspace = DependencyPath<any WorkspaceAssignment>(slot: .workspace) { scope in
         try scope.check(.workspace)
         return WorkspaceAdapter(scope: scope)
     }
 }
 
 public struct GatewayPaths: Sendable {
-    public let sender = DependencyPath<InvocationInjection, any GatewayAccess>(slot: .sender) { scope in
+    public let sender = DependencyPath<any GatewayAccess>(slot: .sender) { scope in
         try scope.check(.sender)
         return SenderAdapter(scope: scope)
     }
 }
 
-public final class PromptInjection: PromptContext {
-    private let transaction: Mutex<(any PromptContext)?>
-    package init(_ prompt: any PromptContext) { transaction = Mutex(prompt) }
-    package func invalidate() { transaction.withLock { $0 = nil } }
-    private func port() throws -> any PromptContext {
-        try transaction.withLock {
-            guard let prompt = $0 else { throw NodeError.staleReference }
-            return prompt
-        }
-    }
-    package func require<T>(_ path: DependencyPath<PromptInjection, T>) throws -> T { try path.resolve(self) }
-    public func load(_ path: String) throws { try port().load(path) }
-    public func unload(_ path: String, recursive: Bool) throws { try port().unload(path, recursive: recursive) }
-}
-
 /// Released by the generated adapter on every return, even if a handler saved a capability.
-public final class InvocationInjection: Sendable {
+package final class InvocationInjection: Sendable {
     private let input: Mutex<FunctionInvocation?>
     package init(_ input: any FunctionInput) { self.input = Mutex(input as? FunctionInvocation) }
     package func invalidate() { input.withLock { $0 = nil } }
-    package func require<T>(_ path: DependencyPath<InvocationInjection, T>) throws -> T { try path.resolve(self) }
+    package func require<T>(_ path: DependencyPath<T>) throws -> T { try path.resolve(self) }
 
     fileprivate func check(_ slot: DependencySlot) throws {
         guard let invocation = input.withLock({ $0 }) else { throw slot.missing }

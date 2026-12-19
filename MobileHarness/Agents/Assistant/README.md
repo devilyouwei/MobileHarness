@@ -13,7 +13,7 @@ AssistantContainer is the stable child capability of AgentContainer. It retains 
 | ApplicationControl and SpeechPerception | Gateway delivers interpreted Home text, listening consent and speech observations. UIHomeContainer supplies presentation access. |
 | ChatCapability / chatProvider | ModelKit language requests and model selection. |
 | AgentPromptRegistry | Credential-bound prompt handles, request publications, verified usage reports and multimodal context from Actions. |
-| AssistantHistoryStore / AgentTaskRepository / AgentMessageRepository | Independent raw conversation, shared task and peer-message storage |
+| AssistantHistoryStore / AgentMessageRepository | Raw conversation and peer-message storage |
 | AgentContextRepository | Private committed history and runtime Task correlation. |
 | AssistantSpeechProducing | Text submission, cancellation and playback facts through the bound Speech output. |
 | Bound output consumer | Authenticated calls, messages, feedback and cancellation scopes. |
@@ -52,8 +52,8 @@ The root keeps the Agent entry, container, execution session and processing asse
 | [AssistantChatEmission.swift](Output/AssistantChatEmission.swift) | Output collection, Action and native Tool emission, playback, failures and runtime events. |
 | [AssistantChatTaskCommunication.swift](Workflow/AssistantChatTaskCommunication.swift) | Directed task communication: receiving tasks and reports, delegation, `send` delivery and rejection. |
 | [AssistantChatPeerEvents.swift](Workflow/AssistantChatPeerEvents.swift) | Writer events, completion facts and the Writer notice queue and playback. |
-| [AssistantActionBindings.swift](AssistantActionBindings.swift) | Binds task writes and interaction policy effects to a verified worker and session. Private reads use the worker’s type credential. AssistantDependencies supplies the session’s prompt and stable peer sender. Direct Island Tools use separate sessions and cannot replace the sender of a live conversation. |
-| [AssistantPromptBinding.swift](Output/AssistantPromptBinding.swift) | Builds the callable registry from the role's Actions selection, prepares publications, supplies the live Channel prompt and logs correlated command results. |
+| [AssistantActionBindings.swift](AssistantActionBindings.swift) | Binds interaction policy effects to a verified worker and session. Private reads use the worker’s type credential. AssistantInvocationPorts provides the stable peer sender directly to ChannelBindings. The session validates proposed selections while Actions owns System.prompt. Direct Island Tools use separate sessions and cannot replace the sender of a live conversation. |
+| [AssistantPromptBinding.swift](Output/AssistantPromptBinding.swift) | Builds the callable registry from the role's Actions selection, prepares publications, supplies session and candidate validation and logs correlated command results. |
 | [AssistantChatContext.swift](Workflow/AssistantChatContext.swift) | AssistantChatState, workflow control intent, transactional AssistantHistoryContext, peer receipt validation and recovery. |
 | [AssistantHistoryProjection.swift](Workflow/AssistantHistoryProjection.swift) | Durable history reconstruction and private request selection. |
 | [AssistantContainer.swift](AssistantContainer.swift) | Stable role capability, UI-facing state/control and resident-state projection. |
@@ -97,7 +97,7 @@ Role instructions, input and output protocols and the Shell guide define the sta
 
 ## State and goal lifecycle
 
-Assistant binds its session and validates the live input before writing its own task. Changes publish the committed list. A reply interruption leaves active work available. AgentTask.finish records the result. AgentTask.cancel records the caller’s reason. Runtime failures remain distinct. History uses the latest ten dispatched requests in order, without summary folding.
+The model normally calls AgentTask.finish or AgentTask.cancel to end work. The Node commits the result or reason and publishes the list. A failed or interrupted reply and listening shutdown preserve the task. Starting a new conversation explicitly cancels the current Assistant task before history rotation. Restarting the runtime restores unfinished Assistant work from the task repository. Writer continues independently. History uses the latest ten dispatched requests in order, without summary folding.
 
 ## Delegation and peer facts
 
@@ -184,7 +184,7 @@ Actions owns the State tree and complete text/media context. AgentPromptRegistry
 
 BasicInteraction includes passive native time, power, thermal, network, permissions, audio, locale and accessibility facts plus navigation/windows. Facts never override authorization or execution checks. Resident state inspection reads initialized committed memory only, without persistence restoration or a second mutable registry; unknown is reported before initialization. start owns restoration and its failures.
 
-Camera owns preview bytes, latest/explicit selection and validity. Photography selects actions.camera settings/recording facts and actions.camera.preview; native platform.vision.camera independently reports actual capture facts. Reads neither start the camera nor grant capture permission. Capture/disposition use actual preview/video identity and joined window cleanup.
+Camera owns the shared photo selection and one video preview. When Camera is mounted, Camera.preview supplies loaded photos and Camera.video describes the entire clip with time-labelled sample images. The model receives no continuous video or soundtrack. The same samples remain visible after save until replacement or close. Reads neither start capture nor grant device permission.
 
 Web owns one current scope-bound screenshot. WebBrowsing selects ui.web.sessions, ui.windows and actions.web.screenshot. Local paths and WebKit runtime metrics stay out of Assistant context. Feedback text/screenshotID does not trigger image lookup or a separate image message. Unsupported models use bounded page text and an unsupported-delivery manifest. Generated code and Writer transcripts do not enter Assistant parsing.
 

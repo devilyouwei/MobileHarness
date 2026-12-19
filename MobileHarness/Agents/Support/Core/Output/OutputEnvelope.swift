@@ -13,6 +13,8 @@ public struct OutputEnvelope: Sendable {
     public let taskScope: AgentTaskScope?
     public let sequence: UInt64
     public let roundID: String?
+    /// Correlation for a direct Tool that does not open an Action round.
+    package var modelRequestID: String?
     public let callID: String?
     public let output: AgentOutput
     public let media: ImageInput?
@@ -54,9 +56,11 @@ public struct OutputEnvelope: Sendable {
 
 extension OutputEnvelope {
     public func replacingOutput(_ output: AgentOutput) -> Self {
-        .init(
+        var replacement = Self(
             source: source, context: context, output: output, sequence: sequence, roundID: roundID, callID: callID,
             taskScope: taskScope)
+        replacement.modelRequestID = modelRequestID
+        return replacement
     }
 
 }

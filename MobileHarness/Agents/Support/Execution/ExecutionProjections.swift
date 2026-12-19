@@ -136,10 +136,12 @@ extension ResourceDefinition {
 }
 
 extension OutputEnvelope {
+    static let assistantEditorID = ExecutionScope.token("editor", AgentID.assistant.rawValue)
+
     private var workspaceGrant: (id: String, access: WorkspaceAccess)? {
         switch source {
         case .writer where taskScope?.executor == .writer: (AgentTaskScope.writerEditorID, .delegatedEdit)
-        case .assistant: ("assistant/" + sessionID, .browse)
+        case .assistant: (Self.assistantEditorID, .browse)
         case .applicationControl: ("window/" + inputID, .nativeWindow)
         default: nil
         }
@@ -149,8 +151,9 @@ extension OutputEnvelope {
         let grant = workspaceGrant
         return .init(
             source: source.rawValue, sessionID: sessionID, inputID: inputID, sequence: sequence,
-            correlationID: turn?.id, ordinal: turn?.ordinal, replyRequestID: roundID,
-            replyGroupID: taskScope?.replyGroupID, workspaceEditorID: grant?.id, workspaceAccess: grant?.access)
+            correlationID: turn?.id, ordinal: turn?.ordinal, replyRequestID: roundID ?? modelRequestID,
+            replyGroupID: taskScope?.replyGroupID, delegationID: taskScope?.id, workspaceEditorID: grant?.id,
+            workspaceAccess: grant?.access)
     }
 }
 extension ActionCompletion {

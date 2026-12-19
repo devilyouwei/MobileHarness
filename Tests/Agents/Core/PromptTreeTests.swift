@@ -273,27 +273,34 @@ private actor ContextReadCounter {
     }
 }
 
-@Test @MainActor func failedContextCommandsLeaveSelectionUnchanged() throws {
-    let fixture = WindowDirectory()
-    let root = try ActionCapabilityNode(
-        path: "", summary: "Root.", actions: SystemActionApp.contextCommands,
-        children: fixture.directory().root.children)
-    let sessions = try AgentPromptRegistry(fixtureCapabilityTree(ActionCapabilityDirectory(root: root)))
-    try sessions.open(session: "s")
-    let configuration = PromptTree.Configuration(startup: [])
+@Test(.actionCatalog) @MainActor func failedContextCommandsLeaveSelectionUnchanged() async throws {
+    final class Client {}
     struct Rejected: Error {}
-    let tree = try sessions.tree(session: "s", role: "r", configuration: configuration)
-    let revision = tree.revision
-    #expect(throws: Rejected.self) {
-        try tree.apply(
-            .init(actionPath: SystemActions.loadDeclaration.path, parameters: ["path": "UI.Window"]),
-            validate: { _ in throw Rejected() })
+    let client = Client()
+    defer { _fixLifetime(client) }
+    let host = ActionsContainer()
+    try host.configure(BehaviorAssembly(capabilityModules: [host.vision.app], rootFunctions: SystemActionApp.functions))
+    try host.configureExecution(resources: [])
+    try host.start()
+    let grant = try host.registerOwner(client)
+    let tree = try host.root.makePromptTree(credential: grant)
+    let policy = tree.sessionPolicy { candidate in
+        guard try !candidate.node(at: "Vision").expanded else { throw Rejected() }
     }
-    #expect(tree.revision == revision)
-    #expect(try !tree.node(at: "UI").expanded)
-    #expect(throws: ActionExecutionError.invalidInvocation) {
-        try tree.apply(System.set(key: "task", value: "two").call)
-    }
+    let channel = try await host.shell.install(
+        owner: .init(endpoint: "client", incarnation: "one", sessionID: "s"),
+        credential: grant, bindings: .init(session: policy))
+    let before = try await channel.read(System.States.prompt)
+    let changes = try channel.observeState(paths: [System.States.prompt.path])
+    let round = try await channel.start(roundID: "reject")
+    let rejected = try await round.push(System.load(path: "Vision"))
+    await #expect(throws: NodeError.self) { try await rejected.wait() }
+    let report = try await round.end().results()
+    #expect(report.executions.count == 1 && report.executions.first?.status == .failed)
+    #expect(try await channel.read(System.States.prompt) == before)
+    #expect(changes.revision == 0)
+    #expect(try !tree.node(at: "Vision").expanded)
+    try await host.stop()
 }
 
 @Test func unloadedXMLActionsUseInstalledSchemasWithoutExpandingToolGrants() throws {
@@ -455,6 +462,11 @@ private actor ContextReadCounter {
 
     for _ in 1...6 { _ = try await publish("second") }
     let (live, liveManifest) = try await publish("second")
+    let other = AgentPromptRegistry(sessions.capabilities)
+    try other.open(session: "second")
+    _ = try other.tree(session: "second", role: "r", configuration: configuration)
+    await #expect(throws: PromptTree.SessionError.closed) { _ = try await other.snapshot(of: live) }
+    #expect(!other.recordUse(of: try call("UI.Window.focus"), manifest: liveManifest, publication: live))
     #expect(sessions.recordUse(of: try call(resize, ["width": "1"]), manifest: liveManifest, publication: live))
     #expect(sessions.recordUse(of: try call("UI.Window.focus"), manifest: liveManifest, publication: live))
     let (_, kept) = try await publish("second")
@@ -608,6 +620,52 @@ private actor ContextReadCounter {
     }
 }
 
+@Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
+func ownerPromptSupportsNativeAndOrderedCommandsWithoutInjection() async throws {
+    actor Client {}
+    final class Peer {}
+    let client = Client()
+    let peer = Peer()
+    defer {
+        _fixLifetime(client)
+        _fixLifetime(peer)
+    }
+    let host = ActionsContainer()
+    try host.configure(BehaviorAssembly(capabilityModules: [host.vision.app], rootFunctions: SystemActionApp.functions))
+    try host.configureExecution(resources: [])
+    try host.start()
+    let root = try host.root
+    let credential = try host.registerOwner(client)
+    let key = System.States.prompt
+    try await root.call(System.load(path: "Vision"), credential: credential)
+    let tree = try root.makePromptTree(credential: credential)
+    let channel = try await host.shell.register(credential: credential)
+    let other = try await host.shell.register(credential: host.registerOwner(peer))
+    let anonymous = try await host.shell.register()
+    await #expect(throws: NodeError.self) { try await anonymous.read(key) }
+    await #expect(throws: NodeError.self) { try await anonymous.observe(key) }
+    #expect(try await !other.read(key).configured)
+    var observer = try await channel.observe(key).makeAsyncIterator()
+    let initial = try #require(try await observer.next())
+    #expect(initial.loaded == ["Vision"])
+    let frozen = try await channel.snapshot(tree)
+    #expect(frozen.prompt.samples[key.path] == nil)
+    #expect(!frozen.manifest.states.contains { $0.path == key.path })
+    #expect(!frozen.markdown.contains("- `prompt`"))
+    let round = try await channel.start(roundID: "unload")
+    try await round.push(System.unload(path: "Vision")).wait()
+    try await round.end().wait()
+    let changed = try #require(try await observer.next())
+    #expect(changed.loaded.isEmpty && changed.revision > initial.revision)
+    #expect(try !tree.node(at: "Vision").expanded)
+    #expect(try frozen.view.node(at: "Vision").expanded)
+    #expect(try await !other.read(key).configured)
+    try await host.unregisterOwner(credential)
+    #expect(try await observer.next() == nil)
+    await #expect(throws: NodeError.self) { try await root.call(System.load(path: "Vision"), credential: credential) }
+    try await host.stop()
+}
+
 @Test(.actionCatalog) @MainActor func ownerPromptSharesCommandsAndPagingAcrossSessionsAndInstances() async throws {
     final class Client {}
     actor Other {}
@@ -638,7 +696,7 @@ private actor ContextReadCounter {
     let isolated = try host.root.makePromptTree(credential: host.registerOwner(other))
     let channel = try await host.shell.register(
         owner: .init(endpoint: "client", incarnation: "one", sessionID: "a"),
-        credential: grant, dependencies: .init(agent: first))
+        credential: grant)
     let round = try await channel.start(roundID: "load")
     try await round.push(System.load(path: "Speech")).wait()
     #expect(second.isLoaded(Speech.self))
@@ -717,15 +775,21 @@ private actor ContextReadCounter {
     try host.start()
     let sessions = try AgentPromptRegistry(host.installedTree())
     try sessions.open(session: "s")
-    let first = try sessions.tree(session: "s", role: "first", configuration: .init(startup: []))
+    final class Client {}
+    let client = Client()
+    defer { _fixLifetime(client) }
+    let grant = try host.registerOwner(client)
+    let first = try sessions.tree(session: "s", role: "first", configuration: .init(startup: []), credential: grant)
     let second = try sessions.tree(session: "s", role: "second", configuration: .init(startup: []))
     let owner = ExecutionOwner(endpoint: "first", incarnation: "one", sessionID: "s")
     let system = try host.root
     let shell = try host.shell
     await #expect(throws: ActionExecutionError.invalidInvocation) {
-        try await shell.register(owner: owner, dependencies: .init(agent: second))
+        try await shell.install(owner: owner, bindings: .init(session: second.sessionPolicy { _ in }))
     }
-    let channel = try await shell.register(owner: owner, dependencies: .init(agent: first))
+    let channel = try await shell.install(
+        owner: owner, credential: grant,
+        bindings: .init(session: first.sessionPolicy { _ in }))
     let before = try first.node()
     let manifest = try ActionTreePrompt(view: before).manifest
     let round = try await channel.start(roundID: "mutate")

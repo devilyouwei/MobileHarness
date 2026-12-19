@@ -503,7 +503,7 @@ extension AssistantChatWorker {
                 } catch { emit(.control("agent.error: batch retention failed: \(error)"), for: input) }
                 if Task.isCancelled {
                     await finishFailedGeneration(
-                        CancellationError(), input: input, recorded: true, cancelledParkedRound: false)
+                        CancellationError(), input: input, recorded: true)
                     activeInput = nil
                     worker = nil
                     finishHostCancellation(input)
@@ -514,9 +514,6 @@ extension AssistantChatWorker {
                 do { try await contextRepository.update { try $0.transitionWork(input.id, to: .failed) } } catch {
                     emit(.control("agent.error: context commit failed: \(error)"), for: input)
                 }
-                do {
-                    try await failTask(session: input.sessionID, reason: String(describing: error))
-                } catch { emit(.control("agent.error: task cleanup failed: \(error)"), for: input) }
                 do { try await conversations.finish(input.id, state: .failed, error: String(describing: error)) } catch
                 { emit(.control("agent.historyError: \(error)"), for: input) }
                 if let scope = input.taskScope {

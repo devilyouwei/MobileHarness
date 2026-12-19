@@ -6,28 +6,35 @@ import StorageMedia
 public final class SQLiteMediaRepository: MediaRepository {
     private let database: SQLiteDatabase
     internal init(database: SQLiteDatabase) { self.database = database }
-    public func reserveMedia(bytes: Int, source: String, session: String, input: String, date: Date) throws
-        -> MediaFileRecord
-    {
-        try database.write { db in
+    public func reserveMedia(bytes: Int, metadata: MediaMetadata, createdAt: Date) throws -> MediaFileRecord {
+        try metadata.validate()
+        guard bytes > 0 else { throw RecordStorageError.invalidRecord }
+        return try database.write { db in
+            let kind = metadata.mime == "video/quicktime" ? "video" : "image"
+            var path = UUID().uuidString + "." + metadata.fileExtension
             try db.execute(
-                sql:
-                    "INSERT INTO media_files(kind,mime,relative_path,bytes,source,session_id,input_id,created_at,captured_at,state) VALUES('image','image/jpeg',?,?,?,?,?,?,?,'pending')",
+                sql: """
+                    INSERT INTO media_files(kind,mime,relative_path,bytes,created_at,captured_at,state,
+                        photo_width,photo_height,photo_origin,album_added_at)
+                    VALUES(?,?,?,?,?,?,'pending',?,?,?,?)
+                    """,
                 arguments: [
-                    UUID().uuidString, bytes, source, session, input, Date().timeIntervalSince1970,
-                    date.timeIntervalSince1970,
+                    kind, metadata.mime, path, bytes, createdAt.timeIntervalSince1970,
+                    metadata.capturedAt?.timeIntervalSince1970, metadata.width, metadata.height,
+                    metadata.origin, createdAt.timeIntervalSince1970,
                 ])
             let key = db.lastInsertedRowID
-            let format = DateFormatter()
-            format.locale = Locale(identifier: "en_US_POSIX")
-            format.timeZone = TimeZone(secondsFromGMT: 0)
-            format.dateFormat = "yyyyMMdd_HHmmss"
-            let path = "\(format.string(from:date))_\(key).jpg"
-            try db.execute(sql: "UPDATE media_files SET relative_path=? WHERE id=?", arguments: [path, key])
+            if metadata.origin == "camera", metadata.mime == "image/jpeg" {
+                let format = DateFormatter()
+                format.locale = Locale(identifier: "en_US_POSIX")
+                format.timeZone = TimeZone(secondsFromGMT: 0)
+                format.dateFormat = "yyyyMMdd_HHmmss"
+                path = "\(format.string(from: metadata.capturedAt ?? createdAt))_\(key).jpg"
+                try db.execute(sql: "UPDATE media_files SET relative_path=? WHERE id=?", arguments: [path, key])
+            }
             return MediaFileRecord(
-                id: SQLiteRecordKey.id(.media, key), path: path, bytes: bytes, source: source, session: session,
-                input: input,
-                state: "pending")
+                id: SQLiteRecordKey.id(.media, key), path: path, bytes: bytes, state: "pending", albumAddedAt: createdAt
+            )
         }
     }
     public func media(_ id: String) throws -> MediaFileRecord? {
@@ -51,69 +58,6 @@ public final class SQLiteMediaRepository: MediaRepository {
         try database.write { db in
             try db.execute(
                 sql: "UPDATE media_files SET state=?,failure=? WHERE id=?", arguments: [state, failure, key])
-            guard db.changesCount == 1 else { throw RecordStorageError.missingRecord }
-        }
-    }
-    public func reserveVideo(bytes: Int, owner: StorageOwner, metadata: MediaMetadata, createdAt: Date) throws
-        -> MediaFileRecord
-    {
-        try metadata.validate()
-        guard metadata.mime == "video/quicktime", bytes > 0, bytes <= 512 * 1024 * 1024 else {
-            throw RecordStorageError.invalidRecord
-        }
-        return try database.write { db in
-            let path = UUID().uuidString + ".mov"
-            try db.execute(
-                sql:
-                    "INSERT INTO media_files(kind,mime,relative_path,bytes,source,session_id,input_id,created_at,captured_at,state,photo_width,photo_height,photo_origin) VALUES('video',?,?,?,?,?,?,?,?,'pending',?,?,?)",
-                arguments: [
-                    metadata.mime, path, bytes, owner.source, owner.session, owner.input,
-                    createdAt.timeIntervalSince1970,
-                    metadata.capturedAt?.timeIntervalSince1970, metadata.width, metadata.height, metadata.origin,
-                ])
-            return MediaFileRecord(
-                id: SQLiteRecordKey.id(.media, db.lastInsertedRowID), path: path, bytes: bytes,
-                source: owner.source, session: owner.session, input: owner.input, state: "pending")
-        }
-    }
-    public func reservePhoto(bytes: Int, owner: StorageOwner, metadata: MediaMetadata, createdAt: Date) throws
-        -> MediaFileRecord
-    {
-        try metadata.validate()
-        guard metadata.mime != "video/quicktime" else { throw RecordStorageError.invalidRecord }
-        return try database.write { db in
-            let path = UUID().uuidString + "." + metadata.fileExtension
-            try db.execute(
-                sql:
-                    "INSERT INTO media_files(kind,mime,relative_path,bytes,source,session_id,input_id,created_at,captured_at,state,photo_width,photo_height,photo_origin,album_added_at) VALUES('image',?,?,?,?,?,?,?,?,'pending',?,?,?,?)",
-                arguments: [
-                    metadata.mime, path, bytes, owner.source, owner.session, owner.input,
-                    createdAt.timeIntervalSince1970, metadata.capturedAt?.timeIntervalSince1970, metadata.width,
-                    metadata.height, metadata.origin, createdAt.timeIntervalSince1970,
-                ])
-            return MediaFileRecord(
-                id: SQLiteRecordKey.id(.media, db.lastInsertedRowID), path: path, bytes: bytes, source: owner.source,
-                session: owner.session, input: owner.input, state: "pending")
-        }
-    }
-    public func collectPhoto(_ id: String, metadata: MediaMetadata?, at date: Date) throws {
-        if let metadata { try metadata.validate() }
-        let key = try BusinessRecordID.number(id, kind: .media)
-        try database.write { db in
-            if let metadata {
-                try db.execute(
-                    sql:
-                        "UPDATE media_files SET album_added_at=COALESCE(album_added_at,?),photo_width=?,photo_height=?,photo_origin=?,mime=? WHERE id=? AND state='ready'",
-                    arguments: [
-                        date.timeIntervalSince1970, metadata.width, metadata.height, metadata.origin, metadata.mime,
-                        key,
-                    ])
-            } else {
-                try db.execute(
-                    sql:
-                        "UPDATE media_files SET album_added_at=COALESCE(album_added_at,?) WHERE id=? AND state='ready' AND photo_width IS NOT NULL",
-                    arguments: [date.timeIntervalSince1970, key])
-            }
             guard db.changesCount == 1 else { throw RecordStorageError.missingRecord }
         }
     }
@@ -178,7 +122,7 @@ public final class SQLiteMediaRepository: MediaRepository {
         guard let key = record.id else { throw RecordStorageError.invalidRecord }
         return MediaFileRecord(
             id: SQLiteRecordKey.id(.media, key), path: record.relativePath, bytes: Int(record.bytes),
-            source: record.source, session: record.sessionID, input: record.inputID, state: record.state,
+            state: record.state,
             albumAddedAt: record.albumAddedAt.map(Date.init(timeIntervalSince1970:)))
     }
 }

@@ -6,6 +6,7 @@ public actor ActionShell {
     package nonisolated let engine: any ActionScheduling
     package nonisolated let revision: UUID
     private let owners: OwnerRegistry
+    private let dispatchContext: @Sendable (FunctionInvocation) throws -> ActionCompletion
     private var channels: [ExecutionOwner: RootChannel] = [:]
     private var retiring: Set<ExecutionOwner> = []
     private var closed = false
@@ -17,26 +18,19 @@ public actor ActionShell {
     package init(
         engine: any ActionScheduling, revision: UUID, owners: OwnerRegistry,
         installation: ActionCapabilityDirectory? = nil,
+        dispatchContext: @escaping @Sendable (FunctionInvocation) throws -> ActionCompletion = { _ in
+            throw NodeError.unsupported
+        },
         lifetime: @escaping @Sendable () throws -> @Sendable () throws -> Void = { {} },
         release: @escaping @Sendable (ExecutionOwner, UUID) -> Void = { _, _ in }
     ) {
         self.owners = owners
+        self.dispatchContext = dispatchContext
         self.installation = installation
         self.lifetime = lifetime
         self.release = release
         self.engine = engine
         self.revision = revision
-    }
-
-    private func check(_ owner: ExecutionOwner, prompt: ChannelPrompt?) throws {
-        guard !closed, !retiring.contains(owner) else { throw NodeError.staleReference }
-        if let prompt {
-            guard installation == nil || installation === prompt.directory else { throw NodeError.staleReference }
-            try prompt.validate(owner)
-            guard !channels.values.contains(where: { $0.owner != owner && $0.bindings.promptID == prompt.identity })
-            else { throw ActionExecutionError.invalidInvocation }
-        }
-        _ = try lifetime()
     }
 
     /// A trusted router may already hold the manager-issued lease for this owner.
@@ -47,27 +41,34 @@ public actor ActionShell {
         for expired in channels.values.filter({ $0.bindings.credential?.isLive == false }) {
             if channels[expired.owner] === expired { try await unregister(expired) }
         }
-        if let prompt = bindings.prompt, prompt.credential !== credential { throw NodeError.staleReference }
         if let credential {
             try owners.validate(credential)
             try credential.check(installation)
         }
         guard [owner.endpoint, owner.incarnation, owner.sessionID].allSatisfy({ !$0.isEmpty && $0.utf8.count <= 128 })
         else { throw ActionExecutionError.invalidInvocation }
-        try check(owner, prompt: bindings.prompt)
+        guard !closed, !retiring.contains(owner) else { throw NodeError.staleReference }
+        if let session = bindings.session {
+            guard installation == nil || installation === session.directory else { throw NodeError.staleReference }
+            try session.validate(owner, credential)
+        }
+        _ = try lifetime()
         guard channels[owner] != nil || channels.count < FunctionContractLimits.rootChannels else {
             throw NodeError.capacity
         }
         let id = try suppliedID ?? engine.acquireRootChannel(for: owner)
         if let existing = channels[owner], existing.id == id, existing.bindings.credential === credential {
-            guard try existing.bindings.snapshot().matches(bindings) else {
+            let current = try existing.bindings.snapshot()
+            try current.session?.validate(owner, credential)
+            guard current.matches(bindings) else {
                 throw ActionExecutionError.invalidInvocation
             }
             return existing
         }
         let channel = RootChannel(
             id: id, owner: owner, shell: self,
-            bindings: ChannelLease(bindings, directory: installation, credential: credential),
+            bindings: ChannelLease(
+                bindings, directory: installation, credential: credential, dispatchContext: dispatchContext),
             lifetime: lifetime)
         if let previous = channels[owner] {
             previous.invalidate()
@@ -178,10 +179,10 @@ public final class RootChannel: Sendable {
     /// Validate both the installation identity and the live owner before delivering private data.
     package func stateValidator() throws -> @Sendable () throws -> Void {
         let validate = try lifetime()
-        try bindings.snapshot().prompt?.validate(owner)
+        try bindings.snapshot().session?.validate(owner, bindings.credential)
         return { [bindings, owner] in
             try validate()
-            try bindings.snapshot().prompt?.validate(owner)
+            try bindings.snapshot().session?.validate(owner, bindings.credential)
         }
     }
 
@@ -243,7 +244,7 @@ public final class RootChannel: Sendable {
         let validate: @Sendable () throws -> Void = { [weak self] in
             guard let self, state.withLock({ !$0.closed && !$0.cancelling }) else { throw NodeError.staleReference }
             try validInstallation()
-            try self.bindings.snapshot().prompt?.validate(owner)
+            try self.bindings.snapshot().session?.validate(owner, self.bindings.credential)
         }
         try validate()
         let round = Round(

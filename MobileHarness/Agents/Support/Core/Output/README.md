@@ -20,7 +20,7 @@ flowchart LR
 | File | Responsibility |
 | --- | --- |
 | [AgentOutput.swift](AgentOutput.swift) | OutputKind, ActionCall, NodeInvocation, unified output, bounded failure diagnostic and round acknowledgment. |
-| [OutputEnvelope.swift](OutputEnvelope.swift) | Producer/processing/round identity, private execution resources and ExecutionOwner's AgentID adapter. |
+| [OutputEnvelope.swift](OutputEnvelope.swift) | Producer, processing and round identity, optional direct Tool model request provenance, private execution resources and ExecutionOwner's AgentID adapter. |
 | [AgentOutputMailbox.swift](AgentOutputMailbox.swift) | Shared-capacity discrete output and explicit latest-state replacement. |
 | [ActionResult.swift](ActionResult.swift) | Cognitive completion, causal evidence, Action feedback including missingDependency, and activity events. |
 | [ToolResult.swift](ToolResult.swift) | Native Tool value, failure code and reasoning-continuation evidence. |

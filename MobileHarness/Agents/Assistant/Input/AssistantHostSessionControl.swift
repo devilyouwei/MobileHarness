@@ -140,7 +140,6 @@ extension AssistantChatWorker {
             guard report.failure == nil, report.rejected.isEmpty, report.delivered.contains(view.scope.executor)
             else { throw CommunicationError.unavailableTarget }
         }
-        if closesSession { try await failTask(session: sessionID, reason: "Session closed") }
         if let cancelledActive { finishHostCancellation(cancelledActive, force: true) }
         for pending in cancelledQueued {
             guard emit(.control("agent.cancelled"), for: pending) else { throw HarnessError.queueFull }

@@ -63,4 +63,6 @@ Static bytes added by loading each App (English), before and after the rewrite o
 
 UI window Actions focus, minimize, maximize, restore and close are merged into `UI.window` (windowID, command); `move` and `resize` stay separate. UI went from 2,619 to 2,547 bytes, so the gain is mostly fewer Actions rather than size. The ApplicationControl Agent dispatches `UI.window` with its command.
 
-Remaining: State sample measurement, trimming Settings/Diagnostics/Device State docs, rewriting System root guide, and model-side validation.
+Hidden Actions and States are excluded before reflection. The [visibility regression](../../validation/Hidden-Prompt-State.md) checks zero hidden reads in a synthetic directory. No new prompt size baseline is claimed.
+
+Remaining work includes State sample measurement, trimming Settings/Diagnostics/Device State docs, rewriting System root guide, and model-side validation.

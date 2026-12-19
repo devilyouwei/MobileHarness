@@ -74,8 +74,8 @@ private struct ContractDocument: Codable, Sendable, Equatable { let text: String
     let second = try SQLiteRepositories.temporary()
     #expect(throws: RecordStorageError.invalidRecord) {
         _ = try AssistantRecordStore(
-            repository: first.assistantMessages, tasks: second.agentTasks,
-            conversations: first.assistantConversations, logs: first.logs)
+            repository: first.assistantMessages,
+            conversations: second.assistantConversations, logs: first.logs)
     }
     #expect(throws: RecordStorageError.invalidRecord) {
         _ = try WriterRecordStore(repository: first.writerMessages, logs: second.logs)
@@ -87,7 +87,7 @@ private struct ContractDocument: Codable, Sendable, Equatable { let text: String
             communications: second.agentMessages, logs: first.logs)
     }
     _ = try AssistantRecordStore(
-        repository: first.assistantMessages, tasks: first.agentTasks, conversations: first.assistantConversations,
+        repository: first.assistantMessages, conversations: first.assistantConversations,
         logs: first.logs)
     try await first.shutdown()
     try await second.shutdown()
@@ -124,16 +124,17 @@ private actor PausedBinaryStore: FileStore {
     let records = try SQLiteRepositories.temporary()
     let files = PausedBinaryStore(base: try MemoryFileStore())
     let store = MediaStore(repository: records.media, files: files)
-    let owner = StorageOwner(
-        namespace: "photos", source: "fixture", session: UUID().uuidString, input: UUID().uuidString)
-    let publication = Task { try await store.save(Data([1, 2]), owner: owner) }
+    let publication = Task {
+        try await store.importPhoto(
+            Data([1, 2]), metadata: .init(mime: "image/jpeg", width: 1, height: 1, capturedAt: nil, origin: "camera"))
+    }
     for _ in 0..<2000 {
         if await files.publishing { break }
         try await Task.sleep(for: .milliseconds(1))
     }
     #expect(await files.publishing)
     let reads = (0..<16).map { _ in
-        Task { try await store.read("media_1", owner: owner) }
+        Task { try await store.readAlbum("media_1") }
     }
     for _ in 0..<2000 {
         if await store.waitingOperationCount == 16 { break }
@@ -148,7 +149,7 @@ private actor PausedBinaryStore: FileStore {
     }
     #expect(try records.media.media("media_1")?.state == "pending")
     await #expect(throws: (any Error).self) {
-        _ = try await store.read("media_1", owner: owner)
+        _ = try await store.readAlbum("media_1")
     }
     await files.resume()
     #expect(try await publication.value == "media_1")
@@ -159,7 +160,7 @@ private actor PausedBinaryStore: FileStore {
 @Test func cancelledCallerStillCommitsTheReceivedMessageAndTerminalState() async throws {
     let records = try SQLiteRepositories.temporary()
     let adapter = try AssistantRecordStore(
-        repository: records.assistantMessages, tasks: records.agentTasks,
+        repository: records.assistantMessages,
         conversations: records.assistantConversations, logs: records.logs)
     let store = AssistantHistoryStore(records: adapter)
     let current = try await store.readCurrent()

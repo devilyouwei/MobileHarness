@@ -17,7 +17,7 @@ func testSQLiteRepositories(_ directory: URL) throws -> SQLiteRepositories {
 func testConversationRecords(directory: URL) throws -> AssistantRecordStore {
     let records = try testSQLiteRepositories(directory)
     return try AssistantRecordStore(
-        repository: records.assistantMessages, tasks: records.agentTasks,
+        repository: records.assistantMessages,
         conversations: records.assistantConversations, logs: records.logs)
 }
 private let fixtureTaskCounter = NSLock()
@@ -41,7 +41,7 @@ func fixtureAssistantStore(repository: AgentContextRepository<AssistantContextSt
 {
     let records = try testSQLiteRepositories(directory)
     return try AssistantConversationStorage.store(
-        repository: repository, messages: records.assistantMessages, tasks: records.agentTasks,
+        repository: repository, messages: records.assistantMessages,
         conversations: records.assistantConversations, logs: records.logs)
 }
 

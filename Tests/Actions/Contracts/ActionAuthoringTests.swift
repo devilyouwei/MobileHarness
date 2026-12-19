@@ -360,12 +360,83 @@ private final class PausableOwner: Sendable {
     #expect(durations.withLock { $0 } == [.milliseconds(500), .seconds(1)])
 }
 
+@Node(path: "Archive", doc: .init(name: "Archive", strings: [:]))
+private final class HiddenMemberFixture: Sendable {
+    let reads = Mutex(0)
+
+    @Action(name: "maintain", hidden: true)
+    func maintain() throws {}
+
+    @Action(name: "search")
+    func search() throws {}
+
+    @State(name: "secret", hidden: true, type: .string)
+    var secret: String {
+        reads.withLock { $0 += 1 }
+        return "native-value"
+    }
+
+    @State(name: "privateCount", hidden: true, type: .integer)
+    func privateCount() async throws -> Int {
+        reads.withLock { $0 += 1 }
+        return 42
+    }
+}
+
+@Test @MainActor func hiddenMembersStayNativeAndNeverEnterModelResolutionOrSampling() async throws {
+    let fixture = HiddenMemberFixture()
+    let secret = HiddenMemberFixture.maintainDeclaration
+    #expect(secret.hidden && secret.routed(.scheduled).supportingControls([]).hidden)
+    #expect(secret.localized(.init(description: "Maintenance")).hidden)
+    #expect(fixture.nodeFunctions.contains { $0.path == secret.path })
+    let hiddenOnly = try ActionCapabilityNode(
+        path: "Private", summary: "Private",
+        children: [
+            .init(action: .init(path: #require(ActionIdentifier(path: "Private.erase")), doc: "Erase", hidden: true))
+        ])
+    let module = try ActionCapabilityNode(
+        path: "Archive", summary: "Archive",
+        instructions: ["en": "# Search\n[[Archive.search]]\n# Internal\n[[Archive.maintain]]"],
+        children: ActionCapabilityNode.modules(
+            for: "Archive", actions: HiddenMemberFixture.nodeDefinition.declarations(), states: fixture.nodeStates))
+    let directory = try ActionCapabilityDirectory(
+        root: .init(
+            path: "", summary: "Root", children: [module, hiddenOnly], requiredChildren: ["Private"]))
+    let request = HiddenMemberFixture.Requests.maintain().call
+    for language in ["en", "zh-Hans"] {
+        let snapshot = try await directory.snapshot(.init(["Archive"]), language: language)
+        #expect(snapshot.view.actionCount == 1 && snapshot.view.stateCount == 0)
+        #expect(snapshot.view.children.map(\.path) == ["Archive"])
+        #expect(Set(snapshot.view.toolContexts().keys) == ["Archive.search"])
+        #expect(snapshot.view.instructions(scope: .subtree) == ["# Search\n[[Archive.search]]"])
+        #expect(try !snapshot.view.docs(scope: .subtree).contains("Archive.maintain"))
+        #expect(snapshot.manifest.states.isEmpty && snapshot.prompt.samples.isEmpty)
+        #expect(!snapshot.markdown.contains("maintain") && !snapshot.markdown.contains("native-value"))
+        #expect(throws: ActionCallManifest.VerificationError.unknownAction("Archive.maintain")) {
+            try snapshot.manifest.resolve(request)
+        }
+        let registry = try CapabilityRegistry(view: snapshot.view, grants: CapabilityRegistry())
+        #expect(registry.action(named: "Archive.maintain") == nil)
+        #expect(registry.action(named: "Archive.search") != nil)
+        for path in ["Archive.maintain", "Archive.secret", "Archive.privateCount", "Private", "Private.erase"] {
+            #expect(throws: ActionCapabilityError.unknownNode(path)) {
+                try snapshot.markdown(.selection(.init([path])))
+            }
+        }
+    }
+    #expect(fixture.reads.withLock { $0 } == 0)
+    #expect(try directory.action(at: secret.path).hidden)
+    _ = try await directory.readState(path: "Archive.secret")
+    #expect(fixture.reads.withLock { $0 } == 1)
+}
+
 @Test @MainActor func systemUsesGeneratedInstanceFunctionsAndPropertyState() async throws {
     let node = SystemActions()
-    #expect(Set(node.nodeFunctions.map { $0.path.description }) == ["wait", "send", "set", "unset"])
+    #expect(Set(node.nodeFunctions.map { $0.path.description }) == ["wait", "send", "set", "unset", "load", "unload"])
     #expect(SystemActions.nodeDefinition.declarations().count == 6)
     let state = try #require(node.nodeStates.first)
-    #expect(node.nodeStates.count == 1)
+    #expect(node.nodeStates.count == 2)
+    #expect(SystemActions.promptState.declaration.hidden)
     #expect(state.declaration.path.description == "GlobalState")
     let value = try await state.read()
     #expect(try JSONDecoder().decode([String: String].self, from: value.facts).isEmpty)
@@ -1118,9 +1189,8 @@ func directAndScheduledPlaybackShareOneResourcePermit() async throws {
     try host.start()
     let owner = ExecutionOwner(endpoint: "assistant", incarnation: "one", sessionID: "session")
     let client = try host.root.node(Speech.Playback.self)
-    let prompt = try host.root.makePromptTree()
     let channel = try await host.shell.register(
-        owner: owner, dependencies: .init(agent: prompt))
+        owner: owner)
     let round = try await channel.start(roundID: "scheduled")
     let request = Speech.Playback.speak(audioID: UUID().uuidString)
     let first = try await round.push(request)
@@ -1168,7 +1238,7 @@ func directPlaybackBlocksConflictingScheduledExecutionWithoutJoiningItsRound() a
     defer { probe.release.continuation.finish() }
     let owner = ExecutionOwner(endpoint: "fixture", incarnation: "one", sessionID: "session")
     let channel = try await host.shell.register(
-        owner: owner, dependencies: .init(agent: host.root.makePromptTree()))
+        owner: owner)
     let round = try await channel.start(roundID: "conflict")
     try await round.push(request)
     let report = try await round.end().results()
@@ -1207,19 +1277,9 @@ func directPlaybackBlocksConflictingScheduledExecutionWithoutJoiningItsRound() a
     try await client.call(request)
     #expect(try await client.read(Speech.Playback.States.volume) == 0.7)
     let prompt = try root.makePromptTree()
-    let another = try root.makePromptTree(startup: [Speech.Playback.self])
-    let channel = try await shell.register(
-        owner: owner, dependencies: .init(agent: prompt))
-    #expect(
-        try await shell.register(owner: owner, dependencies: .init(agent: prompt))
-            === channel)
-    await #expect(throws: ActionExecutionError.invalidInvocation) {
-        try await shell.register(owner: owner, dependencies: .init(agent: another))
-    }
-    await #expect(throws: ActionExecutionError.invalidInvocation) {
-        try await shell.register(owner: other, dependencies: .init(agent: prompt))
-    }
-    let peer = try await shell.register(owner: other, dependencies: .init(agent: another))
+    let channel = try await shell.register(owner: owner)
+    #expect(try await shell.register(owner: owner) === channel)
+    let peer = try await shell.register(owner: other)
     let round = try await channel.start(roundID: "shared")
     let foreign = try await peer.start(roundID: "shared")
     #expect(round.rootChannelID != foreign.rootChannelID)
@@ -1232,7 +1292,7 @@ func directPlaybackBlocksConflictingScheduledExecutionWithoutJoiningItsRound() a
     try await channel.close()
     await #expect(throws: NodeError.self) { try await channel.start(roundID: "closed") }
     let replacement = try await shell.register(
-        owner: owner, dependencies: .init(agent: prompt))
+        owner: owner)
     #expect(replacement.id != channel.id)
     try await host.stop()
     #expect { try client.docs() } throws: { error in
@@ -1269,7 +1329,7 @@ func directPlaybackBlocksConflictingScheduledExecutionWithoutJoiningItsRound() a
     #expect(!prompt.isLoaded(Speech.Playback.self))
     #expect(try client === root.node(Speech.Playback.self))
     let channel = try await host.shell.register(
-        owner: owner, dependencies: .init(agent: prompt))
+        owner: owner)
     let manifest = try ActionTreePrompt(view: view).manifest
     let registry = try CapabilityRegistry(
         actions: view.declarations.map { .init(alias: $0.path.description, declaration: $0) })
@@ -1352,12 +1412,12 @@ private struct LogSource: LogFixture {
     let origin: String
 }
 extension AgentPaths {
-    fileprivate var logger: DependencyPath<InvocationInjection, any LogFixture> {
+    fileprivate var logger: DependencyPath<any LogFixture> {
         .init(slot: .workspace) { _ in LogSource(origin: "agent") }
     }
 }
 extension GatewayPaths {
-    fileprivate var logger: DependencyPath<InvocationInjection, any LogFixture> {
+    fileprivate var logger: DependencyPath<any LogFixture> {
         .init(slot: .sender) { _ in LogSource(origin: "gateway") }
     }
 }
@@ -1386,8 +1446,11 @@ private final class InjectionFixture: Sendable {
         func invalid(@Inject(.gateway.sender) _ a: any GatewayAccess, @Inject(.gateway.sender) _ b: any GatewayAccess) {
         }
     #elseif REJECT_WRONG_INJECTION_ROUTE
-        @Action(name: "invalid")
-        func invalid(@Inject(.agent.prompt) _ service: any PromptContext) {}
+        @Action(name: "invalid", route: .context)
+        func invalid(_ state: ActionStateContext, @Inject(.gateway.sender) _ service: any GatewayAccess) {}
+    #elseif REJECT_RAW_CONTEXT_INPUT
+        @Action(name: "invalid", route: .context)
+        func invalid(_ input: any FunctionInput, path: String) {}
     #endif
 }
 
@@ -1442,7 +1505,7 @@ func directTaskAccessRequiresTheIssuedCredential() async throws {
 
     let fixture = InjectionFixture()
     var invocation = authoringInvocation([:])
-    invocation.directBindings = ActionShell.Dependencies(gateway: ChannelSender()).bindDirect()
+    invocation.directBindings = ActionShell.Dependencies(gateway: ChannelSender()).bind()
     try fixture.captureFromArguments(invocation)
     let retained = try #require(fixture.retained.withLock { $0 })
     await #expect(throws: NodeError.self) { try await retained.send(to: "writer", text: "late") }
@@ -1486,7 +1549,7 @@ func injectedDependenciesFailLocallyAndStayBoundToTheirChannel() async throws {
     await #expect(throws: NodeError.self) { try await scheduled.wait() }
     let result = try await mixed.end().results()
     #expect(result.status == .partialFailure)
-    #expect(result.executions.map(\.failure) == [.missingDependency, .missingDependency, .missingDependency, nil])
+    #expect(result.executions.map(\.failure) == [.handlerFailed, .handlerFailed, .missingDependency, nil])
     #expect(result.executions.prefix(3).allSatisfy { $0.effect == .notStarted })
     #expect(await volume.effects == [0.4])
     try await empty.close()

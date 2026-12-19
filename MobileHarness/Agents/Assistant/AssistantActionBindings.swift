@@ -23,18 +23,12 @@ final class AssistantActionBindings: Sendable {
 }
 
 /// Scope authenticated writes to this exact worker. Never look up a replacement by role name.
-final class AssistantInvocationPorts<State: AssistantChatState>: PeerMessageSending, AgentTaskWriting {
+final class AssistantInvocationPorts<State: AssistantChatState>: PeerMessageSending {
     private let worker: @Sendable () -> AssistantChatWorker<State>?
     let session: String
     init(_ worker: AssistantChatWorker<State>, session: String) {
         self.session = session
         self.worker = { [weak worker] in worker }
-    }
-
-    func changeTask(_ change: TaskMutation, input: any FunctionInput) async throws -> TaskReceipt {
-        try await perform(input) { assistant, sessionID, inputID, decisionID in
-            try await assistant.changeTask(change, sessionID: sessionID, inputID: inputID, decisionID: decisionID)
-        }
     }
 
     func send(to target: String, text: String, input: any FunctionInput) async throws {
@@ -60,18 +54,6 @@ final class AssistantInvocationPorts<State: AssistantChatState>: PeerMessageSend
         return try await operation(assistant, owner.sessionID, context.inputID, context.replyRequestID)
     }
 
-}
-
-final class AssistantDependencies: AgentDependencies, GatewayDependencies, AgentTaskProviding {
-    let taskWriter: (any AgentTaskWriting)?
-    let prompt: PromptTree?
-    let sender: (any PeerMessageSending & AnyObject)?
-
-    init<State>(prompt: PromptTree?, ports: AssistantInvocationPorts<State>?) {
-        self.prompt = prompt
-        taskWriter = ports
-        sender = ports
-    }
 }
 
 extension AssistantChatWorker {

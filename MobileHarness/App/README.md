@@ -29,7 +29,7 @@ flowchart TB
 
 [Composition](Composition/README.md) owns registration, factories, public adapters and lifecycle installation. [Lifecycle](Lifecycle/README.md) owns the generic graph and preparation/system callback mechanisms. MobileHarnessApp mounts UI.ApplicationRootView and forwards Scene state. ApplicationPresentation composes existing UI/role interfaces; pages do not own module work.
 
-ServiceFactories creates roots and thin adapters. Actions constructs domain services and business functions; Agents constructs cognitive roles and policy. App injects Task control/perception/resource interfaces without decoding business schemas or interpreting resource ownership. Domains, modules and functions have no App registrations or peer containers.
+ServiceFactories creates roots and thin adapters. Actions constructs domain services and business functions; Agents constructs cognitive roles and policy. App binds task storage and the concrete Assistant and Writer types to Actions. Agents receives the installed execution and perception interfaces. Domains, modules and functions have no App registrations or peer containers.
 
 ## Internal flow
 

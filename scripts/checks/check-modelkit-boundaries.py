@@ -601,7 +601,7 @@ for source in (source for tree in ('MobileHarness', 'Tests')
 expected_business = {
     'Actions': {'BehaviorDefinitions', 'CallRuntime', 'ExecutionRuntime', 'FunctionContracts',
         'ModelKit', 'ModelKitDefaults', 'ModelKitOpenAI', 'ModelKitRuntime', 'PlatformKit',
-        'StorageCore', 'StorageFiles', 'StorageDatabase', 'StorageChat', 'StorageMedia', 'StorageDevices', 'UI'},
+        'StorageCore', 'StorageFiles', 'StorageDatabase', 'StorageChat', 'StorageTasks', 'StorageMedia', 'StorageDevices', 'UI'},
     'Agents': {'Actions', 'AgentCore', 'Gateway', 'FunctionContracts',
         'ModelKit', 'ModelKitDefaults', 'ModelKitRuntime', 'PlatformKit', 'UI',
         'StorageCore', 'StorageFiles', 'StorageChat', 'StorageMedia', 'StorageTasks', 'StorageDevices'},
@@ -622,7 +622,17 @@ for name, allowed in expected_business.items():
             native = {'ImageIO'}
         elif source == album_views / 'AlbumWindowView.swift':
             native = {'AVKit'}
-        unexpected = imported_modules(source.read_text()) - allowed - system_imports - native
+        contents = source.read_text()
+        imports = imported_modules(contents)
+        if name == 'Actions' and 'StorageTasks' in imports:
+            paths = ('Composition', 'Tree/AgentTask', 'Tree/History')
+            if not any(source.is_relative_to(actions_root / path) for path in paths):
+                errors.append(f'Task storage outside its Actions owners: {source.relative_to(ROOT)}')
+        if name == 'Agents' and re.search(
+                r'\b(?:AgentTaskRepository|MemoryAgentTaskRepository|AgentTaskOutcome|AgentTaskWriting|'
+                r'AgentTaskPublication|TaskCommit|TaskMutation|taskWriter|directTask|agentTasks)\b', contents):
+            errors.append(f'Task storage or mutation port in Agents: {source.relative_to(ROOT)}')
+        unexpected = imports - allowed - system_imports - native
         if unexpected:
             errors.append(f'Forbidden {name} imports {unexpected}: {source.relative_to(ROOT)}')
 for retired in ('AgentBindings', 'ActionBindings'):

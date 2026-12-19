@@ -107,7 +107,7 @@ extension AgentOutputRouter {
                     sessionID == signal.scope.sessionID
                 else { throw CommunicationError.unauthorized }
                 if signal.kind == .progress {
-                    try await manager.validateTask(signal.scope, agent: source, sessionID: sessionID)
+                    try await manager.validateTask(signal.scope, agent: source)
                 }
             }
             // These commands are newly produced work, not forwarded sensor observations. Their
@@ -121,19 +121,18 @@ extension AgentOutputRouter {
                     source == (incoming ? task.scope.requester : task.scope.executor),
                     target == (incoming ? task.scope.executor : task.scope.requester)
                 else { throw CommunicationError.unauthorized }
-                if task.kind == .request {
+                switch task.kind {
+                case .request:
                     let token = try await manager.grantTask(task.scope, sender: source)
                     issuedGrant = (task.scope.id, token)
-                } else {
-                    try await manager.validateTask(task.scope, agent: source, sessionID: sessionID)
-                    if task.kind == .input { try await manager.validateTaskInput(task.scope, agent: source) }
-                    if task.kind == .cancel { try await manager.cancelTask(task.scope, requester: source) }
-                    if task.kind == .result {
-                        let completion = try await manager.beginTaskCompletion(task.scope, executor: source)
-                        try await joinTaskCompletion(
-                            task.scope, owner: completion.owner, schedulingScopes: completion.schedulingScopes,
-                            succeeded: task.status == .succeeded)
-                    }
+                case .progress: try await manager.validateTask(task.scope, agent: source)
+                case .input: try await manager.validateTaskInput(task.scope, agent: source)
+                case .cancel: try await manager.cancelTask(task.scope, requester: source)
+                case .result:
+                    let completion = try await manager.beginTaskCompletion(task.scope, executor: source)
+                    try await joinTaskCompletion(
+                        task.scope, owner: completion.owner, schedulingScopes: completion.schedulingScopes,
+                        succeeded: task.status == .succeeded)
                 }
             }
             let generatedCommand = contract.startsNewWork

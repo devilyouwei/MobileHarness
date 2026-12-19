@@ -116,14 +116,14 @@ import StorageFiles
                 agent: .assistant, scope: contextScope, state: AssistantContextState())
             let historyStore = try AssistantConversationStorage.store(
                 repository: assistantContext, messages: repositories.assistantMessages,
-                tasks: repositories.agentTasks, conversations: repositories.assistantConversations,
+                conversations: repositories.assistantConversations,
                 logs: repositories.logs)
-            let applicationControlSessionID = UUID().uuidString
+            let interactionSessionID = UUID().uuidString
             let activity = AgentRuntimeLogWorkflow(log: log, language: { AppLanguage(preferredLanguage: language()) })
             let conversations = historyStore
             let assistantActions = AssistantActionBindings()
             let request = AgentBusinessRequest(
-                sessionID: applicationControlSessionID,
+                sessionID: interactionSessionID,
                 manualMotorControllers: [AgentID.assistant.rawValue, AgentID.applicationControl.rawValue],
                 conversations: conversations, failures: activity,
                 maintenance: maintenance, summarizeTitle: summarizeTitle,
@@ -135,8 +135,8 @@ import StorageFiles
                     .visionPerception, CameraRequestContext(), scope: contextScope)
                 let memoryContext = try Self.context(.memory, MemoryContextState(), scope: contextScope)
                 let applicationControlAgent = try ApplicationControlAgent(
-                    sessionID: applicationControlSessionID,
-                    wakeNameEditor: try wakeNames.client(editorSession: applicationControlSessionID),
+                    sessionID: interactionSessionID,
+                    wakeNameEditor: try wakeNames.client(editorSession: interactionSessionID),
                     keywordSettings: { try await interruptionWords.handle($0) }, uiSettings: settingsUI,
                     uiResources: resourcesUI, uiDevices: devicesUI,
                     uiDiagnostics: diagnosticsUI, editorRequests: business.editorRequests, uiWindows: windowsUI,
@@ -155,16 +155,14 @@ import StorageFiles
                         if showsToast { home?.notices.offerToast(issue) }
                     },
                     context: applicationContext)
-                let visionSessionID = applicationControlSessionID
                 let visionAgent = try VisionPerceptionAgent(
-                    sessionID: visionSessionID, uiCamera: cameraUI, uiAlbum: albumUI,
+                    sessionID: interactionSessionID, uiCamera: cameraUI, uiAlbum: albumUI,
                     context: cameraContext)
-                let historySessionID = applicationControlSessionID
                 let policy = try CommunicationPolicy(
                     contracts: AgentContracts.communication,
                     configurations: AgentConfigurations.all())
                 let historyAgent = try MemoryAgent(
-                    sessionID: historySessionID, context: memoryContext)
+                    sessionID: interactionSessionID, context: memoryContext)
                 let catalog = business.catalog
                 try CapabilityCoverage.validate(
                     catalog: catalog,
@@ -223,14 +221,14 @@ import StorageFiles
                         containerFailures: containerFailures, assistantContext: assistantContext,
                         assistantActions: assistantActions,
                         conversations: conversations, communications: repositories.agentMessages,
-                        applicationControlSessionID: applicationControlSessionID,
+                        interactionSessionID: interactionSessionID,
                         activity: activity, log: log, visionAgent: visionAgent,
                         applicationControlAgent: applicationControlAgent, historyAgent: historyAgent,
                         chatProvider: chatProvider,
                         inputDecision: decision, inputQueueStatus: business.inputQueueStatus,
                         listening: ListeningCoordinator(
                             judge: QuietExitJudge(decision: decision),
-                            dialogs: repositories.listeningDialogs, sessionID: applicationControlSessionID,
+                            dialogs: repositories.listeningDialogs, sessionID: interactionSessionID,
                             report: { [weak home] message in
                                 Logger(subsystem: "dev.mobileharness", category: "SpeechListening").error(
                                     "\(message, privacy: .public)")
@@ -256,7 +254,7 @@ import StorageFiles
             assistantContext: AgentContextRepository<AssistantContextState>, assistantActions: AssistantActionBindings,
             conversations: AssistantHistoryStore,
             communications: any AgentMessageRepository,
-            applicationControlSessionID: String, activity: AgentRuntimeLogWorkflow, log: (any RuntimeLogWriting)?,
+            interactionSessionID: String, activity: AgentRuntimeLogWorkflow, log: (any RuntimeLogWriting)?,
             visionAgent: VisionPerceptionAgent,
             applicationControlAgent: ApplicationControlAgent, historyAgent: MemoryAgent,
             chatProvider: @escaping @Sendable () async throws -> any ChatCapability,
@@ -272,7 +270,7 @@ import StorageFiles
             self.uiHome = home
             self.containerFailures = containerFailures
             self.assistantActions = assistantActions
-            self.interactionSessionID = applicationControlSessionID
+            self.interactionSessionID = interactionSessionID
             let manager = facilities.manager
             let outputRouter = facilities.output
             self.observations = facilities.observations
@@ -292,12 +290,9 @@ import StorageFiles
             let capabilities = try actions.installedTree()
             guard capabilities.directory === business.capabilityDirectory else { throw NodeError.staleReference }
             let promptRegistry = AgentPromptRegistry(capabilities)
-            let publication = AgentTaskPublication(present: business.presentTaskActivity)
-            let records = conversations.tasks
             try writerContainer.install(
                 manager: manager, output: outputRouter, model: writerModel, streaming: streaming,
-                capabilityTree: capabilities, language: language, editingBackend: editingBackend,
-                tasks: records, taskPublication: publication)
+                capabilityTree: capabilities, language: language, editingBackend: editingBackend)
             runtimeLogWorkflow = activity
             let feedbackDelivery = outputRouter.feedback
             business.bindDeferredFailure { result in
@@ -338,7 +333,7 @@ import StorageFiles
                 fullDuplex: true,
                 decisionLog: decisionLog, keywordLog: { log?.record(.decision($0)) }, controlLog: log,
                 inputQueueStatus: { ready, deciding in await inputQueueStatus(ready, deciding) },
-                uiHome: home, uiSessionID: applicationControlSessionID, speechSessionID: interactionSessionID,
+                uiHome: home, uiSessionID: interactionSessionID, speechSessionID: interactionSessionID,
                 listeningInitiallyEnabled: false,
                 presentsReply: true, chatProvider: chatProvider, conversations: conversations,
                 communications: communications, listening: listening,
@@ -348,16 +343,13 @@ import StorageFiles
                 wakeNames: try wakeNames.client(),
                 modelName: modelName,
                 context: assistantContext,
-                taskPublication: publication, language: language)
+                language: language)
             assistantActions.bind(main)
             activity.bindActionsStateLog(
                 context: promptRegistry, role: .assistant,
                 session: { await main.actionsLogSession() })
             let interaction = AssistantExecutionSession(
                 agent: main, manager: manager, output: outputRouter, speech: speechOutput,
-                releaseEditor: { [interactionSessionID] in
-                    try await streaming.release(editorID: "assistant/" + interactionSessionID)
-                },
                 report: { message in
                     Logger(subsystem: "dev.mobileharness", category: "Agents").error("\(message, privacy: .private)")
                 })

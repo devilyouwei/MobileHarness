@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import ModelKit
@@ -47,7 +48,12 @@ extension AssistantChatWorker {
             input.metadata.source == AgentID.applicationControl.rawValue
         else { throw CommunicationError.unauthorized }
         guard !input.metadata.expired else { throw CommunicationError.expired }
-        try await failTask(session: input.sessionID, reason: "Conversation replaced")
+        guard lifecycle == .running, let promptRegistry, let stateCredential else {
+            throw CommunicationError.unavailableTarget
+        }
+        let tasks = try promptRegistry.capabilities.node(AgentTask.self)
+        try await tasks.call(
+            AgentTask.cancel(reason: "Conversation replaced"), credential: stateCredential)
         return .init(requestID: input.id, reference: input.id)
     }
     public func pause() async throws {
@@ -196,11 +202,5 @@ extension AssistantChatWorker {
         }
         promptRegistry?.close()
         continuation.finish()
-        for taskSession in taskSessions {
-            do { try await failTask(session: taskSession, reason: "Agent stopped") } catch {
-                Logger(subsystem: "dev.mobileharness", category: "AgentTask").error(
-                    "Task cleanup failed: \(String(describing:error), privacy:.private)")
-            }
-        }
     }
 }

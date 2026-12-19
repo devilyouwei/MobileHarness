@@ -265,7 +265,7 @@ extension SQLiteRepositories {
     let records = try SQLiteRepositories.temporary()
     let source = try await records.assistantConversations.current()
     let foreground = try await records.agentTasks.update(
-        session: source.id, agent: "assistant", text: "Talk", requestID: nil)
+        agent: "assistant", text: "Talk", requestID: nil)
     #expect(foreground == "task_1")
     let id = UUID().uuidString
     try await records.agentMessages.seedAgentRequest(

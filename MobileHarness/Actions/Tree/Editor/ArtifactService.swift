@@ -25,7 +25,8 @@ public actor ArtifactService: ArtifactCapability, WorkspaceDraftAccess {
     public typealias Present = @Sendable (WorkspaceID, String, String, [String: String]) async throws -> String
     private struct Session {
         let id: WorkspaceID
-        var sessionID: String
+        let access: WorkspaceAccess
+        let nativeSessionID: String?
         var title: String
         var entry: String
         let editor: ArtifactEditing
@@ -117,12 +118,10 @@ public actor ArtifactService: ArtifactCapability, WorkspaceDraftAccess {
             }
         }
         let owner = invocation.context.workspaceEditorID
-        if let owner, let session = sessions[owner], session.sessionID != invocation.context.sessionID {
-            // A delegated edit grant may carry a retained draft across sessions.
-            guard invocation.context.workspaceAccess == .delegatedEdit else {
-                throw ActionExecutionError.invalidInvocation
-            }
-            sessions[owner]?.sessionID = invocation.context.sessionID
+        if let owner, let session = sessions[owner] {
+            guard session.access == invocation.context.workspaceAccess,
+                session.nativeSessionID == nil || session.nativeSessionID == invocation.context.sessionID
+            else { throw ActionExecutionError.invalidInvocation }
         }
         // Catalog reads and window labels never change the draft, so they do not wait behind content intake.
         let lane: Lane =
@@ -139,7 +138,8 @@ public actor ArtifactService: ArtifactCapability, WorkspaceDraftAccess {
         if command == "prepareEdit", invocation.context.workspaceAccess != .delegatedEdit {
             throw ActionExecutionError.invalidInvocation
         }
-        guard invocation.context.workspaceAccess != nil, let editorID = invocation.context.workspaceEditorID else {
+        guard let access = invocation.context.workspaceAccess, let editorID = invocation.context.workspaceEditorID
+        else {
             throw ActionExecutionError.invalidInvocation
         }
         if command == "searchWorkspaceCatalog" || command == "pageWorkspaceCatalog" {
@@ -164,7 +164,8 @@ public actor ArtifactService: ArtifactCapability, WorkspaceDraftAccess {
                     guard sessions[editorID] != nil || sessions.count < 8 else { throw ArtifactWorkspaceError.busy }
                     let base = try await sourceSnapshot(id)
                     sessions[editorID] = Session(
-                        id: id, sessionID: invocation.context.sessionID,
+                        id: id, access: access,
+                        nativeSessionID: access == .nativeWindow ? invocation.context.sessionID : nil,
                         title: base.title, entry: base.entry, editor: ArtifactEditing(draft: base.draft),
                         revision: base.revision, readOnly: true, viewing: true)
                 }
@@ -240,7 +241,8 @@ public actor ArtifactService: ArtifactCapability, WorkspaceDraftAccess {
                             interrupted: true))
                 }
                 sessions[editorID] = Session(
-                    id: id, sessionID: invocation.context.sessionID,
+                    id: id, access: access,
+                    nativeSessionID: access == .nativeWindow ? invocation.context.sessionID : nil,
                     title: title, entry: entry, editor: ArtifactEditing(draft: draft),
                     revision: original?.revision)
                 if command == "createWorkspace" { try await prepare(id, false) }

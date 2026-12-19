@@ -16,8 +16,6 @@ public actor WriterAgent: AgentReportingOnStop {
     let streaming: any ArtifactStreaming
     let history: WriterHistoryStore?
     let communications: any AgentMessageRepository
-    let tasks: any AgentTaskRepository
-    let taskPublication: AgentTaskPublication?
     let executions: any WriterExecutionRepository
     let startBackground: WriterBackgroundExecution.Start?
     let language: @Sendable () -> String
@@ -47,7 +45,11 @@ public actor WriterAgent: AgentReportingOnStop {
     var lastSteps: [String: String] = [:]
     var taskPhases: [String: String] = [:]
     var admission: Task<AgentRequestReply, any Error>?
-    var finalizing: [String: AgentTaskOutcome] = [:]
+    enum Finalization {
+        case completed
+        case cancelled(String)
+    }
+    var finalizing: [String: Finalization] = [:]
     /// Writer-owned facts of each delegation. Workspace and window state stays in Actions.
     var delegations: [String: WriterDelegationState] = [:]
     var processedInputs = 0
@@ -92,13 +94,9 @@ public actor WriterAgent: AgentReportingOnStop {
         history: WriterHistoryStore? = nil, executions: any WriterExecutionRepository,
         communications: any AgentMessageRepository, startBackground: WriterBackgroundExecution.Start? = nil,
         language: @escaping @Sendable () -> String = { "en" },
-        editingBackend: WriterEditingBackend = .editor,
-        tasks: any AgentTaskRepository,
-        taskPublication: AgentTaskPublication? = nil
+        editingBackend: WriterEditingBackend = .editor
     ) throws {
-        self.tasks = tasks
-        self.taskPublication = taskPublication
-        guard executions.storageScope == communications.storageScope, tasks.storageScope == executions.storageScope,
+        guard executions.storageScope == communications.storageScope,
             history.map({ $0.storageScope == executions.storageScope }) ?? true
         else { throw RecordStorageError.invalidRecord }
         self.executions = executions

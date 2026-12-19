@@ -2,16 +2,10 @@ import FunctionContracts
 
 /// The host supplies stable service references for one live owner.
 public protocol AgentDependencies: AnyObject, Sendable {
-    var prompt: PromptTree? { get }
     var workspace: (any WorkspaceControlling)? { get }
 }
 
-package protocol AgentTaskProviding {
-    var taskWriter: (any AgentTaskWriting)? { get }
-}
-
 extension AgentDependencies {
-    public var prompt: PromptTree? { nil }
     public var workspace: (any WorkspaceControlling)? { nil }
 }
 
@@ -33,18 +27,9 @@ extension ActionShell {
             self.gateway = gateway
         }
 
-        /// Direct execution may receive explicitly supplied business ports, never prompt or observation services.
-        package func bindDirect() -> ChannelBindings {
+        /// Explicit business services only. State authority travels with the invocation.
+        package func bind() -> ChannelBindings {
             ChannelBindings(workspace: agent?.workspace, sender: gateway?.sender)
-        }
-
-        package func bind(
-            validateCandidate: (@Sendable (ActionCapabilityView) throws -> Void)? = nil
-        ) -> ChannelBindings {
-            ChannelBindings(
-                prompt: agent?.prompt?.binding(validateCandidate: validateCandidate),
-                workspace: agent?.workspace,
-                taskWriter: (agent as? any AgentTaskProviding)?.taskWriter, sender: gateway?.sender)
         }
     }
 
@@ -59,9 +44,4 @@ extension ActionShell {
     ) async throws -> RootChannel {
         try await install(owner: owner, credential: credential, bindings: dependencies.bind())
     }
-}
-
-/// A PromptTree can be supplied directly by a host with no other Agent services.
-extension PromptTree: AgentDependencies {
-    public var prompt: PromptTree? { self }
 }

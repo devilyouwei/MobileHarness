@@ -8,14 +8,14 @@ The capability tree and execution Channel tree belong to Actions. The prompt tre
 
 Actions publishes neutral contracts through FunctionContracts. The host retains no Agent registry or role selection in the shared tree or Shell. Agents consumes the public facade and package execution adapters, while Actions remains independent of Agents and its models.
 
-## Next migration
+## State ownership
 
-[Owner State, model visibility and dependency migration](Actions-Owner-State-and-Visibility.md) proposes moving the separate prompt store described below into a hidden System owner field. Retain the selection and publication rules. Replace the injected prompt transaction with Node-owned transitions and a credential-bound rendering handle. The existing implementation and its verification below describe the starting point.
+[Owner State and model visibility](Actions-Owner-State-and-Visibility.md) defines the shared transaction for System load and unload. The selection lives in the hidden owner field System.prompt. Session validation is independent of injected business services.
 
 ## Type ownership and migration plan
 
-- In Actions/Support/Contracts/ManagedState.swift keep one prompt store per OwnerRegistry entry beside StateDomain. The PromptSelection contract holds the live projection, ordered usage window, language, sample sizes and revision. Allocate on demand. Hide the mutable store behind grant-checked transactions. Keep values across credential changes. Release them at installation shutdown.
-- In Actions/PromptTree.swift open credential-bound handles over that store. Anonymous handles remain isolated. Reopening with unchanged configuration preserves the exact selection, recency and measurement history. A configuration change atomically restores surviving loads, applies the new capacity and retires earlier handles. Reset explicitly resets the shared selection. Close only releases the handle. Keep one latest publication for usage and model access and fence stale snapshots by handle and generation.
+- In Actions/Support/Contracts/ManagedState.swift resolve the System.prompt field in each registered StateDomain. The PromptSelection contract holds the live projection, ordered usage window, language, sample sizes and revision. Allocate on demand. Hide the mutable store behind grant-checked transactions. Keep values across credential changes. Release them at installation shutdown.
+- In Actions/PromptTree.swift open credential-bound handles over that field. Anonymous handles remain isolated. Reopening with unchanged configuration preserves the exact selection, recency and measurement history. A configuration change atomically restores surviving loads, applies the new capacity and retires earlier handles. Reset explicitly resets the shared selection. Close only releases the handle. Keep one latest publication for usage and model access and fence stale snapshots by handle and generation.
 - In ChannelBindings, ActionShell and Injection/ChannelState require the same grant for a prompt and its Channel. Keep execution identity, transaction validation and session cancellation separate. Private samples use the bound credential.
 - In Agents/Support/Context/AgentPromptRegistry, AssistantPromptBinding, AssistantChatGeneration, AgentRuntime and AgentRuntimeLogWorkflow retain only session handles and request correlation. Remove independent credential selection at sampling. Keep standalone fixtures isolated. Do not change Writer’s fixed Tool selection.
 - Update the Actions and Agents guides, their module and affected directory READMEs, the application architecture and tests. Exercise replacement, expiry, usage attribution, cross-session commands, stale handles, foreign grants, reset, reconfiguration and shutdown in Tests/Agents/Core and Tests/Actions/Contracts. Run engineering checks and simulator builds. Record [verification results](../../validation/Type-Owned-PromptTree.md).
@@ -26,13 +26,13 @@ Actions publishes neutral contracts through FunctionContracts. The host retains 
 | --- | --- |
 | Actions directory | `ActionCapabilityDirectory` browses, footprints and projects explicit `ActionCapabilitySelection` values, reads State, renders Markdown and measures selections. Package adapters use the directory. Native callers navigate `actions.root`. |
 | Rendering | `ActionTreePrompt` returns Markdown, media, State samples and sizes, and an `ActionCallManifest`. `ActionCapabilitySnapshot` freezes one selection with its samples and answers subtree and alternative-selection queries. |
-| Verification | `ActionCallManifest.verify(_:scope:)` checks a `FunctionRequest` against the installed Action declarations. |
-| System commands | `SystemActionApp.contextCommands` declares only `load` and `unload` with the `.context` route. `SystemActionApp.apply(_:arguments:prompt:)` validates arguments and applies them through the caller's `PromptContext`. |
-| Owner-scoped selection | [PromptSelection](../../../MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/README.md) implements residency, dynamic selections, usage windows, eviction and the promptBytes tie-break in the store shared by the owner’s [PromptTree handles](../../../MobileHarness/Actions/PromptTree.swift). |
+| Verification | `ActionCallManifest.verify(_:scope:)` checks a `FunctionRequest` against the model-visible installed Action declarations. |
+| System commands | `SystemActionApp.contextCommands` declares only `load` and `unload` with the `.context` route. `SystemActionApp.apply(_:)` invokes the same System handlers as authenticated direct dispatch. |
+| Owner-scoped selection | [PromptSelection](../../../MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection/README.md) implements residency, dynamic selections, usage windows, eviction and the promptBytes tie-break in the field shared by the owner’s [PromptTree handles](../../../MobileHarness/Actions/PromptTree.swift). |
 | Root Channels | Fixed hosts register at assembly. The Shell grants a bounded lease per endpoint, incarnation and session. [Registration and retirement](#root-channels). |
 | Agents sessions | AgentPromptRegistry manages handles by session and role, publication identity, configuration changes, close and verified use attribution. |
 
-ActionsContainer exposes the shared root and Shell. Actions opens a PromptTree handle for the caller. Register the owner and prompt together. Each Round captures its execution metadata. RootChannel registration reuses the lease of the live execution owner. No admission observer supplies prompt usage.
+ActionsContainer exposes the shared root and Shell. Actions opens a PromptTree handle for the caller. Register the Channel with the same credential as the handle. Each Round captures its execution metadata. RootChannel registration reuses the lease of the live execution owner. No admission observer supplies prompt usage.
 
 ## Ownership
 
@@ -45,13 +45,13 @@ ActionsContainer exposes the shared root and Shell. Actions opens a PromptTree h
 | Call-protocol choice: Action call text, Tool calls or both | Agents |
 | Startup policy, explicit load/unload requests, model access reports and model-context budget | Agents |
 | Automatic loading, selection identities, usage counts, recency, eviction, usage windows and selection-dependent measurements | Actions owner domain |
-| Transactional PromptContext implementation for load and unload | Actions owner domain |
+| Transactional System.prompt edits for load and unload | Actions owner domain |
 | GlobalState dictionary, set/unset execution, State reads and notifications | Actions System Node |
 | Request snapshots, model token counts and provider encoding | Agents |
 | Root Channel capacity, lease lifetime and rejection | Actions |
 | Channel ordering, resource admission, execution, cleanup and result delivery | Actions |
 
-Actions declares the System commands and teaching text. PromptTree stages mutations through its private PromptContext adapter. A failed command or rejected candidate leaves the previous projection intact. Agents decides when to present each command.
+Actions declares the System commands and teaching text. System stages mutations in the private field. A failed command or rejected candidate leaves the previous projection intact. Agents decides when to present each command.
 
 Agents/Support/Context owns role instances, the Actions adapter, asynchronous context preparation and request assembly. Role code configures startup paths and policy and retains its own manager through the session owner. AgentCore keeps its existing dependency on FunctionContracts. See the [AgentCore boundary](../../../MobileHarness/Agents/Support/Core/README.md) and [Context responsibilities](../../../MobileHarness/Agents/Support/Context/README.md).
 
@@ -136,13 +136,13 @@ Root registration uses the complete execution owner.
 
 ## Commands, state and lifecycle
 
-Load and unload keep their model-facing names and argument behavior. These two commands target the credential’s PromptTree. The authenticated producer binds it to the root Channel. The Shell injects the transaction and records the outcome. A role decides whether to expose those commands to its model.
+Load and unload keep their model-facing names and argument behavior. Both commands target the credential’s private field. The Shell supplies the authenticated lease at admission and records the outcome. Direct calls carry an explicit grant. A role decides whether to expose those commands to its model.
 
 ### Shared System variables
 
 Bind one fresh System owner per ActionsContainer installation, even when hosts reuse an assembly. All roles and sessions read the same in-memory GlobalState through normal State reflection, typed root read and observe, prompt sampling and diagnostics. Retain it across prompt reset, session closure and suspension. Release the live store on shutdown. A new installation starts empty. Frozen samples keep their original facts.
 
-In Tree/SystemActions.swift and SystemActionApp.swift make set and unset normal scheduled and direct Actions with operation/key receipts. Serialize commits, validate keys (1–64 UTF-8 bytes), values (up to 1,024 bytes), key count (32) and encoded map size (4,096 bytes) before publishing changes. Rejection keeps the last committed map. Only load/unload use PromptContext. Remove variable access from PromptTree.swift, the injection adapter, PromptSelection, directory, snapshot, NodeClient and caller-supplied projection contracts. Bind handlers and the observable reader together in Composition and ActionsContainer. Update System resources, the Actions and Agents guides, Composition, Tree, Contracts, capability directory, Agent context and cross-module READMEs.
+In Tree/SystemActions.swift and SystemActionApp.swift make set and unset normal scheduled and direct Actions with operation/key receipts. Serialize commits, validate keys (1–64 UTF-8 bytes), values (up to 1,024 bytes), key count (32) and encoded map size (4,096 bytes) before publishing changes. Rejection keeps the last committed map. Only load/unload use the context route. Remove variable access from PromptTree.swift, the injection adapter, PromptSelection, directory, snapshot, NodeClient and caller-supplied projection contracts. Bind handlers and the observable reader together in Composition and ActionsContainer. Update System resources, the Actions and Agents guides, Composition, Tree, Contracts, capability directory, Agent context and cross-module READMEs.
 
 Migrate Actions contract fixtures, Agent prompt/diagnostic tests and App composition inventory. Exercise independent installations, cross-session reads, observation, snapshot stability, rollback, ordinary execution without prompt injection and selection isolation. Run engineering checks and the simulator build.
 

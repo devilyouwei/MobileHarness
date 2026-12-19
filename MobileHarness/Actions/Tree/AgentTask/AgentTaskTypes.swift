@@ -9,50 +9,57 @@ public struct ActiveAgentTask: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-package enum TaskMutation: Sendable {
-    case update(String)
-    case finish(String)
-    case cancel(String)
-}
-
-/// The task service reports the committed record. State reads never query the repository.
-package enum TaskReceipt: Sendable {
-    case active(ActiveAgentTask)
-    case ended(String)
-
-    package func applying(to current: [ActiveAgentTask]) -> [ActiveAgentTask] {
-        var result = current
-        switch self {
-        case .active(let record):
-            if let index = result.firstIndex(where: { $0.id == record.id }) {
-                result[index] = record
-            } else {
-                result.append(record)
-            }
-        case .ended(let id):
-            result.removeAll { $0.id == id }
-        }
-        return result
+/// The task runtime shares the lifetime and serialization gate of its private State.
+@MainActor package struct AgentTaskState {
+    private let cell: StateCell<[ActiveAgentTask]>
+    package init<N>(_ key: StateKey<N, [ActiveAgentTask]>, state: ActionStateContext) throws {
+        let (field, owner) = try state.resolve(key)
+        guard owner != nil else { throw ActionExecutionError.invalidInvocation }
+        cell = field
     }
-}
 
-package protocol AgentTaskWriting: AnyObject, Sendable {
-    func changeTask(_ change: TaskMutation, input: any FunctionInput) async throws -> TaskReceipt
-}
+    package init<N>(_ key: StateKey<N, [ActiveAgentTask]>, registry: OwnerRegistry, type: ObjectIdentifier) throws {
+        cell = try registry.initialDomain(for: type).cell(key.path) { [ActiveAgentTask]() }
+    }
 
-package typealias TaskCommit = @Sendable (TaskMutation, any FunctionInput) async throws -> TaskReceipt
-
-extension ActiveAgentTask {
-    /// Runtime termination can settle work outside a model invocation.
-    @MainActor package static func retire<N>(
-        _ id: String, from key: StateKey<N, [Self]>, credential: OwnerCredential
-    ) throws {
+    private init<N>(_ key: StateKey<N, [ActiveAgentTask]>, credential: OwnerCredential) throws {
         try credential.check()
-        let cell = try credential.domain.cell(key.path) { [Self]() }
-        let remaining = TaskReceipt.ended(id).applying(to: cell.value)
-        if remaining != cell.value {
-            cell.value = remaining
-            cell.changes.publish()
-        }
+        cell = try credential.domain.cell(key.path) { [ActiveAgentTask]() }
     }
+
+    package static func hasWork<N>(_ key: StateKey<N, [ActiveAgentTask]>, credential: OwnerCredential) throws -> Bool {
+        let field = try Self(key, credential: credential)
+        return field.cell.committing || !field.cell.value.isEmpty
+    }
+
+    package static func interrupt<N>(
+        _ key: StateKey<N, [ActiveAgentTask]>, credential: OwnerCredential,
+        delegation: String, reason: String, cancelled: Bool
+    ) async throws {
+        let field = try Self(key, credential: credential)
+        try field.begin()
+        defer { field.release() }
+        guard let runtime = field.runtime else { return }
+        try await runtime.interrupt(
+            field, delegation: delegation, reason: reason, cancelled: cancelled)
+    }
+
+    package var runtime: (any AgentTaskRuntime)? { cell.runtime as? any AgentTaskRuntime }
+    package func begin() throws {
+        guard !cell.committing else { throw ActionExecutionError.invalidInvocation }
+        cell.committing = true
+    }
+    package func release() { cell.committing = false }
+    package func publish(_ list: [ActiveAgentTask], runtime: any AgentTaskRuntime) {
+        cell.runtime = runtime
+        guard list != cell.value else { return }
+        cell.value = list
+        cell.changes.publish()
+    }
+}
+
+/// A credential alone can report an interruption, but cannot acquire the State writer.
+@MainActor package protocol AgentTaskRuntime: Sendable {
+    func interrupt(_ field: AgentTaskState, delegation: String, reason: String, cancelled: Bool)
+        async throws
 }

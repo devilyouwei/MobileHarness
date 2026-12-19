@@ -804,32 +804,24 @@ func photographerPhotoFailuresDoNotFabricateVisionOrRepeatCapture(
     await harness.close()
 }
 
-@Test(.actionCatalog) func capturedPhotoStorePersistsOwnedBytesAndRejectsOverflow() async throws {
+@Test(.actionCatalog) func explicitAlbumImportsPersistBytesAndRejectOverflow() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
-    let owner = StorageOwner(
-        namespace: "photos", source: "assistant", session: UUID().uuidString,
-        input: UUID().uuidString)
     let store = try fixtureMediaStore(root: root)
     let bytes = Data([0xff, 0xd8, 0xff, 0xd9])
-    let id = try await store.save(bytes, owner: owner)
+    let id = try await store.importPhoto(
+        bytes, metadata: .init(mime: "image/jpeg", width: 1, height: 1, capturedAt: nil, origin: "camera"))
     let restarted = try fixtureMediaStore(root: root)
-    #expect(try await restarted.read(id, owner: owner) == bytes)
-    await #expect(throws: FileStorageError.invalidFile) {
-        try await restarted.read(
-            id,
-            owner: .init(
-                namespace: owner.namespace, source: owner.source, session: UUID().uuidString, input: owner.input))
+    #expect(try await restarted.readAlbum(id) == bytes)
+    for _ in 1..<32 {
+        _ = try await store.importPhoto(
+            bytes, metadata: .init(mime: "image/jpeg", width: 1, height: 1, capturedAt: nil, origin: "camera"))
     }
     await #expect(throws: FileStorageError.self) {
-        try await restarted.read(
-            id,
-            owner: StorageOwner(
-                namespace: "photos", source: owner.source, session: owner.session, input: UUID().uuidString))
+        _ = try await store.importPhoto(
+            bytes, metadata: .init(mime: "image/jpeg", width: 1, height: 1, capturedAt: nil, origin: "camera"))
     }
-    for _ in 1..<32 { _ = try await store.save(bytes, owner: owner) }
-    await #expect(throws: FileStorageError.self) { _ = try await store.save(bytes, owner: owner) }
-    #expect(try await store.read(id, owner: owner) == bytes)
+    #expect(try await store.readAlbum(id) == bytes)
 }
 
 private actor PhotoFunctionEndpoint: CameraControlCapability {
@@ -1041,31 +1033,19 @@ func actionParserFailureCancelsOpenModelStreamWithoutWaitingForAnotherEvent()
     if case .cancelled = ended {} else { Issue.record("Failed protocol did not cancel the open model stream") }
 }
 
-@Test(.actionCatalog) func persistedMediaReadsRequireTheCompleteProducingOwner() async throws {
+@Test(.actionCatalog) func albumReadsRequireTheSavedFileAfterReopening() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try fixtureMediaStore(root: root)
-    let owner = StorageOwner(
-        namespace: "photos", source: "assistant", session: UUID().uuidString,
-        input: UUID().uuidString)
     let bytes = Data([1, 2, 3])
-    let id = try await store.save(bytes, owner: owner)
+    let id = try await store.importPhoto(
+        bytes, metadata: .init(mime: "image/jpeg", width: 1, height: 1, capturedAt: nil, origin: "camera"))
     let restarted = try fixtureMediaStore(root: root)
-    #expect(try await restarted.read(id, owner: owner) == bytes)
-    await #expect(throws: FileStorageError.invalidFile) {
-        try await restarted.read(
-            id, owner: .init(namespace: owner.namespace, source: "other", session: owner.session, input: owner.input))
-    }
-    await #expect(throws: FileStorageError.invalidFile) {
-        try await restarted.read(
-            id,
-            owner: .init(
-                namespace: owner.namespace, source: owner.source, session: owner.session, input: UUID().uuidString))
-    }
-    await #expect(throws: FileStorageError.invalidFile) { try await restarted.read("media_999999", owner: owner) }
+    #expect(try await restarted.readAlbum(id) == bytes)
+    await #expect(throws: FileStorageError.invalidFile) { try await restarted.readAlbum("media_999999") }
     try FileManager.default.removeItem(
         at: root.appendingPathComponent(try #require(try testSQLiteRepositories(root).media.media(id)).path))
-    await #expect(throws: FileStorageError.invalidFile) { try await restarted.read(id, owner: owner) }
+    await #expect(throws: FileStorageError.invalidFile) { try await restarted.readAlbum(id) }
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) func admittedUserJoinsReadyContinuationAndPreservesNativePairs()
@@ -1628,30 +1608,20 @@ func decisionContinuesThroughThirtySixRoundsAndOneHundredFortyFourNativeEffects(
     await harness.close()
 }
 
-@Test func photoFIFOReclaimsOldestCacheFilesAndRetainsNewestAcrossRestart() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: root) }
-    let owner = StorageOwner(
-        namespace: "photos", source: "assistant", session: UUID().uuidString,
-        input: UUID().uuidString)
-    let limits = MediaStore.Limits(maximumPhotos: 3, maximumBytes: 12, overflowPolicy: .evictOldest)
-    let store = try fixtureMediaStore(root: root, limits: limits)
+@Test @MainActor func previewFIFOReclaimsOldestImagesAndCloseRetiresTheCache() async throws {
+    let previews = CameraPreviewStore { _ in throw FileStorageError.invalidFile }
+    try previews.open()
     var ids: [String] = []
-    for index in 0..<8 { ids.append(try await store.save(Data(repeating: UInt8(index), count: 4), owner: owner)) }
-    let restarted = try fixtureMediaStore(root: root, limits: limits)
-    for (index, id) in ids.enumerated() {
-        if index < 5 {
-            await #expect(throws: FileStorageError.invalidFile) { try await restarted.read(id, owner: owner) }
-        } else {
-            #expect(try await restarted.read(id, owner: owner) == Data(repeating: UInt8(index), count: 4))
-        }
-        #expect(
-            FileManager.default.fileExists(
-                atPath: root.appendingPathComponent(try #require(try testSQLiteRepositories(root).media.media(id)).path)
-                    .path)
-                == (index >= 5))
+    for _ in 0..<(CameraPreviewStore.maximumImages + 3) {
+        let id = try await previews.reserve()
+        try await previews.publish(Data([1]), id: id, width: 1, height: 1)
+        ids.append(id)
     }
-    #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.hasSuffix(".jpg") }.count == 3)
+    #expect(try previews.snapshot().images.map(\.id) == Array(ids.dropFirst(3)))
+    #expect(throws: CameraControlError.photoUnavailable) { try previews.original(ids[0]) }
+    await previews.clear()
+    try previews.open()
+    #expect(try previews.snapshot().images.isEmpty)
 }
 
 @Test(arguments: [false, true])
@@ -2725,6 +2695,8 @@ func settledActionsAndSpeechShareOneContinuation(fail: Bool) async throws {
     let owner = try #require(turns.first { $0.id == "first-input" })
     let original = try #require(owner.modelRequests)
     try #require(original.count == 2)
+    #expect(original.first?.producerMetadata == nil)
+    #expect(original.last?.producerMetadata?["sessionID"] == nil)
     #expect(original.last?.producerMetadata?["actionObservations"]?.contains("second business result") == true)
     #expect(original.last?.producerMetadata?["actionObservations"]?.contains(fail ? "failed" : "succeeded") == true)
     let requests = await harness.model.requests

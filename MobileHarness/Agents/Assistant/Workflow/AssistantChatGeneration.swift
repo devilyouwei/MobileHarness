@@ -42,11 +42,10 @@ extension AssistantChatWorker {
         budget = resumed?.budget
         resultBytes = 0
         generationFinishReason = nil
-        var cancelledParkedRound = false
         do {
             if let key = settlingRoundID {
                 recorded = true
-                try await settleParkedRound(key, input: input, cancelled: &cancelledParkedRound)
+                try await settleParkedRound(key, input: input)
                 return
             }
             let selection = AgentDecisionContext(
@@ -120,7 +119,7 @@ extension AssistantChatWorker {
             return
         } catch {
             await finishFailedGeneration(
-                error, input: input, recorded: recorded, cancelledParkedRound: cancelledParkedRound)
+                error, input: input, recorded: recorded)
         }
     }
 
@@ -191,9 +190,8 @@ extension AssistantChatWorker {
     }
 
     /// Resumes a parked round whose Action results have settled, or settles its cancelled calls.
-    private func settleParkedRound(_ key: String, input: AgentInput, cancelled: inout Bool) async throws {
+    private func settleParkedRound(_ key: String, input: AgentInput) async throws {
         guard var parked = pendingRounds.removeValue(forKey: key) else { throw CommunicationError.scopeClosed }
-        cancelled = parked.cancelled
         roundID = key
         budget = parked.budget
         requestCatalog = parked.catalog
@@ -248,7 +246,7 @@ extension AssistantChatWorker {
     /// Terminal bookkeeping for a generation that failed or was cancelled. Each persistence failure is appended to
     /// the reported description instead of hiding the original error.
     func finishFailedGeneration(
-        _ error: any Error, input: AgentInput, recorded: Bool, cancelledParkedRound: Bool
+        _ error: any Error, input: AgentInput, recorded: Bool
     ) async {
         await speechOutput?.cancel(input: input)
         do {
@@ -272,11 +270,6 @@ extension AssistantChatWorker {
                     scope, input: input,
                     result: ToolResult(callID: input.id, value: String(failure.prefix(1024)), isError: true))
             } catch { failure += "; task report failed: \(error)" }
-        }
-        do {
-            if !cancelled && !cancelledParkedRound { try await failTask(session: input.sessionID, reason: failure) }
-        } catch {
-            failure += "; local task cleanup failed: \(error)"
         }
         if recorded {
             do {
@@ -413,10 +406,11 @@ extension AssistantChatWorker {
                 requestJSON: try Self.historyRequest(providerRequest.messages),
                 decisionMetadata: try decisionMetadata(
                     states: requestedStates))
-            historyRequest.producerMetadata = ["sessionID": input.sessionID]
-            historyRequest.producerMetadata?["actionObservations"] = resumed?.actionObservations
-            if resumed != nil, inputText != nil {
-                historyRequest.producerMetadata?["joinedInput"] = "true"
+            if let resumed {
+                var metadata: [String: String] = [:]
+                metadata["actionObservations"] = resumed.actionObservations
+                if inputText != nil { metadata["joinedInput"] = "true" }
+                if !metadata.isEmpty { historyRequest.producerMetadata = metadata }
             }
             // A runtime-origin input that continues a prior input is a ReACT round, not a user turn.
             if input.metadata.origin == .runtime, input.metadata.parentID != nil { historyRequest.isObservation = true }

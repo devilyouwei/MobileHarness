@@ -1,6 +1,6 @@
 # Execution Shell
 
-The Shell schedules Actions and records their results. Callers account for model usage when parsing calls. The [round](../Contracts/Round.swift) routes prompt commands to the registered projection and submits business Actions to the scheduler.
+The Shell schedules Actions and records their results. Callers account for model usage when parsing calls. The [round](../Contracts/Round.swift) routes prompt commands to the owner’s System.prompt field and submits business Actions to the scheduler.
 
 ```mermaid
 flowchart LR
@@ -17,7 +17,7 @@ flowchart LR
 
 ### Scheduling
 
-Register a container-issued OwnerCredential with optional [Agent and Gateway services](../Injection/README.md). A second binding for the same live lease must match each underlying service by reference. The same prompt cannot back two owners. RootChannel.start creates the round, with trusted adapters supplying input and batch correlation. RoundGate processes load and unload in admission order outside paired groups. It injects the bound prompt transaction, records the start and terminal through RoundResults and skips the business queues. A rejected candidate preserves the previous projection. The next model request sees committed changes. The installed route determines command handling even without a prompt. Missing dependencies produce a failed execution with missingDependency and notStarted. No start is issued. System set and unset follow ordinary root scheduling and commit shared values at execution. Scheduled Actions check required slots before acquiring resources. Other work continues.
+Register a container-issued OwnerCredential with optional [Agent and Gateway services](../Injection/README.md). A second binding for the same live lease must match each underlying service by reference. Sessions of one type share a selection. RootChannel.start creates the round, with trusted adapters supplying input and batch correlation. RoundGate processes load and unload in admission order outside paired groups. It invokes the System handler with the authenticated lease, records the start and terminal through RoundResults and skips the business queues. A rejected candidate preserves the previous projection. The next model request sees committed changes. Missing owner authority fails the command without changing State. Missing business services fail scheduled execution with missingDependency before start. System set and unset follow ordinary root scheduling and commit shared values at execution. Scheduled Actions check required slots before acquiring resources. Other work continues.
 
 [RoundResults](../Contracts/RoundResult.swift) reserves a slot for each execution ID before submission. The index rejects duplicate IDs and routes each terminal result to its original position. A rejected submission releases its slot and call ID. Settlement retains ordered evidence for replay and clears transient indexes. Only reserved executions can contribute start and finish events.
 
@@ -111,7 +111,7 @@ Preparation reserves Channel capacity before the asynchronous prepare hop, valid
 
 ### Model-facing prompts
 
-The guide allows exact installed Action paths before a Node is loaded and after it is unloaded. A model reference loads the owning Node for the next prompt even on argument errors. Only explicit System commands produce load receipts. The Shell retains the same admission and execution checks for every call.
+The guide allows exact model-visible Action paths before a Node is loaded and after it is unloaded. A model reference loads the owning Node for the next prompt even on argument errors. Only explicit System commands produce load receipts. The Shell retains the same admission and execution checks for every call.
 
 The Shell owns XML output and scheduling examples, including serial count-then-expression steps, same-response open and capture on a single channel, escaped attributes, wait barriers, lexical restoration and invalid forms. Direct native-tool requests consume their own schema and the applicable protocol-neutral workflows. The text is bilingual Markdown compiled into the Actions index by `ActionAppIndexPlugin` and exposed by [ActionShellPrompt.swift](../ActionShellPrompt.swift) with exact-language selection and English fallback. It is independent of the tree, and the caller places it directly before the tree.
 

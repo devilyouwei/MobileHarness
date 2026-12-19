@@ -213,7 +213,9 @@ final class VimWriterHost: @unchecked Sendable {
         self.renderer = renderer
         let assembly = try BehaviorAssembly(
             capabilityModules: [
-                AgentTaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: vim, renderer: renderer),
+                AgentTaskActionApp(
+                    repository: records.agentTasks, assistant: AssistantAgent.self, writer: WriterAgent.self),
+                WorkspaceActionApp(editor: artifacts, vim: vim, renderer: renderer),
                 EditorActionApp(workspace: artifacts), VimActionApp(service: vim), WebActionApp(workspaces: renderer),
                 UIIsland(activities: IslandActivities(island: island)),
             ], rootFunctions: SystemActionApp.functions)
@@ -228,8 +230,7 @@ final class VimWriterHost: @unchecked Sendable {
             streaming: vim,
             history: WriterHistoryStore(
                 records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs)),
-            executions: records.writerExecutions, communications: records.agentMessages, editingBackend: .vim,
-            tasks: records.agentTasks)
+            executions: records.writerExecutions, communications: records.agentMessages, editingBackend: .vim)
         let requester = VimWriterRequesterAgent()
         let manager = AgentManager()
         try await manager.register(requester, sessionID: session)

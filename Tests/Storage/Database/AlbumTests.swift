@@ -20,22 +20,17 @@ import UI
     import UniformTypeIdentifiers
 #endif
 
-private let albumOwner = StorageOwner(
-    namespace: "photos", source: "assistant", session: "album-session", input: "album-input")
 private func albumMetadata(_ mime: String = "image/jpeg", date: Date? = nil) -> MediaMetadata {
     MediaMetadata(mime: mime, width: 2, height: 3, capturedAt: date, origin: "import")
 }
 
-@Test func albumCollectionIsSeparateFromReadyAndSurvivesReopening() async throws {
+@Test func explicitAlbumImportSurvivesReopening() async throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
     defer { try? FileManager.default.removeItem(at: url) }
     let files = try MemoryFileStore()
     let first = try SQLiteRepositories(url: url)
     let store = MediaStore(repository: first.media, files: files)
-    let id = try await store.save(Data([1, 2, 3]), owner: albumOwner)
-    #expect(try await store.albumPage().items.isEmpty)
-    try await store.collect(id, owner: albumOwner, metadata: albumMetadata())
-    try await store.collect(id, owner: albumOwner, metadata: albumMetadata())
+    let id = try await store.importPhoto(Data([1, 2, 3]), metadata: albumMetadata())
     #expect(try await store.albumPage().items.map(\.id) == [id])
     try await first.shutdown()
     let second = try SQLiteRepositories(url: url)
@@ -51,14 +46,12 @@ private func albumMetadata(_ mime: String = "image/jpeg", date: Date? = nil) -> 
     let store = MediaStore(
         repository: records.media, files: files,
         limits: .init(maximumPhotos: 2, maximumBytes: 8, overflowPolicy: .evictOldest))
-    let kept = try await store.save(Data([1, 2]), owner: albumOwner)
-    try await store.collect(kept, owner: albumOwner, metadata: albumMetadata())
-    let temporary = try await store.save(Data([3, 4]), owner: albumOwner)
-    let replacement = try await store.save(Data([5, 6]), owner: albumOwner)
-    #expect(try records.media.media(temporary)?.state == "unavailable")
+    let kept = try await store.importPhoto(Data([1, 2]), metadata: albumMetadata())
+    _ = try await store.importPhoto(Data([5, 6]), metadata: albumMetadata())
+    await #expect(throws: FileStorageError.capacityExceeded) {
+        _ = try await store.importPhoto(Data([7]), metadata: albumMetadata())
+    }
     #expect(try await store.readAlbum(kept) == Data([1, 2]))
-    try await store.collect(replacement, owner: albumOwner, metadata: albumMetadata())
-    await #expect(throws: FileStorageError.capacityExceeded) { _ = try await store.save(Data([7]), owner: albumOwner) }
     #expect(try await store.albumPage().items.count == 2)
     try await records.shutdown()
 }
@@ -73,7 +66,7 @@ private func albumMetadata(_ mime: String = "image/jpeg", date: Date? = nil) -> 
     var ids: [String] = []
     for index in 0..<43 {
         let data = Data([UInt8(index), 0, 255])
-        let id = try await store.importPhoto(data, owner: albumOwner, metadata: albumMetadata("image/png", date: date))
+        let id = try await store.importPhoto(data, metadata: albumMetadata("image/png", date: date))
         ids.append(id)
         #expect(try await store.readAlbum(id) == data)
     }
@@ -110,7 +103,7 @@ private actor AlbumFailingRemoveStore: FileStore {
     let records = try SQLiteRepositories.temporary()
     let files = try AlbumFailingRemoveStore()
     let store = MediaStore(repository: records.media, files: files)
-    let id = try await store.importPhoto(Data([1, 2]), owner: albumOwner, metadata: albumMetadata())
+    let id = try await store.importPhoto(Data([1, 2]), metadata: albumMetadata())
     await #expect(throws: (any Error).self) { try await store.deleteAlbum(id) }
     #expect(try records.media.albumMedia(id) == nil)
     #expect(try records.media.media(id)?.state == "deleting")
@@ -118,7 +111,7 @@ private actor AlbumFailingRemoveStore: FileStore {
     let reopened = MediaStore(repository: records.media, files: files)
     #expect(try await reopened.albumPage().items.isEmpty)
     #expect(try records.media.media(id)?.state == "deleted")
-    await #expect(throws: FileStorageError.invalidFile) { try await reopened.read(id, owner: albumOwner) }
+    await #expect(throws: FileStorageError.invalidFile) { try await reopened.readAlbum(id) }
     try await records.shutdown()
 }
 
@@ -146,7 +139,7 @@ private actor AlbumFailingRemoveStore: FileStore {
         let records = try SQLiteRepositories.temporary()
         let store = MediaStore(repository: records.media, files: try MemoryFileStore())
         let service = PhotoAlbumService(photos: store, export: { _ in })
-        _ = try await service.perform(.importPhotos([AlbumImportSource { data }]), owner: albumOwner)
+        _ = try await service.perform(.importPhotos([AlbumImportSource { data }]))
         let id = try #require(try await store.albumPage().items.first?.id)
         #expect(try await store.readAlbum(id) == data)
         let thumbnail = try await NativeAlbumImage.thumbnail(data)
@@ -162,7 +155,7 @@ private actor AlbumFailingRemoveStore: FileStore {
         let result = try await service.perform(
             .importPhotos([
                 AlbumImportSource { jpeg }, AlbumImportSource { Data([0]) }, AlbumImportSource { png },
-            ]), owner: albumOwner)
+            ]))
         guard case .imported(let count, let failures) = result else {
             Issue.record("Expected batch result")
             return
@@ -175,10 +168,10 @@ private actor AlbumFailingRemoveStore: FileStore {
         }
         let id = try #require(page.items.first?.id)
         await #expect(throws: PhotoAlbumError.unavailable) {
-            _ = try await service.perform(.export(id), owner: albumOwner)
+            _ = try await service.perform(.export(id))
         }
         #expect(try await store.albumPage().items.count == 2)
-        guard case .image(let thumbnail) = try await service.perform(.image(id, thumbnail: true), owner: albumOwner)
+        guard case .image(let thumbnail) = try await service.perform(.image(id, thumbnail: true))
         else {
             Issue.record("Expected thumbnail")
             return
@@ -249,10 +242,10 @@ private actor AlbumExportGate {
 @Test func albumExportRejectsOverlappingMutationAndJoinsCommittedWork() async throws {
     let records = try SQLiteRepositories.temporary()
     let store = MediaStore(repository: records.media, files: try MemoryFileStore())
-    let id = try await store.importPhoto(Data([1, 2]), owner: albumOwner, metadata: albumMetadata())
+    let id = try await store.importPhoto(Data([1, 2]), metadata: albumMetadata())
     let gate = AlbumExportGate()
     let service = PhotoAlbumService(photos: store, export: { _ in await gate.wait() })
-    let export = Task { try await service.perform(.export(id), owner: albumOwner) }
+    let export = Task { try await service.perform(.export(id)) }
     for _ in 0..<1000 {
         if await gate.entered { break }
         try await Task.sleep(for: .milliseconds(1))
@@ -263,7 +256,7 @@ private actor AlbumExportGate {
         Issue.record("Export did not enter")
         return
     }
-    await #expect(throws: PhotoAlbumError.busy) { _ = try await service.perform(.delete(id), owner: albumOwner) }
+    await #expect(throws: PhotoAlbumError.busy) { _ = try await service.perform(.delete(id)) }
     export.cancel()
     await gate.release()
     guard case .completed = try await export.value else {
@@ -280,7 +273,7 @@ func albumUIRequestsExecuteThroughPhotographerAndGateway() async throws {
     try ui.start()
     let records = try SQLiteRepositories.temporary()
     let store = MediaStore(repository: records.media, files: try MemoryFileStore())
-    let id = try await store.importPhoto(Data([1, 2]), owner: albumOwner, metadata: albumMetadata())
+    let id = try await store.importPhoto(Data([1, 2]), metadata: albumMetadata())
     let service = PhotoAlbumService(photos: store, export: { _ in throw PhotoAlbumError.unavailable })
     let manager = AgentManager()
     let policy = try CommunicationPolicy(
@@ -328,13 +321,11 @@ private struct AlbumTools: FixtureRoutes { let definitions: [ActionBinding] }
     for mime in ["image/png", "video/quicktime", "image/jpeg", "video/quicktime", "image/heic"] {
         let metadata = albumMetadata(mime, date: date)
         if mime.hasPrefix("video/") {
-            let reserve: (Int, StorageOwner, MediaMetadata, Date) throws -> MediaFileRecord = records.media.reserveVideo
-            let item = try reserve(1, albumOwner, metadata, date)
+            let item = try records.media.reserveMedia(bytes: 1, metadata: metadata, createdAt: date)
             try records.media.setMedia(item.id, state: "ready", failure: nil)
-            try records.media.collectPhoto(item.id, metadata: nil, at: date)
             videos.append(item.id)
         } else {
-            photos.append(try await store.importPhoto(Data([1]), owner: albumOwner, metadata: metadata))
+            photos.append(try await store.importPhoto(Data([1]), metadata: metadata))
         }
     }
     let windows = WindowState()

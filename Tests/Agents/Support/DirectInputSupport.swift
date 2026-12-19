@@ -6,6 +6,7 @@ import FunctionContracts
 import Gateway
 import ModelKit
 import OSLog
+import Testing
 import UI
 
 @testable import Agents
@@ -129,6 +130,8 @@ actor ResourceTestPreferences: ModelResourcePreferencesCapability {
     }
 }
 @MainActor struct HistoryTestRuntime {
+    let actions: ActionsContainer
+    let assistant: AssistantAgent
     nonisolated let host: MemoryExecutionSession
     nonisolated let controls: ApplicationControlExecutionSession
     let ui: UIContainer
@@ -141,6 +144,8 @@ actor ResourceTestPreferences: ModelResourcePreferencesCapability {
     func shutdown() async {
         await controls.shutdown()
         await host.shutdown()
+        await assistant.stop()
+        do { try await actions.stop() } catch { Issue.record(error) }
         await ui.stop()
     }
     func refresh() async throws {

@@ -60,7 +60,7 @@ private func waitForStorageClosed(_ storage: SQLiteDatabaseStorage) async throws
         await #expect(throws: RecordStorageError.closed) { try await repositories.devices.nativeDevice(device) }
         await #expect(throws: RecordStorageError.closed) {
             try await repositories.agentTasks.update(
-                session: "dialog_1", agent: "assistant", text: "late", requestID: nil)
+                agent: "assistant", text: "late", requestID: nil)
         }
         let replacement = SQLiteDatabaseFactory.make(databaseURL: url)
         try await replacement.start()
@@ -78,7 +78,7 @@ private func waitForStorageClosed(_ storage: SQLiteDatabaseStorage) async throws
         let seed = try SQLiteRepositories(url: url)
         let dialog = try await seed.assistantConversations.current()
         let task = try await seed.agentTasks.update(
-            session: dialog.id, agent: "assistant", text: "interrupted", requestID: nil)
+            agent: "assistant", text: "interrupted", requestID: nil)
         let identity = AssistantMessageIdentity(
             clientID: "old-response", inputID: "old-input", role: "assistant", kind: "response", order: 1,
             date: Date())
@@ -89,9 +89,11 @@ private func waitForStorageClosed(_ storage: SQLiteDatabaseStorage) async throws
         let chat = try storage.repositories().assistantMessages
         let message = try #require(try await chat.messages(dialog: dialog.id, after: nil).first)
         #expect(message.id == id && message.state == "interrupted")
-        let result = try await storage.repositories().agentTasks.history(agent: "assistant", before: nil, limit: 1)
+        let records = try storage.repositories().agentTasks
+        #expect(try records.active(agent: "assistant")?.id == task)
+        let result = try await records.history(agent: "assistant", before: nil, limit: 1)
             .first
-        #expect(result?.id == task && result?.status == .failed && result?.summary == nil)
+        #expect(result?.id == task && result?.status == .running && result?.summary == nil)
         let live = try await chat.beginMessage(
             dialog: dialog.id,
             identity: .init(
@@ -224,13 +226,18 @@ private func waitForStorageClosed(_ storage: SQLiteDatabaseStorage) async throws
         let storage = SQLiteDatabaseStorage { try SQLiteRepositories.temporary() }
         let photos = MediaStore(
             repository: { try storage.repositories().media }, files: .success(try MemoryFileStore()))
-        let owner = StorageOwner(namespace: "photos", source: "fixture", session: "session", input: "input")
-        await #expect(throws: RecordStorageError.notReady) { try await photos.save(Data([1, 2, 3]), owner: owner) }
+        await #expect(throws: RecordStorageError.notReady) {
+            try await photos.importPhoto(
+                Data([1, 2, 3]),
+                metadata: .init(mime: "image/jpeg", width: 1, height: 1, capturedAt: nil, origin: "camera"))
+        }
         try await storage.start()
-        let id = try await photos.save(Data([1, 2, 3]), owner: owner)
-        #expect(try await photos.read(id, owner: owner) == Data([1, 2, 3]))
+        let id = try await photos.importPhoto(
+            Data([1, 2, 3]), metadata: .init(mime: "image/jpeg", width: 1, height: 1, capturedAt: nil, origin: "camera")
+        )
+        #expect(try await photos.readAlbum(id) == Data([1, 2, 3]))
         try await storage.stop()
-        await #expect(throws: RecordStorageError.closed) { try await photos.read(id, owner: owner) }
+        await #expect(throws: RecordStorageError.closed) { try await photos.readAlbum(id) }
     }
 
     @Test @MainActor func rootRollbackStopsConsumersBeforeClosingStorage() async throws {
@@ -242,7 +249,6 @@ private func waitForStorageClosed(_ storage: SQLiteDatabaseStorage) async throws
                 id: "consumer", dependencies: ["storage"], start: { throw StorageRuntimeFixtureError.consumer },
                 stop: {
                     cleanupTask = try await storage.repositories().agentTasks.update(
-                        session: try await storage.repositories().assistantConversations.current().id,
                         agent: "assistant", text: "cleanup", requestID: nil)
                 }),
         ])

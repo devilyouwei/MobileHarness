@@ -31,9 +31,9 @@ import Testing
     #expect(initial.actions.first { $0.path == call.actionPath }?.route == .context)
     #expect(!initial.permits(call))
     #expect(try catalog("other").actions.allSatisfy { $0.path.domain.isEmpty })
-    let load = try #require(ActionIdentifier(path: call.actionPath.description))
-    _ = try sessions.tree(session: "s", role: "caller", configuration: configuration).apply(
-        .init(actionPath: load, parameters: call.parameters))
+    #expect(call.actionPath == SystemActions.loadDeclaration.path)
+    try sessions.tree(session: "s", role: "caller", configuration: configuration).load(
+        path: #require(call.parameters["path"]))
     #expect(try catalog("caller").resolveAction("Example.run", parameters: [:]).actionPath.nodePath == "Example")
     #expect(try catalog("other").actions.allSatisfy { $0.path.domain.isEmpty })
 

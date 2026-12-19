@@ -4,20 +4,18 @@ import ModelKit
 import OSLog
 import StorageChat
 import StorageCore
-import StorageTasks
 import UI
 
 /// Live Agent state stays in memory; normalized SQLite rows are the durable business facts.
 public enum AssistantConversationStorage {
     public static func store(
         repository: AgentContextRepository<AssistantContextState>, messages: any AssistantMessageRepository,
-        tasks: any AgentTaskRepository,
         conversations: any AssistantConversationRepository, logs: any ModelRequestLogRepository
     ) throws
         -> AssistantHistoryStore
     {
         let records = try AssistantRecordStore(
-            repository: messages, tasks: tasks, conversations: conversations, logs: logs)
+            repository: messages, conversations: conversations, logs: logs)
         return AssistantHistoryStore(
             contextIdentity: repository.scopeID, records: records,
             restore: { history in

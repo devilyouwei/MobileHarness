@@ -150,6 +150,7 @@ public struct CameraCaptureSettings: Codable, Sendable, Equatable {
 }
 
 public protocol CameraControlCapability: Sendable {
+    func videoSnapshot() async throws -> MultimodalContextSnapshot
     func previewSnapshot() async throws -> MultimodalContextSnapshot
     func loadPreviewImage(_ id: String, invocation: any FunctionInput) async throws -> String
     func loadPreviewImages(_ ids: [String], invocation: any FunctionInput) async throws -> String
@@ -177,11 +178,9 @@ public enum CameraControlError: Error, Equatable, Sendable, ActionExecutionFailu
     case permissionDenied
     case unavailable
     case photoUnavailable
-    case pendingVideo
     case lensNotOwned
     public var errorDescription: String? {
         switch self {
-        case .pendingVideo: "Save or discard the pending video before closing the camera."
         case .notForeground: "Bring the app to the foreground and try again."
         case .busy: "The camera is busy. Try again."
         case .disabled: "The camera is off"
@@ -193,7 +192,6 @@ public enum CameraControlError: Error, Equatable, Sendable, ActionExecutionFailu
     }
     public var executionFailureCode: ActionExecutionFailureCode {
         switch self {
-        case .pendingVideo: .init(rawValue: "pendingVideo")
         case .permissionDenied: .permissionDenied
         case .notForeground: .init(rawValue: "background")
         case .busy: .init(rawValue: "busy")
@@ -206,6 +204,9 @@ public enum CameraControlError: Error, Equatable, Sendable, ActionExecutionFailu
 }
 
 extension CameraControlCapability {
+    public func videoSnapshot() async throws -> MultimodalContextSnapshot {
+        .init(facts: Data("null".utf8))
+    }
     public func previewSnapshot() async throws -> MultimodalContextSnapshot {
         throw CameraControlError.unavailable
     }

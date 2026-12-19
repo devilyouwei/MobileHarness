@@ -452,7 +452,9 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
         records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs))
     let assembly = try BehaviorAssembly(
         capabilityModules: [
-            AgentTaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
+            AgentTaskActionApp(
+                repository: records.agentTasks, assistant: AssistantAgent.self, writer: WriterAgent.self),
+            WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
             EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
             UIIsland(activities: IslandActivities(island: islandService)),
         ], rootFunctions: SystemActionApp.functions)
@@ -468,7 +470,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
             if mode == 3 { throw CancellationError() }
             return ChatModel(capability: model, modelName: "writer-fixture")
         }, streaming: artifacts, history: journal, executions: records.writerExecutions,
-        communications: records.agentMessages, startBackground: startBackground, tasks: records.agentTasks)
+        communications: records.agentMessages, startBackground: startBackground)
     let session = UUID().uuidString
     let manager = AgentManager()
     try await manager.register(sink, sessionID: session)
@@ -660,7 +662,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
         #expect(outcomes.isEmpty)
     } else {
         let record = try #require(outcomes.first)
-        #expect(outcomes.count == 1 && record.session == session)
+        #expect(outcomes.count == 1 && record.agent == "writer")
         if result.status == .succeeded {
             #expect(record.status == .completed && record.summary == "已完成")
             #expect(record.reason == nil)
@@ -1522,8 +1524,8 @@ private actor WriterRenderProbe {
         logs: reopened.logs)
     let controller = try #require(await container.records)
     let opening = try #require(modelRequest.messageID)
-    let taskKey = try reopened.agentTasks.update(session: "archive", agent: "writer", text: "Read", requestID: opening)
-    try reopened.agentTasks.end(session: "archive", agent: "writer", id: taskKey, outcome: .failed("fixture"))
+    let taskKey = try reopened.agentTasks.update(agent: "writer", text: "Read", requestID: opening)
+    try reopened.agentTasks.end(agent: "writer", id: taskKey, outcome: .failed("fixture"))
     let edit = try #require(try await controller.edits(workspaceID: task.id, query: "", before: nil).items.first)
     let requestPage = try await controller.editMessages(workspaceID: task.id, scope: edit.id, after: 0)
     #expect(requestPage.items.first?.title == "Read index.html")
@@ -1851,7 +1853,8 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
     let models = WriterModelCount()
     let assembly = try BehaviorAssembly(
         capabilityModules: [
-            AgentTaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
+            try await fixtureTaskNode(records.agentTasks),
+            WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
             EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
             UIIsland(activities: IslandActivities(island: islandService)),
         ], rootFunctions: SystemActionApp.functions)
@@ -1860,7 +1863,7 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
         model: { await models.acquire() }, streaming: artifacts,
         history: WriterHistoryStore(
             records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs)),
-        executions: records.writerExecutions, communications: records.agentMessages, tasks: records.agentTasks)
+        executions: records.writerExecutions, communications: records.agentMessages)
     let sink = WriterResultSink(blocksReports: true)
     let session = UUID().uuidString
     let policy = try CommunicationPolicy(
@@ -2099,7 +2102,7 @@ private actor WriterPreviewProbe {
     let journal = try WriterRecordStore(repository: reopened.writerMessages, logs: reopened.logs)
     #expect(try await journal.requestCount(delegation.workspaceID) == 25)
     let other = try AssistantRecordStore(
-        repository: reopened.assistantMessages, tasks: reopened.agentTasks,
+        repository: reopened.assistantMessages,
         conversations: reopened.assistantConversations, logs: reopened.logs)
     await #expect(throws: (any Error).self) { try await other.requestPreviews(delegation.workspaceID, after: 0) }
     try await reopened.shutdown()
@@ -2967,7 +2970,8 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     await island.setAvailable(true)
     let assembly = try BehaviorAssembly(
         capabilityModules: [
-            AgentTaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
+            try await fixtureTaskNode(records.agentTasks),
+            WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
             EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
             UIIsland(activities: IslandActivities(island: await IslandPresentationService(state: island))),
         ], rootFunctions: SystemActionApp.functions)
@@ -2975,7 +2979,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
         capabilityTree: fixtureCapabilityTree(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))),
         model: { ChatModel(capability: model, modelName: "cohesion-fixture") },
         streaming: artifacts, history: journal,
-        executions: records.writerExecutions, communications: records.agentMessages, tasks: records.agentTasks)
+        executions: records.writerExecutions, communications: records.agentMessages)
     let sink = WriterResultSink()
     let manager = AgentManager()
     let session = UUID().uuidString
@@ -3053,7 +3057,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
         #expect(completion.status == .cancelled)
         let task = try #require(try records.agentTasks.history(agent: "writer", before: nil, limit: 1).first)
         #expect(task.status == .cancelled && task.reason == "Request withdrawn" && task.summary == nil)
-        #expect(try records.agentTasks.active(session: session).isEmpty)
+        #expect(try records.agentTasks.active(agent: "writer") == nil)
         #expect(
             try await records.writerExecutions.request(requestID, agent: "writer").cancellationReason
                 == "Request withdrawn")
@@ -3209,7 +3213,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
             try await history.finish(id)
             if total == 0 {
                 let key = try #require(try await store.readCurrent().current.turns.last?.modelRequests?.last?.messageID)
-                try records.agentTasks.update(session: "paging", agent: "writer", text: "Paging", requestID: key)
+                try records.agentTasks.update(agent: "writer", text: "Paging", requestID: key)
             }
             total += 1
         }
@@ -3318,9 +3322,9 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     let start = try await store.callingRequest(execution: requestID, callID: "declare")
     #expect(outer.items.first?.id != start)
     let taskID = try await records.agentTasks.update(
-        session: "writer-fixture", agent: "writer", text: "Create", requestID: start)
+        agent: "writer", text: "Create", requestID: start)
     _ = try await records.agentTasks.update(
-        session: "writer-fixture", agent: "writer", text: "Add header", requestID: nil)
+        agent: "writer", text: "Add header", requestID: nil)
     let active = try #require(
         try await controller.edits(workspaceID: workspace.id, query: "HEADER", before: nil).items.first)
     #expect(active.taskID == taskID && active.status == .running)
@@ -3330,7 +3334,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     #expect(messages.items.map(\.number) == [1, 2])
     let closing = try #require(messages.items.last?.id)
     try await records.agentTasks.end(
-        session: "writer-fixture", agent: "writer", id: taskID, outcome: .completed("Published page"),
+        agent: "writer", id: taskID, outcome: .completed("Published page"),
         requestID: closing)
     let completed = try #require(
         try await controller.edits(workspaceID: workspace.id, query: "published", before: nil).items.first)
@@ -3358,11 +3362,11 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
         if index == 1 {
             let key = try #require(try await store.readCurrent().current.turns.last?.modelRequests?.last?.messageID)
             secondTask = try records.agentTasks.update(
-                session: "writer-fixture", agent: "writer", text: "Continue", requestID: key)
+                agent: "writer", text: "Continue", requestID: key)
         } else if index == 39 {
             let closing = try #require(try await store.readCurrent().current.turns.last?.modelRequests?.last?.messageID)
             try records.agentTasks.end(
-                session: "writer-fixture", agent: "writer", id: #require(secondTask), outcome: .completed("Continued"),
+                agent: "writer", id: #require(secondTask), outcome: .completed("Continued"),
                 requestID: closing)
         }
     }
@@ -3400,13 +3404,13 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
         try await edit.finish(input)
         let key = try await store.callingRequest(execution: id, callID: "update")
         let task = try await records.agentTasks.update(
-            session: "writer-fixture", agent: "writer", text: goal, requestID: key)
+            agent: "writer", text: goal, requestID: key)
         let outcome: AgentTaskOutcome =
             number == 21
             ? .failed("Retry limit reached")
             : number == 20 ? .cancelled("Stopped by user") : .completed("Saved revision \(number)")
         try await records.agentTasks.end(
-            session: "writer-fixture", agent: "writer", id: task, outcome: outcome, requestID: nil)
+            agent: "writer", id: task, outcome: outcome, requestID: nil)
         try await records.endSeedDelegation(id, status: "completed")
     }
     let newest = try await controller.edits(workspaceID: workspace.id, query: "", before: nil)

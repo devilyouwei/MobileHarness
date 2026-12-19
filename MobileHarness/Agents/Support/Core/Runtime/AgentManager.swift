@@ -39,26 +39,24 @@ public actor AgentManager {
         taskGrants[scope.id] = grant
         return grant.admissionID
     }
-    private func validatedGrant(_ id: String, agent: AgentID, sessionID: String) throws -> TaskGrant {
-        guard let grant = taskGrants[id], grant.scope.sessionID == sessionID,
-            agent == grant.scope.executor || agent == grant.scope.requester
-        else { throw CommunicationError.scopeClosed }
+    private func validatedGrant(_ scope: AgentTaskScope, agent: AgentID) throws -> TaskGrant {
+        guard let grant = taskGrants[scope.id] else { throw CommunicationError.scopeClosed }
+        guard grant.scope == scope else { throw CommunicationError.unauthorized }
+        guard agent == scope.executor || agent == scope.requester else { throw CommunicationError.scopeClosed }
         try validate(
-            agent, incarnation: agent == grant.scope.executor ? grant.executor : grant.requester, sessionID: sessionID)
+            agent, incarnation: agent == scope.executor ? grant.executor : grant.requester, sessionID: scope.sessionID)
         return grant
     }
-    public func validateTask(_ id: String, agent: AgentID, sessionID: String) throws {
-        guard try !validatedGrant(id, agent: agent, sessionID: sessionID).finishing else {
-            throw CommunicationError.scopeClosed
-        }
+    private func activeGrant(_ scope: AgentTaskScope, agent: AgentID) throws -> TaskGrant {
+        let grant = try validatedGrant(scope, agent: agent)
+        guard !grant.finishing else { throw CommunicationError.scopeClosed }
+        return grant
     }
     public func beginTaskCompletion(_ scope: AgentTaskScope, executor: AgentID) throws
         -> (admissionID: String, owner: ExecutionOwner, schedulingScopes: Set<ExecutionScope>)
     {
-        try validateTask(scope, agent: executor, sessionID: scope.sessionID)
-        guard scope.executor == executor, let grant = taskGrants[scope.id], grant.scope == scope else {
-            throw CommunicationError.unauthorized
-        }
+        let grant = try activeGrant(scope, agent: executor)
+        guard scope.executor == executor else { throw CommunicationError.unauthorized }
         taskGrants[scope.id]?.finishing = true
         return (grant.admissionID, grant.owner, grant.schedulingScopes)
     }
@@ -70,24 +68,19 @@ public actor AgentManager {
         guard taskGrants[scope.id] != nil else { return nil }
         return try beginTaskCompletion(scope, executor: executor)
     }
-    public func validateTask(_ scope: AgentTaskScope, agent: AgentID, sessionID: String) throws {
-        guard let grant = taskGrants[scope.id] else { throw CommunicationError.scopeClosed }
-        guard grant.scope == scope else { throw CommunicationError.unauthorized }
-        try validateTask(scope.id, agent: agent, sessionID: sessionID)
+    public func validateTask(_ scope: AgentTaskScope, agent: AgentID) throws {
+        _ = try activeGrant(scope, agent: agent)
     }
     public func validateTaskInput(_ scope: AgentTaskScope, agent: AgentID) throws {
-        try validateTask(scope, agent: agent, sessionID: scope.sessionID)
-        guard taskGrants[scope.id]?.cancelling == false else { throw CommunicationError.scopeClosed }
+        guard try !activeGrant(scope, agent: agent).cancelling else { throw CommunicationError.scopeClosed }
     }
     public func cancelTask(_ scope: AgentTaskScope, requester: AgentID) throws {
-        try validateTask(scope, agent: requester, sessionID: scope.sessionID)
+        try validateTask(scope, agent: requester)
         guard requester == scope.requester else { throw CommunicationError.unauthorized }
         taskGrants[scope.id]?.cancelling = true
     }
     public func taskExecutions(_ scope: AgentTaskScope) throws -> Set<ExecutionScope> {
-        let grant = try validatedGrant(scope.id, agent: scope.executor, sessionID: scope.sessionID)
-        guard grant.scope == scope else { throw CommunicationError.unauthorized }
-        return grant.schedulingScopes
+        try validatedGrant(scope, agent: scope.executor).schedulingScopes
     }
     public func registerExecution(_ schedulingScope: ExecutionScope, scope: AgentTaskScope, agent: AgentID)
         throws
@@ -105,9 +98,9 @@ public actor AgentManager {
     ) throws
         -> Set<ExecutionScope>
     {
-        let root = try validatedGrant(scope.id, agent: executor, sessionID: scope.sessionID)
+        let root = try validatedGrant(scope, agent: executor)
         guard admissionID == nil || root.admissionID == admissionID else { throw CommunicationError.scopeClosed }
-        guard root.scope == scope, scope.executor == executor, root.executor == incarnation else {
+        guard scope.executor == executor, root.executor == incarnation else {
             throw CommunicationError.unauthorized
         }
         taskGrants[scope.id] = nil

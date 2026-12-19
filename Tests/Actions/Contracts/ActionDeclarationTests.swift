@@ -216,14 +216,6 @@ import Testing
     #expect(media.schema == .array(.image))
 }
 
-/// Records the mutations that a root context command forwards to the prompt transaction.
-private final class RecordingPromptContext: PromptContext, @unchecked Sendable {
-    var loads: [String] = []
-    var unloads: [(path: String, recursive: Bool)] = []
-    func load(_ path: String) throws { loads.append(path) }
-    func unload(_ path: String, recursive: Bool) throws { unloads.append((path, recursive)) }
-}
-
 @Test(.actionCatalog) func rootContextCommandsValidateArgumentsBeforeMutation() async throws {
     let root = try CapabilityModules.tree(
         for: BehaviorAssembly(capabilityModules: [], rootFunctions: SystemActionApp.functions))
@@ -249,7 +241,8 @@ private final class RecordingPromptContext: PromptContext, @unchecked Sendable {
     for request in [System.set(key: "topic", value: "相册").call, System.unset(key: "topic").call, System.wait().call] {
         #expect(throws: ActionExecutionError.invalidInvocation) {
             try SystemActionApp.apply(
-                request.actionPath, arguments: request.parameters, prompt: RecordingPromptContext())
+                .init(call: request, context: .init(source: "fixture", sessionID: "s", inputID: "i"), executionID: "id")
+            )
         }
     }
 }
@@ -312,8 +305,7 @@ func globalStateSharesCommittedValuesAcrossSessionsOnlyWithinOneInstallation() a
     try prompt.reset()
     let reader = try root.makePromptTree()
     let peer = try await host.shell.register(
-        owner: .init(endpoint: "assistant", incarnation: "two", sessionID: "second"),
-        dependencies: .init(agent: reader)
+        owner: .init(endpoint: "assistant", incarnation: "two", sessionID: "second")
     )
     let frozen = try await reader.snapshot()
     #expect(frozen.markdown.contains(#""topic":"相册""#))
@@ -391,17 +383,7 @@ func globalStateSharesCommittedValuesAcrossSessionsOnlyWithinOneInstallation() a
     let directory = try ActionCapabilityDirectory(
         root: .init(path: "", summary: "System", actions: root.actions, children: [app]))
     #expect(try directory.project(.init()).children.first?.visible == false)
-    let session = RecordingPromptContext()
-    let load = SystemActions.loadDeclaration.path
-    #expect(
-        try SystemActionApp.apply(load, arguments: ["path": "Album"], prompt: session)
-            == .value(#"{"operation":"load","path":"Album"}"#))
-    _ = try SystemActionApp.apply(load, arguments: ["path": ""], prompt: session)
-    #expect(throws: ActionArguments.ValidationError.invalidValue("path")) {
-        try SystemActionApp.apply(load, arguments: ["path": String(repeating: "a", count: 257)], prompt: session)
-    }
-    #expect(session.loads == ["Album", ""])
-    let selected = try directory.project(.init(session.loads), language: "de")
+    let selected = try directory.project(.init(["Album"]), language: "de")
     #expect(selected.children.first?.instructions == "Select a photo")
     #expect(selected.children.first?.actions == [list])
     #expect(throws: ActionCapabilityError.unknownNode("Album.Missing")) {
@@ -414,22 +396,45 @@ func globalStateSharesCommittedValuesAcrossSessionsOnlyWithinOneInstallation() a
     #expect(try required.isRequiredChild("Album") && !directory.isRequiredChild("Album"))
 }
 
-@Test(.actionCatalog) func systemUnloadForwardsItsRecursiveOption() throws {
+@Test(.actionCatalog) @MainActor func systemUnloadForwardsItsRecursiveOption() async throws {
+    final class Client {}
+    let client = Client()
+    defer { _fixLifetime(client) }
+    let host = ActionsContainer()
+    try host.configure(
+        BehaviorAssembly(capabilityModules: [SpeechActionApp()], rootFunctions: SystemActionApp.functions))
+    try host.configureExecution(resources: [])
+    try host.start()
+    let grant = try host.registerOwner(client)
+    let directory = try host.installedTree().directory
+    func command(_ request: FunctionRequest) throws -> ActionCompletion {
+        var input = FunctionInvocation(
+            call: request, context: .init(source: "test", sessionID: "s", inputID: "i"), executionID: "id")
+        input.stateDirectory = directory
+        input.directCredential = grant
+        return try SystemActionApp.apply(input)
+    }
+    let channel = try await host.shell.register(credential: grant)
+    let key = System.States.prompt
+    #expect(try await !channel.read(key).configured)
+    #expect(try command(System.load(path: "Speech").call) == .value(#"{"operation":"load","path":"Speech"}"#))
+    _ = try command(System.load(path: "Speech.speaking").call)
     let unload = SystemActions.unloadDeclaration.path
-    let session = RecordingPromptContext()
     for flag: String? in [nil, "false", "true"] {
-        var arguments = ["path": "Notes"]
+        var arguments = ["path": "Speech"]
         arguments["recursive"] = flag
-        #expect(try SystemActionApp.apply(unload, arguments: arguments, prompt: session) == .completed)
+        #expect(try command(.init(actionPath: unload, parameters: arguments)) == .completed)
+        #expect(try await channel.read(key).loaded == (flag == "true" ? [] : ["Speech.speaking"]))
     }
-    #expect(session.unloads.map(\.recursive) == [false, false, true])
+    let original = try await channel.read(key)
     #expect(throws: ActionArguments.ValidationError.invalidValue("recursive")) {
-        try SystemActionApp.apply(unload, arguments: ["path": "Notes", "recursive": "yes"], prompt: session)
+        try command(.init(actionPath: unload, parameters: ["path": "Speech", "recursive": "yes"]))
     }
-    #expect(throws: ActionArguments.ValidationError.invalidValue("path")) {
-        try SystemActionApp.apply(unload, arguments: ["path": " "], prompt: session)
+    for invalid in [System.load(path: String(repeating: "a", count: 257)).call, System.unload(path: " ").call] {
+        #expect(throws: ActionArguments.ValidationError.invalidValue("path")) { try command(invalid) }
     }
-    #expect(session.unloads.count == 3)
+    #expect(try await channel.read(key) == original)
+    try await host.stop()
 }
 
 @Test(.actionCatalog) func nodeOwnedDocumentationAndOptionalGuidesAreLocalized() throws {
@@ -596,15 +601,9 @@ func ownerStateIsolatedAcrossChannelsPromptsAndRevocation() async throws {
     let right = try host.root.makePromptTree(startup: [AgentTask.self, Speech.self], credential: second)
     let anonymous = try host.root.makePromptTree(startup: [AgentTask.self, Speech.self])
     #expect(throws: NodeError.self) { try other.root.makePromptTree(credential: grant) }
-    await #expect(throws: NodeError.self) {
-        try await shell.register(credential: second, dependencies: .init(agent: left))
-    }
-    await #expect(throws: NodeError.self) { try await shell.register(dependencies: .init(agent: left)) }
-    await #expect(throws: NodeError.self) {
-        try await shell.register(credential: grant, dependencies: .init(agent: anonymous))
-    }
-    let a = try await shell.register(credential: grant, dependencies: .init(agent: left))
-    let b = try await shell.register(credential: second, dependencies: .init(agent: right))
+    let a = try await shell.register(credential: grant)
+    let b = try await shell.register(credential: second)
+    await #expect(throws: NodeError.self) { try await a.snapshot(anonymous) }
     let foreignDirectory = try other.installedTree().directory
     await #expect(throws: NodeError.self) {
         try await grant.read(AgentTask.States.list, in: foreignDirectory)
@@ -669,7 +668,7 @@ func ownerStateOmitsPrivateSamplesAndRejectsAnonymousReadsAndWrites() async thro
     let shell = try host.shell
     let key = AgentTask.States.list
     let tree = try host.root.makePromptTree(startup: [AgentTask.self])
-    let a = try await shell.register(dependencies: .init(agent: tree))
+    let a = try await shell.register()
     let b = try await shell.register()
     let snapshot = try await a.snapshot(tree)
     // Static workflow instructions can mention the path. Anonymous reflection exposes no field or value.

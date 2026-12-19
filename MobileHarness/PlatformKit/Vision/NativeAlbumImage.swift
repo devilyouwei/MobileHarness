@@ -96,7 +96,11 @@ public enum NativePhotoFailure: Error, Sendable { case invalidImage }
         public let width: Int
         public let height: Int
         public let duration: Double
-        public init(width: Int, height: Int, duration: Double) {
+        public let frameRate: Double?
+        public let hasAudio: Bool
+        public init(width: Int, height: Int, duration: Double, frameRate: Double? = nil, hasAudio: Bool = false) {
+            self.frameRate = frameRate
+            self.hasAudio = hasAudio
             self.width = width
             self.height = height
             self.duration = duration
@@ -119,7 +123,11 @@ public enum NativePhotoFailure: Error, Sendable { case invalidImage }
             let height = Int(abs(oriented.height).rounded())
             guard width > 0, height > 0, width <= 4096, height <= 4096 else { throw CameraError.unavailable }
             try Task.checkCancellation()
-            return NativeMovieInfo(width: width, height: height, duration: duration)
+            let rate = try await track.load(.nominalFrameRate)
+            let audio = try await asset.loadTracks(withMediaType: .audio)
+            return NativeMovieInfo(
+                width: width, height: height, duration: duration,
+                frameRate: rate.isFinite && rate > 0 ? Double(rate) : nil, hasAudio: !audio.isEmpty)
         }
         public static func thumbnail(_ file: URL) async throws -> Data {
             _ = try await inspect(file)
@@ -128,6 +136,65 @@ public enum NativePhotoFailure: Error, Sendable { case invalidImage }
             generator.maximumSize = CGSize(width: 320, height: 320)
             let image = try await generator.image(at: .zero).image
             try Task.checkCancellation()
+            return try jpeg(image)
+        }
+
+        public struct Frame: Sendable {
+            public let seconds: Double
+            public let width: Int
+            public let height: Int
+            public let jpeg: Data
+            public let colors: [UInt8]
+        }
+
+        /// Decode one oriented still at a time. Equal presentation times identify the same source frame.
+        public static func frames(_ file: URL, times: [Double]) async throws -> [Frame] {
+            guard file.isFileURL, (1...24).contains(times.count),
+                times.allSatisfy({ $0.isFinite && (0...605).contains($0) })
+            else { throw CameraError.unavailable }
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 512, height: 512)
+            generator.requestedTimeToleranceBefore = CMTime(seconds: 0.1, preferredTimescale: 600)
+            generator.requestedTimeToleranceAfter = CMTime(seconds: 0.1, preferredTimescale: 600)
+            var results: [Frame] = []
+            for time in times.sorted() {
+                try Task.checkCancellation()
+                let result: (image: CGImage, actualTime: CMTime)
+                do {
+                    result = try await generator.image(at: CMTime(seconds: time, preferredTimescale: 600))
+                } catch {
+                    try Task.checkCancellation()
+                    if times.count == 1 { throw error }
+                    continue
+                }
+                try Task.checkCancellation()
+                let seconds = result.actualTime.seconds
+                guard seconds.isFinite, seconds >= 0, seconds > (results.last?.seconds ?? -1) else { continue }
+                let image = result.image
+                guard
+                    let context = CGContext(
+                        data: nil, width: 12, height: 12, bitsPerComponent: 8, bytesPerRow: 48,
+                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+                else { throw CameraError.unavailable }
+                context.interpolationQuality = .medium
+                context.draw(image, in: CGRect(x: 0, y: 0, width: 12, height: 12))
+                guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else {
+                    throw CameraError.unavailable
+                }
+                let colors = withExtendedLifetime(context) {
+                    (0..<432).map { pixels[$0 + $0 / 3] }
+                }
+                results.append(
+                    Frame(
+                        seconds: seconds, width: image.width, height: image.height,
+                        jpeg: try jpeg(image), colors: colors))
+            }
+            guard !results.isEmpty else { throw CameraError.unavailable }
+            return results
+        }
+
+        private static func jpeg(_ image: CGImage) throws -> Data {
             let data = NSMutableData()
             guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
             else { throw CameraError.unavailable }

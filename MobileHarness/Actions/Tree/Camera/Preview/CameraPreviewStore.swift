@@ -202,8 +202,6 @@ import FunctionContracts
         entries[index].metadata.mediaID = mediaID
         entries[index].metadata.status = "saved"
         generation += 1
-        if latest == id { latest = nil }
-        images[id] = nil
         changed()
         return .init(previewID: id, mediaID: mediaID, state: .saved, alreadySaved: existing != nil)
     }

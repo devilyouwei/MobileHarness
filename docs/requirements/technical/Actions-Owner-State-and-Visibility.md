@@ -1,10 +1,10 @@
 # Owner State, model visibility and dependency migration
 
-## Decision proposed for review
+## Decision and scope
 
-Use one in-memory State domain per registered Swift type. The owning Node declares each field and implements its transitions. Keep the public Swift member, the model projection and permission to invoke it separate. This plan extends [type-owned State](../../completed/Type-Owned-State.md) and the [current prompt selection implementation](Actions-Prompt-Selection-Ownership.md#implementation). It describes future changes.
+Use one in-memory State domain per registered Swift type. The owning Node declares each field and implements its transitions. Keep the public Swift member, the model projection and permission to invoke it separate. This plan extends [type-owned State](../../completed/Type-Owned-State.md) and the [current prompt selection implementation](Actions-Prompt-Selection-Ownership.md#implementation). Steps 1 and 2 cover model visibility and the hidden prompt field. See [verification](../../validation/Hidden-Prompt-State.md). Task ownership, Writer tool selection and other service migrations remain separate.
 
-The [current registry](../../../MobileHarness/Actions/Support/Contracts/ManagedState.swift) has a separate prompt store beside each domain. The [current injection interface](../../../MobileHarness/Actions/Support/Injection/README.md) carries prompt transactions, workspace operations and messaging. Task writes also cross the boundary through a scheduled writer and a direct operation outside the public injection paths.
+The [current registry](../../../MobileHarness/Actions/Support/Contracts/ManagedState.swift) retains the grant and private State domain for each type. The domain contains System.prompt. The [current injection interface](../../../MobileHarness/Actions/Support/Injection/README.md) carries workspace operations and messaging. [AgentTask](AgentTask-Ownership.md) owns its ledger and repository. Scheduled and direct requests use the same owner domain.
 
 ```mermaid
 flowchart TD
@@ -28,13 +28,13 @@ flowchart TD
     Projection --> Request[Frozen request snapshot]
 ```
 
-- The metatype selects the domain within one installation. The current credential authorizes access. A type name, role, session, JSON setting or model argument grants nothing. Keep execution correlation, cancellation and service leases scoped to the invoking instance, session, round or direct operation.
+- The metatype selects the domain within one installation. The current credential authorizes access. A type name, role, session, JSON setting or model argument grants nothing. Keep Agent session correlation in Agents. Actions owns its registration, operation identifiers, cancellation and service leases.
 - Revocation ends access and subscriptions. Replacement uses a fresh grant over the same domain. Reconfiguration and explicit business transitions can change values. Suspension fences work and ends subscriptions. Installation shutdown discards all cells. A process restart creates a new installation.
 - Retain Agent orchestration such as input queues, model budgets, in-flight requests, history assembly and delegation sequencing in Agents. Retain service implementations and permissions outside State values.
 
 ## Model visibility
 
-Propose a single declaration option, `hidden: Bool = false`, for both macros. Apply it to an Action declaration or a State member, including computed and managed State. Keep `scope` independent.
+Use a single declaration option, `hidden: Bool = false`, for both macros. Apply it to an Action declaration or a State member, including computed and managed State. Keep `scope` independent.
 
 | Example | Scope | Hidden | Model behavior | Authorized native behavior |
 | --- | --- | --- | --- | --- |
@@ -46,17 +46,14 @@ Propose a single declaration option, `hidden: Bool = false`, for both macros. Ap
 
 1. Carry the flag from [macro expansion](../../../Macros/BehaviorDefinitions/README.md) through installed descriptors. Keep typed paths, translations and trusted dispatch. Derive a model-facing inventory before path expansion, required children, counts, search, sampling and measurement. A hidden-only branch contributes no empty section. Exact selection, ancestors, recursive loads and alternate snapshot selections cannot restore a hidden member.
 2. Use that inventory for model docs, Markdown, instruction examples, manifests, media, dynamic System values, native Tool schemas, autocomplete and both languages. Audit authored instructions and templates separately. Never invoke a hidden reader just to discard its output. Preserve direct authorized inspection through typed APIs. Ordinary diagnostics follow the visible projection.
-3. Today XML resolves exact paths using the installed index even for unloaded Nodes. Recommend rejecting a guessed hidden path at model ingress before automatic loading, credit or execution. Apply the same policy to paired forms, aliases and native model Tools. Preserve exact calls to **visible but unloaded** Actions. Keep a separate trusted resolution path for internal calls. Hidden controls publication. Runtime-only operations must also enforce caller authority, even when invoked directly.
+3. XML resolves exact paths using the model-visible index even for unloaded Nodes. Reject a guessed hidden path at model ingress before automatic loading, credit or execution. Apply the same policy to paired forms, aliases and native model Tools. Preserve exact calls to **visible but unloaded** Actions. Keep a separate trusted resolution path for internal calls. Hidden controls publication. Runtime-only operations must also enforce caller authority, even when invoked directly.
 4. Keep publication eligibility independent of private access. Anonymous reflection omits owner fields. A credential never makes a hidden field visible to the model. A hidden field can change without causing a new model request.
 
 ## System prompt State
 
-Proposed declaration shape, subject to macro support.
+The [System declaration](../../../MobileHarness/Actions/Tree/SystemActions.swift) uses an object schema for the summary.
 
-```swift
-@State(name: "prompt", scope: .owner, hidden: true)
-public let prompt: StateField<PromptSummary> = .init { .unconfigured }
-```
+The field is declared with `scope: .owner, hidden: true` and `StateField<PromptSummary>.promptSelection`.
 
 The field owns one authoritative selection. A typed summary exposes configuration status, startup paths, dynamic paths, capacity and a projection revision. It contains no rendered prompt, credentials, service references or samples. Keep selection identities, overlap counts, recency, frequency, expiry, language and measured byte counts inside the same field's private runtime. Derive the summary from each successful transaction. Never maintain two independently writable selections.
 
@@ -75,11 +72,18 @@ Only a change to the public summary emits an observation. A usage hit that leave
 
 ## Invocation and cleanup
 
-- Retain the ordered context route in [Round](../../../MobileHarness/Actions/Support/Contracts/Round.swift). It currently calls a prompt closure directly. Adapt it to create a bounded invocation with the verified directory, lease, credential and cancellation checks. Dispatch the System handler with ActionStateContext. Merely changing the handler signature would skip this requirement. Preserve admission order, rollback, invalid scope rejection and one result per call.
+- Retain the ordered context route in [Round](../../../MobileHarness/Actions/Support/Contracts/Round.swift). Create a bounded invocation with the verified directory, lease, credential and cancellation checks. Dispatch the System handler with ActionStateContext. Merely changing the handler signature would skip this requirement. Preserve admission order, rollback, invalid scope rejection and one result per call.
 - Use the same Node operation for a credentialed direct Tool with an authorized request context. Writer needs no Channel. Keep its model calls in emission order and its layer and workspace grants independent. Neither direct dispatch nor Channel registration grants permission to select a different owner.
-- Resolve System.States.prompt through the ordinary owner field resolver. A channel can read and observe the summary without a prompt provider. Keep a read-only PromptTree facade for rendering. Its session handle fences stale publications and measurements. Host convenience load and unload methods must use the same checked transaction. Configuration, reset and publication processing remain typed runtime operations with no model-supplied setters.
+- Resolve System.States.prompt through the ordinary owner field resolver. A channel can read and observe the summary without a prompt provider. Keep a PromptTree handle for rendering and controlled operations. Its session handle fences stale publications and measurements. Host convenience load and unload methods must use the same checked transaction. Configuration, reset and publication processing remain typed runtime operations with no model-supplied setters.
 - Preserve anonymous standalone projections for callers without identity. They have no access to owner fields. Keep anonymous edits confined to the isolated projection for compatibility. A command targeting an owner field without a live grant fails before effects.
 - Delete the separate registry store, credential prompt pointer, prompt dependency slot, PromptInjection, PromptContext, provider property and channel prompt identity comparison after migrating callers. Preserve request identity checks and candidate validation. AgentPromptRegistry retains only session handles and attribution. No stateful callback to an Agent may be retained in a domain.
+
+### Post-migration cleanup
+
+- Remove the obsolete prompt-specific route type from DependencyPath and Inject. Keep invocation-scoped workspace and gateway checks. The macro must require ActionStateContext for synchronous context commands and reject raw execution metadata, service injection and phase callbacks there.
+- Consolidate the public dependency snapshots used by CapabilityTree, ActionShell registration and AgentOutputRouter. AssistantPromptBinding passes its per-session sender and prompt policy directly into ChannelBindings. AgentTask derives workflow authority from the credential and stores no Agent callback in its private State.
+- In AgentOutputRouter check the effective role catalog, open round and current owner grant independently of service providers. Keep the authenticated lease and candidate check in Actions. Remove duplicate lease assignment and stale missing-service handling from Round. Retain the ordered result, cancellation and failure reporting.
+- Keep candidate validation on the real System command path. Remove the test-only validation overload on PromptTree. Exercise rollback through an authenticated Round in PromptTreeTests. Check service lifetime and mounted State in ActionAuthoringTests and ContainerContextTests. Reconcile the macro, Actions Injection, Contracts, Assistant, Agents Support and architecture guides and run repository checks and simulator builds.
 
 ## Remaining dependencies
 
@@ -87,12 +91,42 @@ Use one test for each provider. If it only supplies the caller's mutable facts, 
 
 | Boundary today | Target and condition for removal |
 | --- | --- |
-| `.agent.prompt` | Remove once System owns the selection. Preserve validation as a request-scoped check. No caller provides a mutable tree. |
-| `taskWriter` and `directTask` | Remove together after AgentTask owns the repository and both routes return committed receipts. Grant access through the authenticated invocation. |
+| `.agent.prompt` | Removed with the System.prompt migration. Preserve validation as a request-scoped check. No caller provides a mutable tree. |
+| `taskWriter` and `directTask` | Removed together. Both routes authorize the registered participant and commit inside AgentTask. |
 | `.agent.workspace` | [Writer workspace transitions](../../../MobileHarness/Agents/Writer/Workflow/WorkspaceEntry/WriterWorkspaceTransitions.swift) currently authorize effects, reserve workspace IDs and attribute history. Use existing Workspace, Editor and Vim selection facts. Avoid a second mutable selection. Migrate reservation and attribution through idempotent operations and receipts before retiring the adapter. A retained owner selection must never authorize another delegation to edit. |
 | `.gateway.sender` | Send is a transport operation. Keep the narrow invocation-bound sender until composition can supply a neutral transport with authenticated sender, destination policy, parent correlation, cancellation and delivery receipts. A saved recipient or message in State cannot replace delivery. Keep Actions independent of Gateway and Agents. |
 
 After each step remove empty provider types and obsolete lease comparisons. Retain the injection mechanism only for live dependencies that still need it. Installation services such as storage and hardware remain composition inputs. They never become per-owner State.
+
+## Independence from Agent sessions
+
+Treat Actions as a running application system with external callers. The owner type selects a private domain. A live credential grants access. An Agent runtime session identifies a caller-side interaction. Only Agents needs to map that interaction to outstanding calls. Do not use the interaction ID, a hash of it or a renamed copy to select, initialize, authorize or clear an Actions State, Event, operation or persistent record.
+
+A caller can disappear without a stop callback. Revoking its credential invalidates its outstanding access and subscriptions. A replacement of the same type receives a fresh credential and sees current committed values. Read current State on reconnect and observe subsequent changes without a gap. An Event describes an occurrence and has no implicit replay guarantee. Use a durable record or a queryable State when the outcome must survive disconnection. Explicit business transitions, device changes and resource expiry can advance State while the caller is absent.
+
+Actions shutdown discards installation memory. Nodes that own durable records initialize themselves from Storage according to their recovery rules. Keep storage identity separate from access grants and operation IDs. In particular, restarting a caller must not rerun installation recovery, reset a prompt selection, cancel a business task or assign an old Writer grant to a new instance.
+
+### Boundary audit and migration order
+
+These are proposed changes. Each step must preserve existing rejection, cancellation and completion behavior before removing the old path.
+
+| Order | Current coupling | Proposed change and test |
+| --- | --- | --- |
+| 1. Host composition | [ModuleRegistration](../../../MobileHarness/App/Composition/ModuleRegistration.swift) asks Agents to prepare the Actions installation. [AgentRuntime](../../../MobileHarness/Agents/AgentRuntime.swift) places interactionSessionID in [ActionAssemblyRequest](../../../MobileHarness/Actions/Support/Contracts/ActionAssemblyPorts.swift). [ActionsBusinessAssembly](../../../MobileHarness/Actions/Composition/ActionsBusinessAssembly.swift) forwards it to the endpoints. The request also carries the conversation store, policy, callbacks and model maintenance. | Let host composition install Actions from its own services before registering callers. Distinguish installation services from caller capabilities. During cutover identify all consumers of the root ID and replace each authorization check before dropping the field. Test Actions startup without an Agent instance and replacement of the caller with Actions left running. |
+| 2. Calls and prompt handles | [AgentOutputRouter](../../../MobileHarness/Agents/Support/AgentOutputRouter.swift) constructs [ExecutionOwner](../../../MobileHarness/Actions/Support/Contracts/ExecutionOwner.swift) with endpoint, incarnation and session. [ActionShell](../../../MobileHarness/Actions/Support/Contracts/ActionShell.swift) validates the session on admission and channel access. [PromptTree](../../../MobileHarness/Actions/PromptTree.swift) also matches role and session. Direct dispatch, scheduler, result ledger and resource cleanup use session identity. | Keep the session-to-operation mapping in Agents. Use Actions-issued registration and operation handles. Separate operations belonging to two simultaneous interactions of one caller. Direct Tools need no Channel. Preserve unauthenticated shared reads, private credential checks, request manifests, stale publication rejection, bounded cleanup, late-result isolation and device stop. Exercise cancellation of one interaction without affecting its sibling. |
+| 3. Speech and dependent controls | [SpeechPerceptionAgent](../../../MobileHarness/Agents/SpeechPerception/SpeechPerceptionAgent.swift) mutates listening policy and revision. [VoiceSessionCoordinator](../../../MobileHarness/Actions/Tree/Speech/VoiceSessionCoordinator.swift) mirrors them and calls back to the role. [SpeechExecutionEndpoint](../../../MobileHarness/Actions/Tree/Speech/SpeechExecutionEndpoint.swift), Speech input and synthesis, Avatar captions, Camera control and Bluetooth presentation also admit calls by external session. | Make Speech the sole owner of listening intent and revision, following the shared speaking field. Distinguish intent, temporary pause and actual microphone availability. Publish committed changes. Agents owns interruption of inference, reply cancellation and input queue cleanup. Preserve explicit user stop, device permission revocation, capture generation, stale audio rejection and recording handoff. Replacing the Agent alone must not create consent, reopen hardware or overwrite policy. |
+| 4. Native requests and activities | [ActionRequestSlot](../../../MobileHarness/Actions/Support/Contracts/ActionRequestSlot.swift) checks the caller session for History and Camera album replies. Provider settings and discovery stage requests by session. Native Editor access, NexArm scan ownership and Island updates also consume externally supplied session IDs. The Island publisher creates a separate ID in Agents. | Bind replies to single-use request handles, native windows to window lifetimes, scans to operation grants and activities to producer handles and revisions. Test expiry, delayed callbacks and replacement. Keep hardware stop controls independent of Agent availability. Follow [Island ownership](Agent-Island-Ownership.md). |
+| 5. Owner-specific policy | [AgentTaskActionApp](../../../MobileHarness/Actions/Tree/AgentTask/AgentTaskActionApp.swift) has no session key but translates two metatypes to fixed role names and branches on endpoint, delegation and cancellation route. [ExecutionProjections](../../../MobileHarness/Agents/Support/Execution/ExecutionProjections.swift) supplies the Assistant editor identity. The workspace and sender adapters are still live dependencies. | Bind stable business participants and explicit permissions at registration. Resolve private selection inside Actions. Keep Writer delegation authority independent of retained workspace and task values. Preserve explicit Assistant cancellation on conversation replacement. Verify that late Writer commits fail after grant retirement. |
+
+Actions-local capture generations, audio ownership, physical connection tokens, playback turns, Vim document sessions, native window lifetimes and independent resource leases still protect real resources. Trace the issuer and consumers before changing any field named session. Keep peer routing, model requests and caller-side session correlation in Agents. Any exception requiring an Agent session inside Actions needs a documented concrete dependency and user review before implementation.
+
+### Storage migration backlog
+
+Move all direct Storage access out of Agents in separate vertical changes. [ServiceFactories](../../../MobileHarness/App/Composition/ServiceFactories.swift) supplies [AgentRepositories](../../../MobileHarness/Agents/AgentRepositories.swift) and file services. [AgentContainer](../../../MobileHarness/Agents/AgentContainer.swift) and AgentRuntime build stores and callbacks from those inputs. Inventory actual reads and writes separately from unused ports and value-type imports.
+
+1. Start with Assistant conversations, messages, title updates, request logs and history images. [History](../../../MobileHarness/Actions/Tree/History/README.md) currently receives the conversation store from Agents. Move creation, mutation, restoration, deletion and paging under Actions. Keep title generation, context selection and model encoding in Agents. Use typed queries, commands, receipts and change events. Reflect only bounded summaries and identifiers in State. Keep private records and full payloads out of prompts.
+2. Move Writer history, execution records and workspace reservation, followed by peer message persistence, invocation evidence, listening records, keyword settings and any remaining file or database access. Audit media and device repository parameters for removal where unused. Keep routing, delegation decisions and text generation in Agents. Store business IDs independently of session provenance. Review cross-registration historical Writer status separately from permission to modify a live delegation.
+3. Verify one writer per record, idempotent retry after a lost reply, restart and interruption recovery, redaction, deletion, paging, unavailable Storage and a caller replaced during a write. Retire repository injection, direct file access, obsolete protocols and unused dependencies at each cutover. Update [application composition](../../../MobileHarness/App/Composition/README.md), the Actions and Agents guides and READMEs, owning Nodes, Storage contracts and boundary tests.
 
 ## Delivery and acceptance
 

@@ -87,6 +87,7 @@ public final class CameraActionApp: CapabilityModule, CompiledActionApp {
             case "presentation": return viewSource != nil
             case "execution": return executionSource != nil
             case "preview": return captureSource != nil
+            case "video": return videoSource != nil
             default: return false
             }
         }
@@ -108,6 +109,12 @@ public final class CameraActionApp: CapabilityModule, CompiledActionApp {
     public func execution() async throws -> MultimodalContextSnapshot {
         guard let source = executionSource else { throw ActionExecutionError.invalidInvocation }
         return try await source.current()
+    }
+
+    @State(name: "video", type: .optional(CameraVideoFacts.stateSchema))
+    public func video() async throws -> MultimodalContextSnapshot {
+        guard let videoSource else { throw ActionExecutionError.invalidInvocation }
+        return try await videoSource.snapshot()
     }
 
     @State(name: "preview", type: .array(.image))

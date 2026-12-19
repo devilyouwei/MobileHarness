@@ -111,12 +111,13 @@ public enum ActionLocalization {
     }
 
     public static func declaration(
-        path: ActionIdentifier, table: ActionDocTable, parameters: [ActionParameter] = [],
+        path: ActionIdentifier, table: ActionDocTable, hidden: Bool = false, parameters: [ActionParameter] = [],
         tagForm: ActionTagForm? = nil,
         resultType: String? = nil
     ) -> ActionDeclaration {
         ActionDeclaration(
-            path: path, doc: "", parameters: parameters, tagForm: tagForm, docTable: table.name, resultType: resultType
+            path: path, doc: "", parameters: parameters, tagForm: tagForm, docTable: table.name, resultType: resultType,
+            hidden: hidden
         )
         .localized(translation(key: key(path), parameters: parameters, table: table, language: "en"))
     }
@@ -151,7 +152,7 @@ public enum ActionLocalization {
     }
 
     public static func state<Owner: Sendable>(
-        path: ActionIdentifier, table: ActionDocTable, schema: ActionStateSchema,
+        path: ActionIdentifier, table: ActionDocTable, schema: ActionStateSchema, hidden: Bool = false,
         read: @escaping @MainActor @Sendable (Owner) async throws -> MultimodalContextSnapshot
     ) -> ReadOnlyAppState<Owner> {
         let member = key(path)
@@ -159,11 +160,13 @@ public enum ActionLocalization {
             let localized = schema.documentingFields { field in
                 table.text(member + "." + field + ".doc", language: language) ?? ""
             }
-            return .init(path: path, doc: table.text(member + ".doc", language: language) ?? "", schema: localized)
+            return .init(
+                path: path, doc: table.text(member + ".doc", language: language) ?? "", schema: localized,
+                hidden: hidden)
         }
         let english = declaration("en")
         return .init(
-            path: path, doc: english.doc, schema: english.schema,
+            path: path, doc: english.doc, schema: english.schema, hidden: hidden,
             translations: table.strings.keys.reduce(into: [:]) { $0[$1] = declaration($1) }, read: read)
     }
 }

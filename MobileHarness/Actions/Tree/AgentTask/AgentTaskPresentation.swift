@@ -16,7 +16,7 @@ public struct TaskActivity: Sendable {
     }
 }
 
-/// A single producer slot reflects the active tasks of the current session.
+/// One producer slot shows the active tasks of both owners.
 @MainActor
 final class AgentTaskPresentation {
     private let island: IslandState

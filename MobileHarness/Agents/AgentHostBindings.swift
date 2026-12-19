@@ -71,7 +71,6 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
 >
 @MainActor public struct AgentBusinessBindings {
     public let capabilityDirectory: ActionCapabilityDirectory
-    public let presentTaskActivity: @MainActor @Sendable (TaskActivity) -> Void
     public let editorRequests: UIRequests<EditorWindowRequest, String>?
     public let artifactStreaming: (any ArtifactStreaming)?
     public let vimStreaming: (any ArtifactStreaming)?
@@ -96,7 +95,6 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
     public init(
         catalog: ActionCatalogSnapshot,
         capabilityDirectory: ActionCapabilityDirectory,
-        presentTaskActivity: @escaping @MainActor @Sendable (TaskActivity) -> Void = { _ in },
         editorRequests: UIRequests<EditorWindowRequest, String>? = nil,
         artifactStreaming: (any ArtifactStreaming)? = nil,
         vimStreaming: (any ArtifactStreaming)? = nil,
@@ -119,7 +117,6 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
         makeVoice: @escaping @MainActor (AgentVoiceHost) throws -> AgentVoiceExecution
     ) {
         self.capabilityDirectory = capabilityDirectory
-        self.presentTaskActivity = presentTaskActivity
         self.editorRequests = editorRequests
         self.artifactStreaming = artifactStreaming
         self.vimStreaming = vimStreaming

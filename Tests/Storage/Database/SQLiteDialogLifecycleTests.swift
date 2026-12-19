@@ -67,7 +67,7 @@ private actor DialogPublicationFixture {
     let db = try SQLiteRepositories.temporary()
     let store = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
+            repository: db.assistantMessages, conversations: db.assistantConversations,
             logs: db.logs))
     let initial = try await store.readCurrent()
     _ = try await store.begin(id: "old-input", user: "old", request: [], expecting: initial.token, model: "fixture")
@@ -113,7 +113,7 @@ private actor DialogPublicationFixture {
     let db = try SQLiteRepositories(url: url)
     let store = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
+            repository: db.assistantMessages, conversations: db.assistantConversations,
             logs: db.logs))
     let initial = try await store.readCurrent()
     // Simulate a missing current after memory has already loaded, without deleting user data.
@@ -170,7 +170,7 @@ private actor DialogPublicationFixture {
     let db = try SQLiteRepositories.temporary()
     let store = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
+            repository: db.assistantMessages, conversations: db.assistantConversations,
             logs: db.logs))
     let read = try await store.readCurrent()
     _ = try await store.begin(id: "active", user: "keep me", request: [], expecting: read.token, model: "fixture")

@@ -251,7 +251,7 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
     let tasks: any AgentTaskRepository = repositories.agentTasks
     let communication: any AgentMessageRepository = repositories.agentMessages
     let conversation = try repositories.assistantConversations.current()
-    let task = try await tasks.update(session: conversation.id, agent: "assistant", text: "Plan", requestID: nil)
+    let task = try await tasks.update(agent: "assistant", text: "Plan", requestID: nil)
     let id = UUID().uuidString
     let value = AgentCommunicationRecord(
         id: id, sender: "assistant", receiver: "writer", contract: "agent.task.v1",
@@ -262,7 +262,7 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
     let stored = try await communication.agentMessage(id)
     #expect(stored?.id == id && stored?.receiver == "writer")
     try await tasks.end(
-        session: conversation.id, agent: "assistant", id: task, outcome: .completed("done"), requestID: nil)
+        agent: "assistant", id: task, outcome: .completed("done"), requestID: nil)
     let facts = try repositories.database.read { db in
         (
             try String.fetchOne(db, sql: "SELECT status FROM agent_tasks"),
@@ -462,7 +462,7 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
 @Test func assistantMessagesStartAtDispatchAndDiscardNeverPersists() async throws {
     let db = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, conversations: db.assistantConversations,
         logs: db.logs)
     let store = AssistantHistoryStore(records: records)
     let current = try await store.readCurrent()
@@ -598,8 +598,8 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
         ownerID: scope,
         identity: .init(clientID: "a", inputID: "a", role: "assistant", kind: "response", order: 1, date: Date()))
     let task = try records.agentTasks.update(
-        session: "repair", agent: "writer", text: "Repair button", requestID: opening)
-    try records.agentTasks.end(session: "repair", agent: "writer", id: task, outcome: .failed("Tool correction"))
+        agent: "writer", text: "Repair button", requestID: opening)
+    try records.agentTasks.end(agent: "writer", id: task, outcome: .failed("Tool correction"))
     try await records.endSeedDelegation(fixture.delegateID, status: "failed", failure: "Tool correction")
     let receipts = [
         ["name": "replace", "state": "completed", "output": "[]"],
@@ -625,4 +625,32 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
                     ? "render: config.js:3: SyntaxError\neditCycle: game.js" : "render: config.js:3: SyntaxError"))
     }
     try await records.shutdown()
+}
+
+@Test func mediaMigrationPreservesAlbumIdentityWithoutRuntimeColumns() async throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let original = try SQLiteRepositories(url: url)
+    let dialog = try await original.assistantConversations.current()
+    try original.database.write { db in
+        try db.execute(
+            sql: """
+                ALTER TABLE media_files ADD COLUMN source TEXT NOT NULL DEFAULT 'assistant';
+                ALTER TABLE media_files ADD COLUMN session_id TEXT NOT NULL DEFAULT 'old';
+                ALTER TABLE media_files ADD COLUMN input_id TEXT NOT NULL DEFAULT 'input';
+                CREATE INDEX media_owner ON media_files(source,input_id,id);
+                INSERT INTO media_files(kind,mime,relative_path,bytes,created_at,state,album_added_at,photo_width,photo_height,photo_origin)
+                    VALUES('image','image/jpeg','keep.jpg',9,1,'ready',1,1,1,'camera');
+                PRAGMA user_version=20261219;
+                """)
+    }
+    try await original.shutdown()
+    let reopened = try SQLiteRepositories(url: url)
+    #expect(try await reopened.assistantConversations.current().id == dialog.id)
+    #expect(try reopened.media.albumMedia("media_1")?.bytes == 9)
+    try reopened.database.read { db in
+        let fields = try Set(db.columns(in: "media_files").map(\.name))
+        #expect(fields.isDisjoint(with: ["source", "session_id", "input_id"]))
+    }
+    try await reopened.shutdown()
 }

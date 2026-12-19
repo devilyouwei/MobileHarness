@@ -6,11 +6,11 @@
 
 Actions organizes business capabilities, reflected model context and scheduled execution around canonical Node paths. The capability tree defines the installed inventory, the prompt tree projects it for each caller, and the Channel tree routes Action calls to their owning Nodes.
 
-[ActionsContainer](ActionsContainer.swift) owns one installation. Callers navigate the shared System Node through `root` and register owner Channels through `shell`. OwnerRegistry keeps the live grant, private State domain and sparse [PromptTree](PromptTree.swift) selection together under the registered Swift type. The package-only `executionPorts` pair supplies the owner registry and direct executor for authenticated Tool calls. Scheduling hosts also obtain the Shell from that installation.
+[ActionsContainer](ActionsContainer.swift) owns one installation. Callers navigate the shared System Node through `root` and register owner Channels through `shell`. OwnerRegistry keeps the live grant and private State domain under the registered Swift type. The package-only `executionPorts` pair supplies the owner registry and direct executor for authenticated Tool calls. Scheduling hosts also obtain the Shell from that installation.
 
 Actions assembles capability context from bound declarations, Node-owned documentation and State readers. Agents consumes that context and owns model-request assembly, provider encoding and role policy. Domain services use injected foundation capabilities. Actions imports neither AgentCore, Agents, Gateway nor App.
 
-Ordinary Node operations require only the live installation. Native calls bypass Channel scheduling and have no Agent identity, inherited lease or workspace permission. Provider Tools retain their authenticated execution boundary. A RootChannel binds one owner and an optional set of [service references](Support/Injection/README.md). It captures execution correlation at round start. Suspension revokes existing subscriptions and round admission. Stop invalidates navigation.
+Ordinary Node operations require only the live installation. Native calls bypass Channel scheduling. They can carry an explicit credential and inherit no lease or workspace permission. Provider Tools retain their authenticated execution boundary. A RootChannel binds one owner and an optional set of [service references](Support/Injection/README.md). It captures execution correlation at round start. Suspension revokes existing subscriptions and round admission. Stop invalidates navigation.
 
 ~~~swift
 let root = try actions.root
@@ -19,7 +19,8 @@ let credential = try actions.registerOwner(self)
 let prompt = try root.makePromptTree(credential: credential)
 try prompt.load(Speech.Playback.self)
 let playback = try root.node(Speech.Playback.self)
-let channel = try await shell.register(credential: credential, dependencies: .init(agent: prompt))
+let channel = try await shell.register(credential: credential)
+let summary = try await channel.read(System.States.prompt)
 try await playback.call(Speech.Playback.setVolume(volume: 0.4))
 let volume = try await playback.read(Speech.Playback.States.volume)
 let docs = try prompt.docs()
@@ -35,9 +36,9 @@ do {
 }
 ~~~
 
-The container creates its [OwnerRegistry](Support/Contracts/ManagedState.swift) alongside the installed tree, before execution configuration. Register a Swift class or actor instance to obtain an opaque OwnerCredential. The Shell checks the grant by reference. Omit it for shared access. A native call can pass the same grant with `node.call(request, credential: credential)`. For a host with additional services, pass `dependencies: .init(agent: agent, gateway: gateway)`. Registration reads each protocol property once. `@Inject(.agent.prompt)` gives a synchronous command a staged transaction. Scheduled and explicitly bound direct handlers request narrow business ports, including `.gateway.sender` and `.agent.workspace`. A plain direct call inherits no services. The generated requests and model schemas contain only business arguments. Missing dependencies fail the affected execution before resource acquisition.
+The container creates its [OwnerRegistry](Support/Contracts/ManagedState.swift) alongside the installed tree, before execution configuration. Register a Swift class or actor instance to obtain an opaque OwnerCredential. The Shell checks the grant by reference. Omit it for shared access. A native call can pass the same grant with `node.call(request, credential: credential)`. For a host with additional services, pass `dependencies: .init(agent: agent, gateway: gateway)`. Registration and explicit direct calls use the same service snapshot builder. The trusted scheduling adapter adds session checks. AgentTask checks the registered type and invocation context after the caller validates the workflow. System load and unload resolve the hidden owner field through ActionStateContext. Scheduled and explicitly bound direct handlers request narrow business ports, including `.gateway.sender` and `.agent.workspace`. A plain direct call inherits no services. The generated requests and model schemas contain only business arguments. Missing dependencies fail the affected execution before resource acquisition.
 
-Registering the same instance reuses its credential. The registry keys private memory by the concrete Swift metatype, including module and generic arguments. A second live instance of that type cannot register concurrently. Keep the owner alive and call `try await actions.unregisterOwner(credential)` to revoke its grant and close all its Channels. A replacement after release or explicit revocation obtains a new grant for the same domain. Up to 64 type domains survive until installation shutdown. Closing a Channel ends its observations. Multiple execution sessions can use the same credential while retaining separate prompts, senders and cancellation scopes. Anonymous snapshots omit private fields. Anonymous private reads, observations and mutations fail.
+Registering the same instance reuses its credential. The registry keys private memory by the concrete Swift metatype, including module and generic arguments. A second live instance of that type cannot register concurrently. Keep the owner alive and call `try await actions.unregisterOwner(credential)` to revoke its grant and close all its Channels. A replacement after release or explicit revocation obtains a new grant for the same domain. Up to 64 type domains survive until installation shutdown. Closing a Channel ends its observations. Multiple execution sessions can use the same credential while retaining separate prompt handles, senders and cancellation scopes. Anonymous snapshots omit private fields. Anonymous private reads, observations and mutations fail.
 
 For a Channel whose prompt includes AgentTask, all three reads use the same owner domain.
 
@@ -47,7 +48,7 @@ let updates = try await channel.observe(System.AgentTask.States.list)
 let current = try await channel.snapshot(prompt)
 ~~~
 
-Use `round.push(System.AgentTask.update(text: text))` to submit a mutation. The owner comes from the admitted invocation. No provider or model argument can select a different domain.
+Use `round.push(System.AgentTask.update(text: text))` to submit a mutation. The owner comes from the admitted invocation. No provider or model argument can select a different domain. For conversation replacement, the host awaits `tasks.call(AgentTask.cancel(reason: reason), credential: grant)`. The grant selects the current Assistant task across execution sessions.
 
 ## Direct relationships
 
@@ -71,7 +72,7 @@ flowchart LR
 | [Execution engine](Support/Contracts/ActionExecutionEngine.swift) | Agents binds feedback and uses the engine for scheduled calls, direct calls, controls, batch settlement, cancellation and resource leases. |
 | [Preparation port](Support/Contracts/ActionsExecutionPort.swift) | Each path calls `prepare`, consumes the single-use credential with `execute`, or releases it with `discard`. |
 
-Scheduled calls return an execution ID at admission. Bind execution feedback before submitting scheduled work to receive starts, control updates and terminal results. Tools return their ActionCompletion directly. The Shell tracks batches and retries result delivery without repeating effects. Both paths use the same resource arbiter. A scheduled call derives its Channel from its owning Node path. The Shell applies `.context` commands to the registered PromptTree in round admission order and records their results without entering a business queue.
+Scheduled calls return an execution ID at admission. Bind execution feedback before submitting scheduled work to receive starts, control updates and terminal results. Tools return their ActionCompletion directly. The Shell tracks batches and retries result delivery without repeating effects. Both paths use the same resource arbiter. A scheduled call derives its Channel from its owning Node path. The Shell dispatches `.context` commands to System.prompt in round admission order and records their results without entering a business queue.
 
 ## Three trees
 
@@ -115,13 +116,15 @@ BehaviorAssembly builds a single FunctionRegistry from the installed catalog. Pr
 
 ### Prompt tree
 
-The prompt tree projects the capabilities selected by one owner. Each session opens a handle with the current credential. Omitting configuration reuses the owner’s configuration or starts empty on first use. An explicit change restores surviving loads under the new policy and retires old handles. A failed configuration leaves the live selection intact.
+[PromptTree](PromptTree.swift) projects the capabilities selected by one owner. The hidden owner field `System.States.prompt` exposes an immutable PromptSummary through Channel read and observe. It contains startup paths, sorted dynamic loads, capacity, configuration status and revision. Reading the summary never publishes a request. The field stores the paging runtime in the same StateDomain as other private fields. Each session opens a handle with the current credential. Omitting configuration reuses the owner’s configuration or starts empty on first use. An explicit change restores surviving loads under the new policy and retires old handles. A failed configuration leaves the live selection intact.
 
-Closing a handle ends its access. Revoking the credential retires all its handles. Both operations preserve the type’s in-memory selection and paging history until installation shutdown. Reset restores startup residency for all handles. Without a credential, a handle owns an independent selection and samples only shared State.
+Each frozen publication holds a weak reference to its issuing handle. Sampling and crediting require that exact live handle. Reusing a session name cannot restore a publication. Closing a handle ends its access. Revoking the credential retires all its handles. Both operations preserve the type’s in-memory selection and paging history until installation shutdown. Reset restores startup residency for all handles. Without a credential, a handle owns an independent selection and samples only shared State.
 
-The projection is independent of execution. The caller passes an explicit `ActionCapabilitySelection`; the root is always presented, and required children follow their selected parent. The directory keeps no selection, load history or usage count between calls. The System Node owns the shared GlobalState. Agents supplies role configuration, ordered model references and verified usage. PromptTree owns transactional load and unload commands and delegates automatic loading, residency, usage counts and eviction to [PromptSelection](Support/Contracts/CapabilityTree/PromptSelection/README.md). See the [directory design](Support/Contracts/CapabilityTree/README.md) and [Agent context](../Agents/Support/Context/README.md).
+The projection is independent of execution. The caller passes an explicit `ActionCapabilitySelection`; the root is always presented, and required children follow their selected parent. The directory keeps no selection, load history or usage count between calls. The System Node owns the shared GlobalState. Agents supplies role configuration, ordered model references and verified usage. System owns transactional load and unload commands. PromptTree delegates automatic loading, residency, usage counts and eviction to [PromptSelection](Support/Contracts/CapabilityTree/PromptSelection/README.md). See the [directory design](Support/Contracts/CapabilityTree/README.md) and [Agent context](../Agents/Support/Context/README.md).
 
-Selecting a Node exposes its direct bound Actions, States and Instructions and lists its child summaries. Selecting `Web`, for example, exposes its operations and screenshot State. An exact member or deep Node path includes its ancestors as navigation context. Overlapping paths merge once, so removing one path keeps members another path still presents. Selection changes prompt visibility only. Business services follow the execution root's lifetime, and installed functions remain independently callable.
+Both `@Action` and `@State` accept `hidden: true` (default false). The directory filters these members before expansion, sampling, Markdown, manifests and Tool schemas. Hidden members retain their typed native interfaces and authorization requirements. Model resolution rejects guessed hidden paths. Visible unloaded Actions remain callable.
+
+Selecting a Node exposes its model-visible Actions, States and Instructions and lists its child summaries. Selecting `Web`, for example, exposes its operations and screenshot State. An exact member or deep Node path includes its ancestors as navigation context. Overlapping paths merge once, so removing one path keeps members another path still presents. Selection changes prompt visibility only. Business services follow the execution root's lifetime, and installed functions remain independently callable.
 
 The diagram shows part of a view for a selection of `Speech` and `Speech.Playback`. Member leaves become content inside their owning Node's chapter. Child Nodes retain their own headings and expansion state.
 
@@ -140,7 +143,7 @@ flowchart TB
 
 The same frozen snapshot exposes structured declarations, `view.toolContexts(under:)`, scoped Instructions and Markdown subtree, alternative-selection and size queries. Tool contexts contain canonical paths, localized descriptions and scalar parameter schemas. Actions therefore supports both Action call text and native Tool definitions from one projection, and the caller chooses which to present. Agents selects provider names, assembles its request and encodes media. Actions supplies a separate `ActionShellPrompt` describing call forms, ordering, wait and failures for the tree that follows. See the [prompt interfaces](Support/ActionShellPrompt.swift).
 
-The manifest lists the Nodes, Actions and States a rendering presented with their UTF-8 cost. `verify(_:scope:)` checks the installed Action schema, including form and arguments, regardless of prompt selection. Agents uses the separate presented inventory to budget selections and credit verified use to the originating PromptTree. See [manifest and verification](Support/Contracts/CapabilityTree/README.md#manifest-and-verification).
+The manifest lists the Nodes, Actions and States a rendering presented with their UTF-8 cost. `verify(_:scope:)` checks the model-visible installed Action schema, including form and arguments, regardless of prompt selection. Agents uses the separate presented inventory to budget selections and credit verified use to the originating PromptTree. See [manifest and verification](Support/Contracts/CapabilityTree/README.md#manifest-and-verification).
 
 ### Channel scheduling tree
 
@@ -210,9 +213,9 @@ The root contains the authoring and runtime interfaces.
 | [History](Tree/History/README.md) | Record queries, full reads, mutations, title jobs and archive change notifications. |
 | [Vision](Tree/Vision/README.md) | Native frame admission, single-flight pose inference, gaze, typed observations and joined session cleanup. |
 | [NexArm](Tree/NexArm/README.md) | Connection recovery, finite motion, manual control, person following from published pose observations, motor arbitration and actual feedback. |
-| [System root app](Tree/README.md) | Owns the shared GlobalState dictionary, its observable reader and its set/unset Actions. The Channel supplies the PromptContext transaction for load and unload. Wait runs on the source root Channel. `send` delivers peer messages through an injected port. The [execution Shell](Support/Shell/README.md) owns ordering, cancellation and settlement for scheduled Actions. |
+| [System root app](Tree/README.md) | Owns the shared GlobalState dictionary, its observable reader and its set/unset Actions. Load and unload edit the hidden owner State through the invocation credential. Wait runs on the source root Channel. `send` delivers peer messages through an injected port. The [execution Shell](Support/Shell/README.md) owns ordering, cancellation and settlement for scheduled Actions. |
 | [Speech](Tree/Speech/README.md) | Speaking policy, playback, listening, detection and native voice sessions. |
-| [AgentTask](Tree/AgentTask/README.md) | Type-owned active list and scoped task updates |
+| [AgentTask](Tree/AgentTask/README.md) | Type-owned active lists, storage, recovery and Island progress |
 | [UI](Tree/UI/README.md) | Callable presentation and interaction facades using UI-owned protocols. Generic GUI observations remain app-owned; feature observations live with their feature Apps. |
 | [Web](Tree/Web/README.md) | Remote navigation, observation and screenshot execution. |
 | [Editor](Tree/Editor/README.md) | Workspace catalog, open editing sessions and selection, files, streaming edits and source windows. |
@@ -242,15 +245,15 @@ flowchart TB
     Tree -->|one per installation| Registry["OwnerRegistry"]
     Caller -->|class or actor instance| Registry
     Registry -->|credential| Caller
-    Registry -->|by Swift type| Domain["Private State and prompt selection"]
+    Registry -->|by Swift type| Domain["StateDomain including System.prompt"]
     Prompt -->|same grant| Domain
     Caller -->|optional credential and providers| Shell["Shared ActionShell"]
     Caller -->|authenticated Tool call| Direct
     Shell --> Channel["RootChannel"]
-    Channel -->|bound prompt transaction| Prompt
+    Direct -->|credentialed command| Domain
     Channel -->|optional workspace and peer ports| Services["Owner services"]
     Channel -->|start| Round["Round"]
-    Round -->|context command| Prompt
+    Round -->|ordered context command| Domain
     Round -->|scheduled push| Scheduler["Shell admission"]
     Root -->|direct call| Direct["Direct Tool dispatcher"]
     Scheduler --> Prepare["ActionsContainer.prepare"]
@@ -346,7 +349,7 @@ setSceneActive joins native scene service invalidation. The Actions root and unr
 
 Camera and Web provide their icons when creating UI windows. The foundation UI Window component owns icon admission, minimized size and native rendering.
 
-The UI activity Tools execute producer-supplied content. Assistant and Writer manage their own tasks. Assistant presents inference, synthesis and playback activity. SpeechPerception presents listening and recognition activity. Speech owns the synthesis queue, playback streams and capture-scoped recognition pipeline. VisionPerception and ApplicationControl manage photography and connection presentation.
+The UI activity Tools execute producer-supplied content. AgentTask presents committed work for both owners. Assistant presents inference, synthesis and playback activity. SpeechPerception presents listening and recognition activity. Speech owns the synthesis queue, playback streams and capture-scoped recognition pipeline. VisionPerception and ApplicationControl manage photography and connection presentation.
 
 Writer workspace commands enter through direct tools. The admitted edit returns a stream identity and structured file facts for Writer's content request. Source append/complete/abort use the host-bound ArtifactStreaming continuation with editor/stream validation and caller backpressure. Revoke closes ordinary continuation admission. Release joins actual work before retiring the editor, and Actions root shutdown provides final cleanup. Tool completion, file completion and Writer task completion are separate boundaries. Source intake checkpoints the draft independently of safe previews. Web's explicit render joins pending previews and executes complete scripts. Writer's finish requires Web render evidence for the current source and publishes once. See [Editor](Tree/Editor/README.md#editing-lifecycle).
 
@@ -370,7 +373,7 @@ Camera uses memory-only preview_N references independently of saved media_N. IDs
 
 History.clearLogs physically deletes optional logs for one request_N or the shared database. Memory invokes the function and handles its result. Storage retains conversations, messages and business request records. UI refreshes prompt availability.
 
-[AgentTask](Tree/AgentTask/README.md) exposes update, finish, cancel and the authenticated owner’s active tasks. Actions scopes every read and mutation. Only the host presentation aggregates tasks across roles. Completion records a summary. Cancellation records a reason. Only runtime code can report failure. No task mutation changes conversation history, workspaces or message delivery. A sender uses the root send Action. The recipient admits new work, amendments and cancellation. Writer uses send for questions and verified reports. Its next empty tool turn after a question yields until a follow-up arrives. The successful retirement signal closes tracking without a second announcement.
+[AgentTask](Tree/AgentTask/README.md) exposes update, finish, cancel and the authenticated owner’s active tasks. Actions scopes every read and mutation. The Node commits changes through StorageTasks before publishing its private State and aggregates both owners for Island presentation. Startup seeds the Assistant list from its running row. Completion records a summary. Cancellation records a reason. Only runtime code can report failure. No task mutation changes conversation history, workspaces or message delivery. A sender uses the root send Action. The recipient admits new work, amendments and cancellation. Writer uses send for questions and verified reports. Its next empty tool turn after a question yields until a follow-up arrives. The successful retirement signal closes tracking without a second announcement.
 
 The history UI facade receives read, pagination, summary, deletion and log-cleanup ports. Archived replies are displayed from recorded evidence.
 
@@ -400,7 +403,7 @@ Binding indexing and execution descriptor projection belong to Support/Call/Acti
 
 ## Shared app-owned media State
 
-Multimodal State belongs to its app and is shared by all consumers that load its node. Bound State reads take no scope, session or Agent identity. A snapshot assembles current text and all available raw attachments without requiring a context binding or per-State grant. Model-request filtering belongs to the consumer. CameraPreviewStore owns original and prepared preview bytes in Actions memory. Capture publishes images to shared preview State; closing Camera joins pending save work and clears the entire preview catalog and attachment array. Explicit save alone persists photos through the injected media repository. Existing resource leases, hardware execution ownership, generation checks and native rendering validity remain execution/lifecycle mechanisms rather than media ownership.
+Multimodal State belongs to its app and is shared by all consumers that load its node. Bound State reads take no scope, session or Agent identity. A snapshot assembles current text and all available raw attachments without requiring a context binding or per-State grant. Model-request filtering belongs to the consumer. CameraPreviewStore holds photos in memory. CameraRecordingSession owns one temporary movie and publishes whole-clip facts with time-labelled sampled stills. Closing Camera joins pending work and clears both preview States. Explicit save publishes originals to the App album through MediaStore. Existing resource leases, hardware execution ownership, generation checks and native rendering validity remain execution/lifecycle mechanisms rather than media ownership.
 
 
 ## Business presentation ownership

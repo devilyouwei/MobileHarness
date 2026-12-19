@@ -136,7 +136,7 @@ public struct PromptSelection: Sendable {
     /// Report a model reference independently of argument validation. Only a miss changes the projection.
     package mutating func access(_ action: ActionIdentifier) throws -> Bool {
         let owner = action.nodePath
-        guard !owner.isEmpty, (try? nodes.directory.action(at: action)) != nil else { return false }
+        guard !owner.isEmpty, (try? nodes.directory.action(at: action).hidden) == false else { return false }
         guard nodes.isLoaded(owner) else {
             try load(owner)
             return true
@@ -184,8 +184,46 @@ public struct PromptSelection: Sendable {
     }
 }
 
-/// The registry retains only the selection and its paging metadata. Session handles and providers stay outside.
-package final class PromptTreeStore: Sendable {
+/// Public, immutable State projection. Reading it never publishes a model request.
+public struct PromptSummary: Sendable, Encodable, Equatable {
+    public let configured: Bool
+    public let startup: [String]
+    public let loaded: [String]
+    public let capacity: Int
+    public let revision: UInt64
+
+    fileprivate init(_ state: PromptStateCell.State?) {
+        configured = state != nil
+        startup = state?.selection.configuration.startup ?? []
+        loaded = state?.selection.dynamicPaths ?? []
+        capacity = state?.selection.configuration.maximumDynamicLoads ?? PromptSelection.defaultMaximumDynamicLoads
+        revision = state?.revision ?? 0
+    }
+}
+
+extension PromptSelection {
+    fileprivate var dynamicPaths: [String] { nodes.selections.keys.sorted() }
+}
+
+extension StateField where Value == PromptSummary {
+    package static var promptSelection: Self {
+        Self(
+            initial: { PromptSummary(nil) },
+            projection: { domain, path in
+                let cell = try domain.storage(path) { PromptStateCell() }
+                return (
+                    cell.changes,
+                    { [weak cell] in
+                        guard let cell else { throw NodeError.staleReference }
+                        return cell.state.withLock { PromptSummary($0) }
+                    }
+                )
+            })
+    }
+}
+
+/// One cell per System.prompt field. Only the immutable summary crosses the State read boundary.
+package final class PromptStateCell: Sendable {
     package struct State: Sendable {
         package var selection: PromptSelection
         package let configurationID = UUID()
@@ -201,31 +239,60 @@ package final class PromptTreeStore: Sendable {
         }
     }
 
-    private let state = Mutex<State?>(nil)
+    fileprivate let state = Mutex<State?>(nil)
+    fileprivate let changes = ActionStateChanges()
+    private let pending = Mutex(false)
 
-    /// Keep the raw store inside FunctionContracts. A retired grant cannot reach its replacement's selection.
+    // Coalesce synchronous paging commits into one bounded wakeup for MainActor observers.
+    private func notify() {
+        guard
+            pending.withLock({ queued in
+                guard !queued else { return false }
+                queued = true
+                return true
+            })
+        else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            pending.withLock { $0 = false }
+            changes.publish()
+        }
+    }
+
     package struct Access: Sendable {
-        private let store: PromptTreeStore
+        private let cell: PromptStateCell
         private let directory: ActionCapabilityDirectory
         package let credential: OwnerCredential?
 
-        package init(directory: ActionCapabilityDirectory, credential: OwnerCredential?) throws {
+        package init<N>(
+            directory: ActionCapabilityDirectory, key: StateKey<N, PromptSummary>, credential: OwnerCredential?
+        ) throws {
             self.directory = directory
             self.credential = credential
-            store = try credential?.promptStore() ?? PromptTreeStore()
+            if let credential {
+                try credential.check(directory)
+                let field = try directory.state(key.path)
+                guard field.scope == .owner, field.declaration.hidden else { throw NodeError.unavailable }
+                _ = try field.resolved(for: credential)
+                cell = try credential.domain.storage(key.path) { throw NodeError.unavailable }
+            } else {
+                cell = PromptStateCell()
+            }
         }
 
         package func withState<T>(_ body: (inout State?) throws -> T) throws -> T {
-            try store.state.withLock { state in
+            var changed = false
+            let result = try cell.state.withLock { state in
                 try credential?.check(directory)
                 var candidate = state
                 let result = try body(&candidate)
                 try credential?.check(directory)
+                changed = state?.revision != candidate?.revision
                 state = candidate
                 return result
             }
+            if changed { cell.notify() }
+            return result
         }
     }
-
-    func discard() { state.withLock { $0 = nil } }
 }

@@ -116,7 +116,7 @@ func multiSourceBatchQueuesIdleUsersWithoutDecisionAndPersistsAttribution() asyn
     let database = try SQLiteRepositories.temporary()
     let store = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.agentTasks,
+            repository: database.assistantMessages,
             conversations: database.assistantConversations, logs: database.logs))
     let classifier = DecisionCloudFixture(events: [
         .text("false"), .finished(.stop),
@@ -238,7 +238,7 @@ func multiSourcePreparationFailureRetainsBatchWithoutCreatingMessageOrRetryLoop(
     let database = try SQLiteRepositories.temporary()
     let store = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.agentTasks,
+            repository: database.assistantMessages,
             conversations: database.assistantConversations, logs: database.logs))
     let model = PreparationRetryModel()
     let agent = try FixtureNativeAgent(
@@ -702,7 +702,7 @@ func keywordAndModelShareOneInterruptionAndLogTheWinningSignal(order: String) as
         agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState())
     let database = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.agentTasks,
+        repository: database.assistantMessages,
         conversations: database.assistantConversations, logs: database.logs)
     let store = AssistantHistoryStore(records: records)
     let agent = try FixtureNativeAgent(
@@ -962,7 +962,7 @@ func twoInterruptSignalsForOneReplyCancelOnlyOnceAndKeepBothInputs() async throw
     let database = try SQLiteRepositories.temporary()
     let store = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.agentTasks,
+            repository: database.assistantMessages,
             conversations: database.assistantConversations, logs: database.logs))
     let agent = try FixtureNativeAgent(
         inputDecision: service, fullDuplex: true,
@@ -1036,7 +1036,7 @@ func interruptedReplyIsRecordedAsInterruptedAndTheInterruptingInputKeepsItsDecis
     let database = try SQLiteRepositories.temporary()
     let store = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.agentTasks,
+            repository: database.assistantMessages,
             conversations: database.assistantConversations, logs: database.logs))
     let agent = try FixtureNativeAgent(
         inputDecision: service, fullDuplex: true, chat: main, conversations: store, context: context)
@@ -1073,7 +1073,7 @@ func replyFinishedGeneratingButStillPlayingIsRecordedAsInterrupted() async throw
     let database = try SQLiteRepositories.temporary()
     let store = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.agentTasks,
+            repository: database.assistantMessages,
             conversations: database.assistantConversations, logs: database.logs))
     let agent = try FixtureNativeAgent(fullDuplex: true, chat: main, conversations: store, context: context)
     let speech = try await bindSpeechRequests(agent)
@@ -1883,7 +1883,7 @@ func interruptedReplyPersistsCompletedFunctionTokensAcrossTracks(keepCompleted: 
     let decision = AssistantInputDecision(local: UnavailableDecision(), configuration: { (false, { classifier }) })
     let database = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.agentTasks,
+        repository: database.assistantMessages,
         conversations: database.assistantConversations, logs: database.logs)
     let store = AssistantHistoryStore(records: records)
     let context = try AgentContextRepository(

@@ -66,6 +66,7 @@ import Synchronization
     private var active: [UUID: Task<ActionCompletion, any Error>] = [:]
     private var closingExecutions: Set<UUID> = []
     private var cleanup: [@MainActor @Sendable () async throws -> Void] = []
+    private var startup: [@MainActor @Sendable (OwnerRegistry) throws -> Void] = []
     private var workers: [@Sendable () async -> Void] = []
     private var runningWorkers: [Task<Void, Never>] = []
     private var invalidateNative: @MainActor @Sendable () -> Void = {}
@@ -128,7 +129,7 @@ import Synchronization
             let installation = try installedTree()
             installedShell = ActionShell(
                 engine: engine, revision: installation.directory.generation, owners: try owners,
-                installation: installation.directory,
+                installation: installation.directory, dispatchContext: SystemActionApp.apply,
                 lifetime: { [weak installation] in
                     guard let installation else { throw NodeError.staleReference }
                     return try installation.validator()
@@ -173,6 +174,7 @@ import Synchronization
                 throw ActionsContainerError.capacityExceeded
             }
             self.cleanup.append(contentsOf: cleanup)
+            startup = assembly.appLifetimes.compactMap(\.startup)
             self.workers = workers
             self.nativeForeground = nativeForeground
             self.invalidateNative = invalidateNative
@@ -185,10 +187,6 @@ import Synchronization
                 directory: installed,
                 invoke: { [weak self] request, output, dependencies, credential in
                     guard let self else { throw NodeError.staleReference }
-                    if request.actionPath.domain.isEmpty, try installed.action(at: request.actionPath).route == .context
-                    {
-                        throw NodeError.unsupported
-                    }
                     return try await self.engine().direct.invokeNative(
                         request, output: output, dependencies: dependencies, credential: credential)
                 },
@@ -239,6 +237,8 @@ import Synchronization
         try Task.checkCancellation()
         guard state == .configured || state == .running else { throw ActionsContainerError.unavailable }
         if state == .running { return }
+        for prepare in startup { try prepare(owners) }
+        startup.removeAll()
         state = .running
         tree?.activate()
         executionEngine?.open()
@@ -390,6 +390,7 @@ import Synchronization
         }
         state = .stopping
         tree?.invalidate()
+        startup.removeAll()
         installedOwners?.shutdown()
         tree?.directory.root.visit { node in for event in node.events { event.close() } }
         let selected = fenceExecution()

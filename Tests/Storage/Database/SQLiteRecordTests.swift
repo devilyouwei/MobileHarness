@@ -26,7 +26,7 @@ import Testing
     let ids = await withTaskGroup(of: String?.self) { group in
         for _ in 0..<64 {
             group.addTask {
-                try? await db.agentTasks.update(session: dialog.id, agent: "assistant", text: "goal")
+                try? await db.agentTasks.update(agent: "assistant", text: "goal")
             }
         }
         var result: [String] = []
@@ -35,18 +35,18 @@ import Testing
     }
     #expect(ids.count == 64 && Set(ids).count == 1)
     try await db.agentTasks.end(
-        session: dialog.id, agent: "assistant", id: try #require(ids.first), outcome: .failed("cancelled"))
+        agent: "assistant", id: try #require(ids.first), outcome: .failed("cancelled"))
     let nextDialog = try db.assistantConversations.rotate(dialog.id)
     try db.assistantConversations.deleteDialog(dialog.id)
     #expect(nextDialog.id == "dialog_2")
-    let next = try await db.agentTasks.update(session: nextDialog.id, agent: "assistant", text: "new")
+    let next = try await db.agentTasks.update(agent: "assistant", text: "new")
     #expect(BusinessRecordID(rawValue: next)?.number == 2)
 }
 
 @Test func sqliteArchivedDialogsUseTwentyItemPages() async throws {
     let db = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, conversations: db.assistantConversations,
         logs: db.logs)
     var current = try await db.assistantConversations.current()
     for _ in 0..<21 { current = try db.assistantConversations.rotate(current.id) }
@@ -74,7 +74,7 @@ import Testing
 @Test func sqliteReACTCommitsEachMessageAndDeltaDoesNotWrite() async throws {
     let db = try SQLiteRepositories.temporary()
     let adapter = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, conversations: db.assistantConversations,
         logs: db.logs)
     let store = AssistantHistoryStore(records: adapter)
     let input = UUID().uuidString
@@ -101,7 +101,7 @@ import Testing
     // A fresh reader sees finished ReACT output despite the overall decision still running.
     let reopened = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
+            repository: db.assistantMessages, conversations: db.assistantConversations,
             logs: db.logs))
     let history = try await reopened.snapshot()
     let saved = try #require(history.current.turns.first?.modelRequests?.first)
@@ -121,24 +121,25 @@ import Testing
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let db = try testSQLiteRepositories(root)
-    let owner = StorageOwner(
-        namespace: "photos", source: "fixture", session: UUID().uuidString, input: UUID().uuidString)
     let bytes = Data([0xff, 0xd8, 0xff, 0xd9])
     let store = try fixtureMediaStore(root: root, repositories: db)
-    let first = try await store.save(bytes, owner: owner)
+    let first = try await store.importPhoto(
+        bytes, metadata: .init(mime: "image/jpeg", width: 1, height: 1, capturedAt: nil, origin: "camera"))
     let record = try #require(try db.media.media(first))
     #expect(first == "media_1")
     #expect(record.path.range(of: "^[0-9]{8}_[0-9]{6}_1\\.jpg$", options: .regularExpression) != nil)
     let pending = try db.media.reserveMedia(
-        bytes: bytes.count, source: owner.source, session: owner.session, input: owner.input, date: Date())
+        bytes: bytes.count, metadata: .init(mime: "image/jpeg", width: 1, height: 1, capturedAt: nil, origin: "camera"),
+        createdAt: Date())
     try bytes.write(to: root.appendingPathComponent(pending.path), options: .atomic)
     let reopened = try fixtureMediaStore(root: root, repositories: db)
-    #expect(try await reopened.read(pending.id, owner: owner) == bytes)
+    #expect(try await reopened.readAlbum(pending.id) == bytes)
     #expect(try db.media.media(pending.id)?.state == "ready")
     let missing = try db.media.reserveMedia(
-        bytes: bytes.count, source: owner.source, session: owner.session, input: owner.input, date: Date())
+        bytes: bytes.count, metadata: .init(mime: "image/jpeg", width: 1, height: 1, capturedAt: nil, origin: "camera"),
+        createdAt: Date())
     let again = try fixtureMediaStore(root: root, repositories: db)
-    await #expect(throws: FileStorageError.invalidFile) { try await again.read(missing.id, owner: owner) }
+    await #expect(throws: FileStorageError.invalidFile) { try await again.readAlbum(missing.id) }
     #expect(try db.media.media(missing.id)?.state == "failed")
 }
 
@@ -146,8 +147,6 @@ import Testing
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let db = try testSQLiteRepositories(root)
-    let owner = StorageOwner(
-        namespace: "photos", source: "fixture", session: UUID().uuidString, input: UUID().uuidString)
     // A non-overwritable destination forces failure after pending metadata has committed.
     let format = DateFormatter()
     format.locale = Locale(identifier: "en_US_POSIX")
@@ -158,7 +157,9 @@ import Testing
     try FileManager.default.createDirectory(at: occupied, withIntermediateDirectories: false)
     let store = try fixtureMediaStore(root: root, repositories: db)
     await #expect(throws: (any Error).self) {
-        _ = try await store.save(Data([1, 2]), owner: owner, capturedAt: capturedAt)
+        _ = try await store.importPhoto(
+            Data([1, 2]),
+            metadata: .init(mime: "image/jpeg", width: 1, height: 1, capturedAt: capturedAt, origin: "camera"))
     }
     #expect(try db.media.media("media_1")?.state == "failed")
     #expect(FileManager.default.fileExists(atPath: occupied.path))
@@ -233,11 +234,11 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
 @Test func sqliteContextWindowAndTaskCompletionPreserveRawDialog() async throws {
     let db = try SQLiteRepositories.temporary()
     let adapter = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, conversations: db.assistantConversations,
         logs: db.logs)
     let store = AssistantHistoryStore(records: adapter)
     let dialog = try await store.readCurrent().current.id
-    let task = try await db.agentTasks.update(session: dialog, agent: "assistant", text: "long task")
+    let task = try await db.agentTasks.update(agent: "assistant", text: "long task")
     for number in 0..<32 {
         let input = UUID().uuidString
         let token = try await store.readCurrent().token
@@ -253,7 +254,7 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
     #expect(await adapter.cachedFingerprintCount <= 24)
     #expect(try await db.assistantConversations.dialog(dialog).count == 32)
     #expect(try db.assistantMessages.timelineCount(dialog: dialog) == 32)
-    try await db.agentTasks.end(session: dialog, agent: "assistant", id: task, outcome: .completed("done"))
+    try await db.agentTasks.end(agent: "assistant", id: task, outcome: .completed("done"))
     #expect(try db.assistantMessages.timelineCount(dialog: dialog) == 32)
     let taskPage = try await adapter.page(dialog)
     #expect(taskPage.turns.count == 20)
@@ -270,7 +271,7 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
     let db = try SQLiteRepositories.temporary()
     let store = AssistantHistoryStore(
         records: try AssistantRecordStore(
-            repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
+            repository: db.assistantMessages, conversations: db.assistantConversations,
             logs: db.logs))
     let snapshot = try await store.readCurrent()
     _ = try await store.begin(
@@ -353,7 +354,7 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
     }
     let id = try #require(try db.writerMessages.previews(ownerID: second.id).first?.id)
     let adapter = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, conversations: db.assistantConversations,
         logs: db.logs)
     await #expect(throws: RecordStorageError.missingRecord) { _ = try await adapter.message(id) }
     _ = try db.assistantConversations.rotate(first.id)
@@ -412,7 +413,7 @@ func sqliteHundredThousandMessagesHaveBoundedIndexedPages() async throws {
 @Test func sqliteMessageIdentityStartsAtDispatchAndDeltasNeverWrite() async throws {
     let db = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, conversations: db.assistantConversations,
         logs: db.logs)
     let store = AssistantHistoryStore(records: records)
     let read = try await store.readCurrent()
@@ -469,7 +470,7 @@ private actor UserIdentityPublicationFixture {
 @Test func sqliteDispatchedRequestRetriesFailedIdentityPublicationWithoutDuplicates() async throws {
     let db = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, conversations: db.assistantConversations,
         logs: db.logs)
     let store = AssistantHistoryStore(records: records)
     let memory = UserIdentityPublicationFixture(try await store.snapshot())
@@ -509,24 +510,28 @@ private actor UserIdentityPublicationFixture {
     #expect(interrupted.body.isEmpty && !interrupted.detail.isEmpty)
 }
 
-@Test func sqliteCrashFailsTaskWithoutInventingSummary() async throws {
+@Test func sqliteCrashPreservesTaskWithoutInventingSummary() async throws {
     let db = try SQLiteRepositories.temporary()
     let dialog = try await db.assistantConversations.current()
-    _ = try await db.agentTasks.update(session: dialog.id, agent: "assistant", text: "unfinished goal")
+    _ = try await db.agentTasks.update(agent: "assistant", text: "unfinished goal")
     let identity = AssistantMessageIdentity(
         clientID: "response", inputID: "input", role: "assistant", kind: "response", order: 1, date: Date())
     let id = try await db.assistantMessages.beginMessage(dialog: dialog.id, identity: identity)
     try db.recoverInFlight()
-    #expect(try await db.agentTasks.history(agent: "assistant", before: nil, limit: 1).first?.status == .failed)
+    #expect(try db.agentTasks.active(agent: "assistant") != nil)
     #expect(try await db.assistantMessages.messages(dialog: dialog.id).first?.id == id)
     try db.recoverInFlight()
-    #expect(try await db.agentTasks.history(agent: "assistant", before: nil, limit: 1).first?.status == .failed)
+    let interrupted = try #require(try db.agentTasks.history(agent: "assistant", before: nil, limit: 1).first)
+    #expect(interrupted.status == .running && interrupted.summary == nil)
+    try db.recoverInFlight()
+    #expect(try db.agentTasks.history(agent: "assistant", before: nil, limit: 1).first == interrupted)
+    try await db.shutdown()
 }
 
 @Test func assistantTimelinePreviewsTheRecordedActionResults() async throws {
     let db = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, conversations: db.assistantConversations,
         logs: db.logs)
     let store = AssistantHistoryStore(records: records)
     let read = try await store.readCurrent()
@@ -536,10 +541,13 @@ private actor UserIdentityPublicationFixture {
     try await store.finishModelRequest(input, reason: "stop")
     let result = String(repeating: "观察结果", count: 100)
     var followUp = AssistantModelRequest(id: "follow-up", input: "", requestJSON: "[]")
-    followUp.producerMetadata = ["actionObservations": "## 执行观察\n" + result]
+    followUp.producerMetadata = ["actionObservations": "## 执行观察\n" + result, "sessionID": "prior-runtime"]
     try await store.beginModelRequest(followUp, for: input)
     try await store.finishModelRequest(input, reason: "stop")
-    let page = try await HistoryPresentationAdapter.conversation(records.page(read.current.id))
+    let preview = try await records.page(read.current.id)
+    let metadata = try #require(preview.turns.last?.modelRequests?.last?.producerMetadata)
+    #expect(metadata["sessionID"] == nil)
+    let page = try HistoryPresentationAdapter.conversation(preview)
     let rows = ConversationHistoryPresentation.turns(page)
     #expect(rows.first?.displayInput == "open")
     let row = try #require(rows.last)
@@ -571,61 +579,68 @@ private actor UserIdentityPublicationFixture {
 @Test func sqliteEmptyUserIdentityDoesNotPoisonContext() async throws {
     let db = try SQLiteRepositories.temporary()
     let dialog = try await db.assistantConversations.current()
-    _ = try await db.agentTasks.update(session: dialog.id, agent: "assistant", text: "never activated")
+    _ = try await db.agentTasks.update(agent: "assistant", text: "never activated")
     _ = try db.assistantMessages.beginMessage(
         dialog: dialog.id,
         identity: .init(
             clientID: "lost-input", inputID: "lost-input", role: "user", kind: "input", order: 1, date: Date()))
     try db.recoverInFlight()
     let records = try AssistantRecordStore(
-        repository: db.assistantMessages, tasks: db.agentTasks, conversations: db.assistantConversations,
+        repository: db.assistantMessages, conversations: db.assistantConversations,
         logs: db.logs)
     #expect(try await records.window(dialog.id).turns.isEmpty)
     let page = try await records.page(dialog.id)
     #expect(page.turns.isEmpty)
-    #expect(try await db.agentTasks.history(agent: "assistant", before: nil, limit: 1).first?.status == .failed)
+    #expect(try db.agentTasks.active(agent: "assistant") != nil)
+    try db.recoverInFlight()
+    #expect(try db.agentTasks.history(agent: "assistant", before: nil, limit: 1).first?.status == .running)
+    try await db.shutdown()
 }
 
-@Test func sharedTaskListIsSessionScopedAndTerminalWritesAreFenced() async throws {
+@Test func sharedTaskListIsOwnerScopedAndTerminalWritesAreFenced() async throws {
     let db = try SQLiteRepositories.temporary()
     let store = db.agentTasks
-    let a = try store.update(session: "s", agent: "assistant", text: "first")
-    let b = try store.update(session: "s", agent: "writer", text: "draft")
-    let other = try store.update(session: "other", agent: "writer", text: "separate")
-    #expect(try store.update(session: "s", agent: "writer", text: "revision") == b)
-    #expect(try store.active(session: "s").map(\.requirements) == [["first"], ["draft", "revision"]])
+    let a = try store.update(agent: "assistant", text: "first")
+    let b = try store.update(agent: "writer", text: "draft")
+    #expect(try store.update(agent: "writer", text: "revision") == b)
+    #expect(try store.active(agent: "assistant")?.requirements == ["first"])
+    #expect(try store.active(agent: "writer")?.requirements == ["draft", "revision"])
     #expect(throws: RecordStorageError.conflict) {
-        try store.end(session: "s", agent: "writer", id: a, outcome: .completed("forged"))
+        try store.end(agent: "writer", id: a, outcome: .completed("forged"))
     }
-    try store.end(session: "s", agent: "writer", id: b, outcome: .completed("sent"))
-    try store.end(session: "s", agent: "assistant", id: a, outcome: .failed("retry limit"))
-    #expect(try store.active(session: "s").isEmpty)
-    #expect(try store.active(session: "other").first?.id == other)
-    try store.end(session: "other", agent: "writer", id: other, outcome: .cancelled("request withdrawn"))
+    try store.end(agent: "writer", id: b, outcome: .completed("sent"))
+    try store.end(agent: "assistant", id: a, outcome: .failed("retry limit"))
+    #expect(try store.active(agent: "assistant") == nil)
+    let other = try store.update(agent: "writer", text: "separate")
+    #expect(try store.active(agent: "writer")?.id == other)
+    #expect(throws: RecordStorageError.conflict) {
+        try store.end(agent: "writer", id: b, outcome: .failed("late"))
+    }
+    try store.end(agent: "writer", id: other, outcome: .cancelled("request withdrawn"))
     let cancelled = try #require(try store.history(agent: "writer", before: nil, limit: 1).first)
     #expect(cancelled.status == .cancelled && cancelled.reason == "request withdrawn")
     #expect(cancelled.summary == nil && cancelled.finishedAt != nil)
     #expect(throws: RecordStorageError.conflict) {
-        try store.end(session: "other", agent: "writer", id: other, outcome: .failed("late"))
+        try store.end(agent: "writer", id: other, outcome: .failed("late"))
     }
     #expect(try store.history(agent: "writer", before: other, limit: 1).first?.summary == "sent")
     #expect(try store.history(agent: "assistant", before: nil, limit: 1).first?.reason == "retry limit")
     #expect(throws: RecordStorageError.conflict) {
-        try store.end(session: "s", agent: "assistant", id: a, outcome: .completed("late"))
+        try store.end(agent: "assistant", id: a, outcome: .completed("late"))
     }
     try await db.shutdown()
 }
 
 @Test func memoryTasksKeepCancellationSeparateFromFailure() async throws {
     let store = MemoryAgentTaskRepository()
-    let id = try await store.update(session: "session", agent: "writer", text: "draft")
+    let id = try await store.update(agent: "writer", text: "draft")
     await #expect(throws: RecordStorageError.invalidRecord) {
-        try await store.end(session: "session", agent: "writer", id: id, outcome: .cancelled("  "))
+        try await store.end(agent: "writer", id: id, outcome: .cancelled("  "))
     }
-    try await store.end(session: "session", agent: "writer", id: id, outcome: .cancelled("withdrawn"))
-    #expect(await store.active(session: "session").isEmpty)
+    try await store.end(agent: "writer", id: id, outcome: .cancelled("withdrawn"))
+    #expect(store.active(agent: "writer") == nil)
     let result = try #require(try await store.history(agent: nil, before: nil, limit: 1).first)
     #expect(result.status == .cancelled && result.reason == "withdrawn" && result.summary == nil)
-    let next = try await store.update(session: "session", agent: "writer", text: "next")
+    let next = try await store.update(agent: "writer", text: "next")
     #expect(next != id)
 }

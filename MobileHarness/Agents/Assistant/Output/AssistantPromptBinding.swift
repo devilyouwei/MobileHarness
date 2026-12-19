@@ -23,17 +23,13 @@ extension AssistantChatWorker: ChannelDependenciesProviding, OwnerStateConsumer 
         try promptTree(session: session)?.prepare()
     }
 
-    func actionDependencies(session: String) throws -> AssistantDependencies {
-        AssistantDependencies(
-            prompt: try promptTree(session: session), ports: descriptor.id == .assistant ? ports(for: session) : nil)
-    }
-
     func channelBindings(session: String) throws -> ChannelBindings {
-        let dependencies = try actionDependencies(session: session)
-        return ActionShell.Dependencies(agent: dependencies, gateway: dependencies).bind { [weak self] view in
+        let services = descriptor.id == .assistant ? ports(for: session) : nil
+        let policy = try promptTree(session: session)?.sessionPolicy { [weak self] view in
             guard let self else { throw CommunicationError.scopeClosed }
             _ = try self.actionRegistry(for: view)
         }
+        return ChannelBindings(session: policy, sender: services)
     }
 
     func recordCommand(

@@ -15,13 +15,15 @@ public struct ActionExecutionContext: Equatable, Sendable {
     public let ordinal: UInt64?
     public let replyRequestID: String?
     public let replyGroupID: String?
+    public let delegationID: String?
     public let workspaceAccess: WorkspaceAccess?
     public let workspaceEditorID: String?
     public init(
         source: String, sessionID: String, inputID: String, sequence: UInt64 = 0, correlationID: String? = nil,
         ordinal: UInt64? = nil, replyRequestID: String? = nil, replyGroupID: String? = nil,
-        workspaceEditorID: String? = nil, workspaceAccess: WorkspaceAccess? = nil
+        delegationID: String? = nil, workspaceEditorID: String? = nil, workspaceAccess: WorkspaceAccess? = nil
     ) {
+        self.delegationID = delegationID
         self.source = source
         self.sessionID = sessionID
         self.inputID = inputID

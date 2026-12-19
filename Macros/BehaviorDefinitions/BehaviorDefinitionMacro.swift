@@ -30,9 +30,10 @@ private struct InstanceArguments {
     var requiredKeys: [String] = []
     var validations: [String] = []
     var usesContext = false
-    var usesPrompt = false
+    var usesState = false
+    var contextRoute = false
     var injections: [String] = []
-    var needsInvocation: Bool { usesContext || (!injections.isEmpty && !usesPrompt) }
+    var needsInvocation: Bool { usesContext || !injections.isEmpty }
     var requirements: String {
         guard !injections.isEmpty else { return "" }
         let slots = injections.map { "InjectionPaths" + $0 + ".slot" }.joined(separator: ", ")
@@ -55,7 +56,7 @@ private struct InstanceArguments {
                 guard [".context", ".scheduled"].contains(route.expression.trimmedDescription) else {
                     throw StateMacroError("Use a literal Action route.")
                 }
-                usesPrompt = route.expression.trimmedDescription == ".context"
+                contextRoute = route.expression.trimmedDescription == ".context"
             }
             if let values = options.first(where: { $0.label?.text == "values" }) {
                 guard let dictionary = values.expression.as(DictionaryExprSyntax.self) else {
@@ -116,14 +117,16 @@ private struct InstanceArguments {
                 continue
             }
             if type == "ActionStateContext" {
-                guard !usesContext, !usesPrompt, param.defaultValue == nil else {
-                    throw StateMacroError("Use a single required ActionStateContext on an ordinary Action.")
+                guard !usesContext, param.defaultValue == nil else {
+                    throw StateMacroError("Use a single required ActionStateContext on an Action.")
                 }
+                usesState = true
                 usesContext = true
                 args.append(prefix + "try ActionStateContext.current(input)")
                 continue
             }
             if type == "ActionExecutionContext" {
+                guard !contextRoute else { throw StateMacroError("Use ActionStateContext for context commands.") }
                 usesContext = true
                 args.append(prefix + "input.context")
                 continue
@@ -176,13 +179,15 @@ public struct BehaviorDefinitionMacro: PeerMacro {
         let doc = values["doc"] ?? "Self.nodeDefinition.doc"
         let args = try InstanceArguments(function)
         let inferred = args.declaration
-        let route = args.usesPrompt ? ".routed(.context)" : ""
-        if args.usesPrompt
-            && (args.usesContext || args.injections.isEmpty
+        let route = args.contextRoute ? ".routed(.context)" : ""
+        if args.contextRoute
+            && (!args.usesState || !args.injections.isEmpty
                 || function.signature.effectSpecifiers?.asyncSpecifier != nil
                 || ["start", "end", "pause", "resume"].contains(where: { values[$0] != nil }))
         {
-            throw StateMacroError("Prompt commands require a synchronous, isolated transaction.")
+            throw StateMacroError(
+                "Context commands require a synchronous ActionStateContext handler without injected services or callbacks."
+            )
         }
         let callbacks = ["start", "end", "pause", "resume"].filter { values[$0] != nil }
         for (first, second) in [("start", "end"), ("pause", "resume")] {
@@ -215,12 +220,12 @@ public struct BehaviorDefinitionMacro: PeerMacro {
             let input =
                 args.needsInvocation
                 ? "_ input: any FunctionInput"
-                : "_ arguments: ActionArguments" + (args.usesPrompt ? ", prompt: any PromptContext" : "")
+                : "_ arguments: ActionArguments"
             let setup = args.needsInvocation ? "let arguments = ActionArguments(input.call)" : ""
             let injection =
                 args.injections.isEmpty
                 ? ""
-                : "let injection = " + (args.usesPrompt ? "PromptInjection(prompt)" : "InvocationInjection(input)")
+                : "let injection = InvocationInjection(input)"
                     + "; defer { injection.invalidate() }"
             let isAsync = function.signature.effectSpecifiers?.asyncSpecifier != nil
             let effects = (isAsync ? "async " : "") + "throws"
@@ -245,7 +250,7 @@ public struct BehaviorDefinitionMacro: PeerMacro {
                 stringLiteral: """
                     public static var \(name)Declaration: ActionDeclaration {
                         ActionLocalization.declaration(path: \(path.identifier),
-                            table: \(doc), parameters: \(values["parameters"] ?? inferred),
+                            table: \(doc), hidden: \(values["hidden"] ?? "false"), parameters: \(values["parameters"] ?? inferred),
                             tagForm: \(form), resultType: \(function.signature.returnClause.map { String(reflecting: $0.type.trimmedDescription) } ?? "nil"))\(reflectedControls)\(route)
                     }
                     """),
@@ -304,6 +309,7 @@ public struct StateReaderMacro: PeerMacro {
             let member = try AppMemberPath(args)
             let doc = "Self.nodeDefinition.doc"
             let scope = args.first { $0.label?.text == "scope" }?.expression.trimmedDescription ?? ".shared"
+            let hidden = args.first { $0.label?.text == "hidden" }?.expression.trimmedDescription ?? "false"
             let payload = managedType(type)
             guard [".shared", ".owner"].contains(scope), scope == ".shared" || payload != nil,
                 payload == nil || property.bindingSpecifier.text == "let"
@@ -319,7 +325,7 @@ public struct StateReaderMacro: PeerMacro {
                 DeclSyntax(
                     stringLiteral: """
                         static var \(name)State: ReadOnlyAppState<\(owner)> {
-                            ActionLocalization.state(path: \(member.identifier), table: \(doc), schema: \(schema)) { owner in
+                            ActionLocalization.state(path: \(member.identifier), table: \(doc), schema: \(schema), hidden: \(hidden)) { owner in
                                 \(sample)
                             }
                         }
@@ -357,7 +363,7 @@ public struct StateReaderMacro: PeerMacro {
                 stringLiteral: """
                     static var \(name)State: ReadOnlyAppState<\(owner)> {
                         ActionLocalization.state(path: \(path.identifier),
-                              table: \(doc), schema: \(schema), read: \(reader))
+                              table: \(doc), schema: \(schema), hidden: \(args["hidden"] ?? "false"), read: \(reader))
                     }
                     """)
         ]
@@ -682,7 +688,6 @@ public struct NodeMacro: MemberMacro {
                             "\(key): { input in try await self.\(member)(input) }, "
                     }
                 }
-                if args.usesPrompt { continue }
                 functions.append(
                     "Self.\(name)Definition(\(bindings)completing: { \(args.takesInput || !returnsVoid ? "input" : "_") in \(body) })"
                 )

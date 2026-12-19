@@ -1,3 +1,4 @@
+import Actions
 import Foundation
 
 extension AssistantChatWorker where State == AssistantContextState {
@@ -15,7 +16,8 @@ extension AssistantChatWorker where State == AssistantContextState {
         do {
             defer { inputAdmission.release() }
             try Task.checkCancellation()
-            guard taskSessions.isEmpty, triggerTurnIsIdle, !inputAdmission.hasWaitingAdmissions, invocation.canStart()
+            guard try await !AgentTaskActionApp.hasWork(stateCredential), triggerTurnIsIdle,
+                !inputAdmission.hasWaitingAdmissions, invocation.canStart()
             else { return .busy }
         }
         try await work(invocation)
@@ -23,7 +25,7 @@ extension AssistantChatWorker where State == AssistantContextState {
     }
 
     private var triggerTurnIsIdle: Bool {
-        lifecycle == .running && !taskControlInProgress && !hostCancellationInProgress
+        lifecycle == .running && !hostCancellationInProgress
             && !executionCancellationBarrier && worker == nil && activeInput == nil && queue.isEmpty && admitting == 0
             && pendingRounds.isEmpty && readyRoundSettlements.isEmpty
     }

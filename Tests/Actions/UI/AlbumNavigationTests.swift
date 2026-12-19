@@ -31,12 +31,11 @@ import Testing
         Data(
             base64Encoded:
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
-    let owner = StorageOwner(namespace: "photos", source: "assistant", session: "album", input: "test")
     var ids: [String] = []
     for offset in 0..<4 {
         ids.append(
             try await store.importPhoto(
-                png, owner: owner,
+                png,
                 metadata: .init(
                     mime: "image/png", width: 1, height: 1,
                     capturedAt: Date(timeIntervalSince1970: Double(offset + 1)), origin: "import")))

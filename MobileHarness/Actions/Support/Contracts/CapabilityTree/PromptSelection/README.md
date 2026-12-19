@@ -2,7 +2,9 @@
 
 [Actions guide](../../../../AGENTS.md) · [Capability directory](../README.md) · [PromptTree](../../../../PromptTree.swift)
 
-[PromptSelection](PromptSelection.swift) combines the role configuration, explicit commands, ordered XML access and publication. The owner’s PromptTreeStore serializes transitions across handles. OwnerRegistry retains the store alongside private State and the active credential. Anonymous handles use independent stores. The shared directory retains no role state.
+[PromptSelection](PromptSelection.swift) combines the role configuration, explicit commands, ordered XML access and publication. The hidden System.prompt field in StateDomain owns a PromptStateCell. Its lock serializes candidate edits across handles and checks the credential before and after the operation. A thrown error discards the candidate. Anonymous handles use independent cells.
+
+PromptSummary exposes configuration status, startup paths, sorted dynamic paths, capacity and revision. Only configuration or revision changes schedule a coalesced observer wakeup on MainActor. Internal usage counters and measurement updates stay private. Reading the summary never renders a prompt or advances expiry. The shared directory retains no role state.
 
 Opening a handle with the same configuration preserves measurements, load identities, frequency and recency. A changed configuration commits a new generation only after successful restoration. Reset clears usage and restores startup residency. Both operations invalidate pending samples. Only the latest publication’s originating handle can update usage and automatic loading. A pending sample can update the byte estimate only while its measurement token is current. Closing a session retires the handle. Installation shutdown discards the store.
 

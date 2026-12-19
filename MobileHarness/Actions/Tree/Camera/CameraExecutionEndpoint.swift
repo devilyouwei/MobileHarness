@@ -3,6 +3,7 @@ import FunctionContracts
 
 /// Camera invocation admission and typed forwarding. Native ownership stays with CameraCoordinator.
 @MainActor public final class CameraExecutionEndpoint: CameraControlCapability {
+    public func videoSnapshot() async throws -> MultimodalContextSnapshot { try await camera.videoSnapshot() }
     public func previewSnapshot() async throws -> MultimodalContextSnapshot { try await camera.previewSnapshot() }
     private nonisolated let camera: any CameraControlCapability
     private let rootSessionID: String

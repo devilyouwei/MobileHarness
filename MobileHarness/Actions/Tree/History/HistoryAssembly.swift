@@ -1,5 +1,6 @@
 #if os(iOS)
     import StorageChat
+    import StorageTasks
     import Foundation
     import UI
 
@@ -8,7 +9,8 @@
         let binding: ActionAppBinding
 
         init(
-            store: AssistantHistoryStore, changes: HistoryArchiveChanges, ui: UIContainer,
+            store: AssistantHistoryStore, tasks: any AgentTaskBoundaryReading, changes: HistoryArchiveChanges,
+            ui: UIContainer,
             summarizeTitle: @escaping @Sendable (AssistantConversation) async throws -> String,
             titlePositions: @escaping @Sendable (Int) -> [Int]
         ) {
@@ -17,7 +19,7 @@
                 archiveChanged: { await changes.publish($0) }, titlePositions: titlePositions)
             binding = HistoryActionApp.bind(
                 history: HistoryQueryService(store: store), historyMutations: mutations,
-                ui: ui, fullHistory: HistoryFullReadService(store: store))
+                ui: ui, fullHistory: HistoryFullReadService(store: store, tasks: tasks))
         }
     }
 

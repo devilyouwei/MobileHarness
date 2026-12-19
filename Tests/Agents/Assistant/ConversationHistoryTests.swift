@@ -98,7 +98,7 @@ func interruptedReplyPromptAndHistoryUseTheSameLocalizedMarker(language: String)
 @Test(.actionCatalog) func completeRetainedTextStillRecordsTheInterruption() async throws {
     let database = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.agentTasks,
+        repository: database.assistantMessages,
         conversations: database.assistantConversations, logs: database.logs)
     let store = AssistantHistoryStore(records: records)
     let id = UUID().uuidString
@@ -124,7 +124,7 @@ func assistantReplyMarkerPersistsOnlyInModelRequestLog(legacy: Bool) async throw
     let database = try SQLiteRepositories(url: url)
     defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: url.path + suffix) } }
     let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.agentTasks,
+        repository: database.assistantMessages,
         conversations: database.assistantConversations, logs: database.logs)
     let store = AssistantHistoryStore(records: records)
     let marker = #"{"replyInterrupted":true}"#
@@ -1093,8 +1093,8 @@ extension AssistantHistoryStore {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
     defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: url.path + suffix) } }
     let old = try SQLiteRepositories(url: url)
-    let id = try old.agentTasks.update(session: "s", agent: "writer", text: "first")
-    try old.agentTasks.end(session: "s", agent: "writer", id: id, outcome: .failed("timeout"))
+    let id = try old.agentTasks.update(agent: "writer", text: "first")
+    try old.agentTasks.end(agent: "writer", id: id, outcome: .failed("timeout"))
     try old.database.write { db in
         try db.execute(
             sql: """
@@ -1104,8 +1104,8 @@ extension AssistantHistoryStore {
     }
     try await old.shutdown()
     let current = try SQLiteRepositories(url: url)
-    let task = try current.agentTasks.update(session: "s", agent: "writer", text: "second")
-    try current.agentTasks.end(session: "s", agent: "writer", id: task, outcome: .cancelled("withdrawn"))
+    let task = try current.agentTasks.update(agent: "writer", text: "second")
+    try current.agentTasks.end(agent: "writer", id: task, outcome: .cancelled("withdrawn"))
     try await current.shutdown()
     let reopened = try SQLiteRepositories(url: url)
     let history = try reopened.agentTasks.history(agent: "writer", before: nil, limit: 3)
@@ -1115,6 +1115,41 @@ extension AssistantHistoryStore {
     try reopened.database.read { db throws -> Void in
         #expect(try !db.tableExists("previous_agent_tasks"))
         #expect(try !db.tableExists("assistant_tasks"))
+    }
+    try await reopened.shutdown()
+}
+
+@Test func taskUpgradeRetainsNewestOwnerWorkAndAllHistoryAcrossSessions() async throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+    defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: url.path + suffix) } }
+    let old = try SQLiteRepositories(url: url)
+    let dialog = try await old.assistantConversations.current()
+    let completed = try old.agentTasks.update(agent: "assistant", text: "Done", requestID: "r1")
+    try old.agentTasks.end(agent: "assistant", id: completed, outcome: .completed("Result"), requestID: "r2")
+    let saved = try old.agentTasks.update(agent: "assistant", text: "Continue", requestID: "r3")
+    try old.database.write { db in
+        try db.execute(
+            sql: """
+                DROP INDEX active_agent_task;
+                ALTER TABLE agent_tasks ADD COLUMN session_id TEXT NOT NULL DEFAULT 'first';
+                CREATE UNIQUE INDEX active_agent_task ON agent_tasks(session_id,agent_id) WHERE status='running';
+                INSERT INTO agent_tasks(agent_id,session_id,requirements_json,created_at,updated_at,start_request_id)
+                  VALUES('assistant','other','["Older"]',1,2,'r4');
+                PRAGMA user_version = 20261217;
+                """)
+    }
+    try await old.shutdown()
+    let reopened = try SQLiteRepositories(url: url)
+    #expect(try await reopened.assistantConversations.current().id == dialog.id)
+    #expect(try reopened.agentTasks.active(agent: "assistant")?.id == saved)
+    #expect(try reopened.agentTasks.update(agent: "assistant", text: "More") == saved)
+    let history = try reopened.agentTasks.history(agent: "assistant", before: nil, limit: 10)
+    #expect(history.map(\.status) == [.failed, .running, .completed])
+    #expect(history.map(\.startRequestID) == ["r4", "r3", "r1"])
+    #expect(history.last?.endRequestID == "r2")
+    #expect(history[1].requirements == ["Continue", "More"])
+    try reopened.database.read { db throws -> Void in
+        #expect(try !db.columns(in: "agent_tasks").contains { $0.name == "session_id" })
     }
     try await reopened.shutdown()
 }

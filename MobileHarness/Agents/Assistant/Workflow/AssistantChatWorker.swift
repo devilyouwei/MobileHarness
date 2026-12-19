@@ -35,9 +35,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         guard let communications else { throw RecordStorageError.notReady }
         return communications
     }
-    var taskControlInProgress = false
     var triggerWorkActive = false
-    var taskSessions: Set<String> = []
     // Credentials and Channel leases retain their ports. A direct Tool in a different
     // session must not replace the sender installed for a live conversation.
     private struct SessionPorts {
@@ -52,7 +50,6 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         return ports
     }
     var stateCredential: OwnerCredential?
-    let taskPublication: AgentTaskPublication?
     let inputAdmission = AgentAdmissionGate(capacity: 32)
     let contextRepository: AgentContextRepository<State>
     let contextBuilder = AssistantChatRequestBuilder<State>()
@@ -475,12 +472,10 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         wakeNames: NodeClient<Speech.WakeName>? = nil,
         modelName: @escaping @Sendable () async throws -> String = { "Unspecified model" },
         context: AgentContextRepository<State>,
-        taskPublication: AgentTaskPublication? = nil,
         capabilities: CapabilityRegistry? = nil,
         language: @escaping @Sendable () -> String = { "en" }
     ) throws {
         self.inputQueueStatus = inputQueueStatus
-        self.taskPublication = taskPublication
         self.fullDuplex = fullDuplex
         self.inputDecision = inputDecision
         self.decisionLog = decisionLog
@@ -522,7 +517,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
             throw AgentConfigurationError.invalidField("State context required")
         }
         if promptRegistry != nil, let communications {
-            guard conversations.tasks.storageScope == communications.storageScope else {
+            guard conversations.storageScope == communications.storageScope else {
                 throw RecordStorageError.invalidRecord
             }
         }

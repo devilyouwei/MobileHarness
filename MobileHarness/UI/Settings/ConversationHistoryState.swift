@@ -440,7 +440,6 @@ public enum HistoryTaskStatus: String, Codable, Sendable { case running, complet
 /// Presentation-only task boundaries. Request details and model messages remain unchanged.
 public struct HistoryTask: Codable, Identifiable, Sendable {
     public let id: String
-    public let session: String
     public let startRequestID: String
     public let endRequestID: String?
     public let requirements: [String]
@@ -449,11 +448,10 @@ public struct HistoryTask: Codable, Identifiable, Sendable {
     public let finishedAt: Date?
 
     public init(
-        id: String, session: String, startRequestID: String, endRequestID: String?,
+        id: String, startRequestID: String, endRequestID: String?,
         requirements: [String], status: HistoryTaskStatus, result: String?, finishedAt: Date?
     ) {
         self.id = id
-        self.session = session
         self.startRequestID = startRequestID
         self.endRequestID = endRequestID
         self.requirements = requirements

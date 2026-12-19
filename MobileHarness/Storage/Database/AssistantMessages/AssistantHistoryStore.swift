@@ -1,11 +1,10 @@
 import Foundation
 import StorageCore
-import StorageTasks
 
 public actor AssistantHistoryStore {
     public static let maximumBytes = 32 * 1024 * 1024
     public private(set) var lastCheckpointError: String?
-    public nonisolated let tasks: any AgentTaskRepository
+    public nonisolated let storageScope: UUID?
     private var nextMemoryDialog: Int64 = 0
     private func newMemoryDialog() throws -> AssistantConversation {
         let greatest =
@@ -49,7 +48,7 @@ public actor AssistantHistoryStore {
     private var contextCommit: (@Sendable (AssistantArchive) async throws -> Void)?
     public init(records: AssistantRecordStore? = nil) {
         self.records = records
-        tasks = records?.tasks ?? MemoryAgentTaskRepository()
+        storageScope = records?.repository.storageScope
         capture = nil
         canArchive = nil
         restore = nil
@@ -67,7 +66,7 @@ public actor AssistantHistoryStore {
         contextCommit: @escaping @Sendable (AssistantArchive) async throws -> Void
     ) {
         self.records = records
-        tasks = records?.tasks ?? MemoryAgentTaskRepository()
+        storageScope = records?.repository.storageScope
         self.capture = capture
         self.canArchive = canArchive
         self.restore = restore
@@ -247,37 +246,6 @@ public actor AssistantHistoryStore {
         guard let saved = value.past.first(where: { $0.id == id }) else { throw AssistantHistoryError.missingTurn }
         return saved
     }
-    public struct TaskBoundary: Sendable {
-        public let id: String
-        public let session: String
-        public let startRequestID: String
-        public let endRequestID: String?
-        public let requirements: [String]
-        public let status: String
-        public let result: String?
-        public let finishedAt: Date?
-    }
-
-    public func taskBoundaries(for page: AssistantConversation) async throws -> [TaskBoundary] {
-        let ids = page.turns.flatMap { $0.modelRequests?.map(\.id) ?? [] }
-        var result: [TaskBoundary] = []
-        var seen: Set<String> = []
-        for offset in stride(from: 0, to: ids.count, by: 50) {
-            try Task.checkCancellation()
-            let records = try await tasks.boundaries(
-                agent: "assistant", requestIDs: Set(ids[offset...].prefix(50)))
-            for task in records {
-                guard let start = task.startRequestID, seen.insert(task.id).inserted else { continue }
-                result.append(
-                    .init(
-                        id: task.id, session: task.session, startRequestID: start, endRequestID: task.endRequestID,
-                        requirements: task.requirements, status: task.status.rawValue,
-                        result: task.summary ?? task.reason, finishedAt: task.finishedAt))
-            }
-        }
-        return result
-    }
-
     public func page(_ id: String, after: UInt64 = 0) async throws -> AssistantConversation {
         if let records {
             try await acquireWrite()

@@ -426,7 +426,7 @@ func writerPromptCase(
     let islandService = await IslandPresentationService(state: island)
     let vim = editingBackend == .vim ? VimService(workspace: artifacts) : nil
     var modules: [any CapabilityModule] = [
-        AgentTaskActionApp(), WorkspaceActionApp(editor: artifacts, vim: vim, renderer: host),
+        try await fixtureTaskNode(records.agentTasks), WorkspaceActionApp(editor: artifacts, vim: vim, renderer: host),
         EditorActionApp(workspace: artifacts), WebActionApp(workspaces: host),
         UIIsland(activities: IslandActivities(island: islandService)),
     ]
@@ -436,8 +436,7 @@ func writerPromptCase(
     let writer = try WriterAgent(
         capabilityTree: fixtureCapabilityTree(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))),
         model: { ChatModel(capability: model, modelName: modelID) }, streaming: streaming, history: journal,
-        executions: records.writerExecutions, communications: records.agentMessages, editingBackend: editingBackend,
-        tasks: records.agentTasks)
+        executions: records.writerExecutions, communications: records.agentMessages, editingBackend: editingBackend)
     let sink = WriterEvaluationSink()
     let session = UUID().uuidString
     let manager = AgentManager()

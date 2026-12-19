@@ -46,7 +46,7 @@ public struct ActionTagRuntime: Sendable {
 
 /// Immutable atomic metadata of the owning @Action. Nodes supply paths; Instructions teach workflows.
 public struct ActionDeclaration: Codable, Sendable, Equatable {
-    /// Installed dispatch route. Scheduled Actions use their node path at admission. Context commands use the channel's prompt transaction.
+    /// Round admission schedules business Actions by Node path and runs System context commands in order.
     public enum Route: String, Codable, Sendable, Equatable {
         case scheduled
         case context
@@ -62,10 +62,17 @@ public struct ActionDeclaration: Codable, Sendable, Equatable {
     public let parameters: [ActionParameter]
     /// Source declarations may leave routing to their App's assembly.
     public let route: Route?
+    // Preserve decoding of historical declarations that predate visibility metadata.
+    private enum CodingKeys: String, CodingKey {
+        case path, doc, controls, resultType, resultDoc, docTable, tagForm, parameters, route
+        case hiddenFromModel = "hidden"
+    }
+    private let hiddenFromModel: Bool?
+    public var hidden: Bool { hiddenFromModel == true }
     public init(
         path: ActionIdentifier, doc: String, parameters: [ActionParameter] = [],
         tagForm: ActionTagForm? = nil, docTable: String? = nil, resultType: String? = nil, resultDoc: String? = nil,
-        controls: [String]? = nil, route: Route? = nil
+        controls: [String]? = nil, route: Route? = nil, hidden: Bool = false
     ) {
         self.controls = controls
         self.resultType = resultType
@@ -76,17 +83,18 @@ public struct ActionDeclaration: Codable, Sendable, Equatable {
         self.doc = doc
         self.parameters = parameters
         self.route = route
+        hiddenFromModel = hidden ? true : nil
     }
     public func supportingControls(_ commands: Set<String>) -> Self {
         .init(
             path: path, doc: doc, parameters: parameters, tagForm: tagForm, docTable: docTable,
-            resultType: resultType, resultDoc: resultDoc, controls: commands.sorted(), route: route)
+            resultType: resultType, resultDoc: resultDoc, controls: commands.sorted(), route: route, hidden: hidden)
     }
 
     public func routed(_ route: Route) -> Self {
         .init(
             path: path, doc: doc, parameters: parameters, tagForm: tagForm, docTable: docTable,
-            resultType: resultType, resultDoc: resultDoc, controls: controls, route: route)
+            resultType: resultType, resultDoc: resultDoc, controls: controls, route: route, hidden: hidden)
     }
     public func validate() throws {
         guard path.isValid, (resultDoc?.utf8.count ?? 0) <= FunctionContractLimits.declarationTextBytes,
@@ -137,7 +145,7 @@ extension ActionDeclaration {
                     description: text?.description ?? parameter.description,
                     constraints: text?.constraints ?? parameter.constraints, values: parameter.values)
             }, tagForm: tagForm, docTable: docTable, resultType: resultType,
-            resultDoc: translation.resultDoc ?? resultDoc, controls: controls, route: route)
+            resultDoc: translation.resultDoc ?? resultDoc, controls: controls, route: route, hidden: hidden)
     }
 }
 

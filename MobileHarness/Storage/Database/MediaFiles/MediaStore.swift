@@ -2,7 +2,7 @@ import Foundation
 import StorageCore
 import StorageFiles
 
-/// Owned JPEG bytes with SQLite metadata. A public media ID is returned only after ready commits.
+/// Explicit album imports with SQLite metadata. A public media ID is returned only after ready commits.
 public actor MediaStore {
     public enum OverflowPolicy: Sendable { case reject, evictOldest }
     public struct Limits: Sendable {
@@ -103,52 +103,70 @@ public actor MediaStore {
         }
         cleanupFinished = page.next == nil
     }
-    public func saveVideo(_ file: URL, owner: StorageOwner, metadata: MediaMetadata) async throws -> String {
-        try await operationGate.withAccess { [self] in
+    public func saveVideo(_ file: URL, metadata: MediaMetadata) async throws -> String {
+        guard metadata.mime == "video/quicktime", file.isFileURL else { throw FileStorageError.invalidFile }
+        let values = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        let limit = 512 * 1024 * 1024
+        guard values.isRegularFile == true, let count = values.fileSize, count > 0, count <= limit else {
+            throw FileStorageError.capacityExceeded
+        }
+        return try await publish(bytes: count, metadata: metadata) { files, path in
+            try await files.importFile(file, key: path, maximumBytes: limit)
+        }
+    }
+
+    public func importPhoto(_ data: Data, metadata: MediaMetadata) async throws -> String {
+        guard metadata.mime != "video/quicktime" else { throw FileStorageError.invalidFile }
+        guard !data.isEmpty, data.count <= 32 * 1024 * 1024 else { throw FileStorageError.capacityExceeded }
+        return try await publish(bytes: data.count, metadata: metadata) { files, path in
+            try await files.putIfAbsent(data, key: path)
+        }
+    }
+
+    private func publish(
+        bytes: Int, metadata: MediaMetadata,
+        write: @escaping @Sendable (any FileStore, String) async throws -> Void
+    ) async throws -> String {
+        try metadata.validate()
+        return try await operationGate.withAccess { [self] in
             try Task.checkCancellation()
-            guard owner.namespace == "photos", !owner.source.isEmpty, owner.source.utf8.count <= 64,
-                metadata.mime == "video/quicktime"
-            else { throw FileStorageError.invalidFile }
-            try metadata.validate()
             try await prepare()
             let repository = try makeRepository()
             let files = try makeFiles()
-            let values = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-            guard values.isRegularFile == true, let count = values.fileSize, count > 0, count <= 512 * 1024 * 1024
-            else { throw FileStorageError.capacityExceeded }
             let old = try await repository.retainedMedia()
-            var retainedCount = old.count + 1
-            var bytes = old.reduce(count) { $0 + $1.bytes }
-            let protected = old.filter { $0.albumAddedAt != nil }
-            guard protected.count + 1 <= limits.maximumPhotos,
-                protected.reduce(count, { $0 + $1.bytes }) <= limits.maximumBytes
-            else { throw FileStorageError.capacityExceeded }
-            if retainedCount > limits.maximumPhotos || bytes > limits.maximumBytes {
-                guard limits.overflowPolicy == .evictOldest else { throw FileStorageError.capacityExceeded }
-                for retired in old
-                where retired.albumAddedAt == nil
-                    && (retainedCount > limits.maximumPhotos || bytes > limits.maximumBytes)
-                {
+            var count = old.count + 1
+            var totalBytes = old.reduce(bytes) { $0 + $1.bytes }
+            if count > limits.maximumPhotos || totalBytes > limits.maximumBytes {
+                let protected = old.filter { $0.albumAddedAt != nil }
+                guard limits.overflowPolicy == .evictOldest, protected.count < limits.maximumPhotos,
+                    protected.reduce(bytes, { $0 + $1.bytes }) <= limits.maximumBytes
+                else { throw FileStorageError.capacityExceeded }
+                for retired in old where retired.albumAddedAt == nil {
+                    if count <= limits.maximumPhotos, totalBytes <= limits.maximumBytes { break }
                     try await repository.setMedia(retired.id, state: "unavailable")
                     try await files.remove(retired.path)
-                    retainedCount -= 1
-                    bytes -= retired.bytes
+                    count -= 1
+                    totalBytes -= retired.bytes
                 }
             }
-            let item = try await repository.reserveVideo(
-                bytes: count, owner: owner, metadata: metadata, createdAt: Date())
+            try Task.checkCancellation()
+            let item = try await repository.reserveMedia(bytes: bytes, metadata: metadata, createdAt: Date())
             var published = false
             do {
-                try await files.importFile(file, key: item.path, maximumBytes: 512 * 1024 * 1024)
+                try await write(files, item.path)
                 published = true
+                guard try await files.info(item.path)?.bytes == bytes else { throw FileStorageError.invalidFile }
                 try await repository.setMedia(item.id, state: "ready")
             } catch {
-                let primary = error
+                let original = error
                 do {
-                    try await repository.setMedia(item.id, state: "failed", failure: String(describing: primary))
+                    try await repository.setMedia(item.id, state: "failed", failure: String(describing: original))
                     if published { try await files.remove(item.path) }
-                } catch { throw BinaryPublicationError(publication: primary, cleanup: error) }
-                throw primary
+                } catch {
+                    await resetCleanup()
+                    throw BinaryPublicationError(publication: original, cleanup: error)
+                }
+                throw original
             }
             return item.id
         }
@@ -160,136 +178,17 @@ public actor MediaStore {
             return item.metadata.mime == "video/quicktime"
         }
     }
-    public func videoURL(_ id: String, owner: StorageOwner? = nil) async throws -> URL {
+    public func videoURL(_ id: String) async throws -> URL {
         try await operationGate.withAccess { [self] in
             try await prepare()
             let repository = try makeRepository()
             guard let item = try await repository.media(id), item.state == "ready", item.path.hasSuffix(".mov") else {
                 throw FileStorageError.invalidFile
             }
-            if let owner {
-                guard owner.namespace == "photos", item.source == owner.source, item.session == owner.session,
-                    item.input == owner.input
-                else { throw FileStorageError.invalidFile }
-            } else {
-                guard try await repository.albumMedia(id) != nil else { throw FileStorageError.invalidFile }
-            }
+            guard item.albumAddedAt != nil else { throw FileStorageError.invalidFile }
             let files = try makeFiles()
             guard try await files.info(item.path)?.bytes == item.bytes else { throw FileStorageError.invalidFile }
             return try await files.fileURL(item.path, maximumBytes: 512 * 1024 * 1024)
-        }
-    }
-    public func collectVideo(_ id: String, owner: StorageOwner) async throws {
-        try await operationGate.withAccess { [self] in
-            try await prepare()
-            let repository = try makeRepository()
-            guard let item = try await repository.media(id), item.state == "ready", item.path.hasSuffix(".mov"),
-                owner.namespace == "photos", item.source == owner.source, item.session == owner.session,
-                item.input == owner.input,
-                try await makeFiles().info(item.path)?.bytes == item.bytes
-            else { throw FileStorageError.invalidFile }
-            try await repository.collectPhoto(id, metadata: nil, at: Date())
-        }
-    }
-    public func discardVideo(_ id: String, owner: StorageOwner) async throws {
-        try await operationGate.withAccess { [self] in
-            try Task.checkCancellation()
-            try await prepare()
-            let repository = try makeRepository()
-            guard let item = try await repository.media(id), item.albumAddedAt == nil, item.path.hasSuffix(".mov"),
-                owner.namespace == "photos", item.source == owner.source, item.session == owner.session,
-                item.input == owner.input
-            else { throw FileStorageError.invalidFile }
-            if item.state == "deleted" { return }
-            try await repository.setMedia(id, state: "deleting")
-            try await makeFiles().remove(item.path)
-            try await repository.setMedia(id, state: "deleted")
-        }
-    }
-
-    public func save(_ data: Data, owner: StorageOwner, capturedAt: Date = Date()) async throws -> String {
-        try await operationGate.withAccess { [self] in try await saveLocked(data, owner: owner, capturedAt: capturedAt)
-        }
-    }
-    private func saveLocked(
-        _ data: Data, owner: StorageOwner, capturedAt: Date = Date(), metadata: MediaMetadata? = nil
-    ) async throws -> String {
-        try Task.checkCancellation()
-        let repository = try makeRepository()
-        let files = try makeFiles()
-        guard owner.namespace == "photos", !owner.source.isEmpty, owner.source.utf8.count <= 64 else {
-            throw FileStorageError.invalidFile
-        }
-        try await prepare()
-        guard !data.isEmpty, data.count <= (metadata == nil ? 4 : 32) * 1024 * 1024, data.count <= limits.maximumBytes
-        else {
-            throw FileStorageError.capacityExceeded
-        }
-        if let metadata {
-            try metadata.validate()
-            guard metadata.mime != "video/quicktime" else { throw FileStorageError.invalidFile }
-        }
-        let old = try await repository.retainedMedia()
-        var count = old.count + 1
-        var totalBytes = old.reduce(data.count) { $0 + $1.bytes }
-        let reclaimable = old.filter { $0.albumAddedAt == nil }
-        guard old.filter({ $0.albumAddedAt != nil }).count + 1 <= limits.maximumPhotos,
-            old.filter({ $0.albumAddedAt != nil }).reduce(data.count, { $0 + $1.bytes }) <= limits.maximumBytes
-        else { throw FileStorageError.capacityExceeded }
-        if count > limits.maximumPhotos || totalBytes > limits.maximumBytes {
-            guard limits.overflowPolicy == .evictOldest else { throw FileStorageError.capacityExceeded }
-            for retired in reclaimable where count > limits.maximumPhotos || totalBytes > limits.maximumBytes {
-                try await repository.setMedia(retired.id, state: "unavailable")
-                try await files.remove(retired.path)
-                count -= 1
-                totalBytes -= retired.bytes
-            }
-        }
-        let item: MediaFileRecord
-        if let metadata {
-            item = try await repository.reservePhoto(
-                bytes: data.count, owner: owner, metadata: metadata, createdAt: capturedAt)
-        } else {
-            item = try await repository.reserveMedia(
-                bytes: data.count, source: owner.source, session: owner.session, input: owner.input, date: capturedAt)
-        }
-        var published = false
-        do {
-            try await files.putIfAbsent(data, key: item.path)
-            published = true
-            try await repository.setMedia(item.id, state: "ready")
-        } catch {
-            let original = error
-            do {
-                try await repository.setMedia(item.id, state: "failed", failure: String(describing: original))
-                if published { try await files.remove(item.path) }
-            } catch {
-                await resetCleanup()
-                throw BinaryPublicationError(publication: original, cleanup: error)
-            }
-            throw original
-        }
-        return item.id
-    }
-    public func collect(_ id: String, owner: StorageOwner, metadata: MediaMetadata) async throws {
-        guard metadata.mime != "video/quicktime" else { throw FileStorageError.invalidFile }
-        try await operationGate.withAccess { [self] in
-            try await prepare()
-            let repository = try makeRepository()
-            guard let item = try await repository.media(id), item.state == "ready", item.source == owner.source,
-                item.session == owner.session, item.input == owner.input
-            else { throw FileStorageError.invalidFile }
-            _ = try await bytes(item)
-            try Task.checkCancellation()
-            try await repository.collectPhoto(id, metadata: metadata, at: Date())
-        }
-    }
-    public func importPhoto(_ data: Data, owner: StorageOwner, metadata: MediaMetadata) async throws -> String {
-        try await operationGate.withAccess { [self] in
-            let id = try await saveLocked(data, owner: owner, metadata: metadata)
-            // Once bytes commit, finish the matching collection transaction before returning.
-            try await makeRepository().collectPhoto(id, metadata: nil, at: Date())
-            return id
         }
     }
     public func albumPage(before: AlbumCursor? = nil) async throws -> AlbumPage {
@@ -323,18 +222,7 @@ public actor MediaStore {
             } catch { throw PhotoDeletionCleanupFailure(error) }
         }
     }
-    public func read(_ id: String, owner: StorageOwner) async throws -> Data {
-        try await operationGate.withAccess { [self] in try await readLocked(id, owner: owner) }
-    }
-    private func readLocked(_ id: String, owner: StorageOwner) async throws -> Data {
-        try await prepare()
-        let repository = try makeRepository()
-        guard owner.namespace == "photos", let item = try await repository.media(id), item.state == "ready",
-            item.source == owner.source, item.session == owner.session, item.input == owner.input
-        else { throw FileStorageError.invalidFile }
-        return try await bytes(item)
-    }
-    private func bytes(_ item: MediaFileRecord, maximumBytes: Int = 4 * 1024 * 1024) async throws -> Data {
+    private func bytes(_ item: MediaFileRecord, maximumBytes: Int) async throws -> Data {
         guard !item.path.hasSuffix(".mov") else { throw FileStorageError.invalidFile }
         guard let result = try await makeFiles().read(item.path, maximumBytes: maximumBytes),
             result.count == item.bytes

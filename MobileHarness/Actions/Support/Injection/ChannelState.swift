@@ -5,9 +5,10 @@ extension RootChannel {
         -> ActionCapabilitySnapshot
     {
         let validate = try stateValidator()
-        guard try bindings.snapshot().prompt?.identity == ObjectIdentifier(prompt) else {
+        guard prompt.credential === bindings.credential, try prompt.belongs(to: bindings.directory()) else {
             throw NodeError.staleReference
         }
+        try prompt.validate(owner: owner)
         let result = try await prompt.snapshot(language: language)
         try validate()
         return result

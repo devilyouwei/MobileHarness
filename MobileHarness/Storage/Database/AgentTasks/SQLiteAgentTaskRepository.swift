@@ -8,7 +8,6 @@ public final class SQLiteAgentTaskRepository: AgentTaskRepository {
         CREATE TABLE agent_tasks(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             agent_id TEXT NOT NULL,
-            session_id TEXT NOT NULL,
             requirements_json TEXT NOT NULL CHECK(json_array_length(requirements_json) BETWEEN 1 AND 64),
             status TEXT NOT NULL DEFAULT 'running',
             summary TEXT,
@@ -21,7 +20,7 @@ public final class SQLiteAgentTaskRepository: AgentTaskRepository {
             CHECK((status='running' AND summary IS NULL AND reason IS NULL AND finished_at IS NULL)
                OR (status='completed' AND summary IS NOT NULL AND reason IS NULL AND finished_at IS NOT NULL)
                OR (status IN ('cancelled','failed') AND summary IS NULL AND reason IS NOT NULL AND finished_at IS NOT NULL)));
-        CREATE UNIQUE INDEX active_agent_task ON agent_tasks(session_id,agent_id) WHERE status='running';
+        CREATE UNIQUE INDEX active_agent_task ON agent_tasks(agent_id) WHERE status='running';
         CREATE INDEX agent_task_history ON agent_tasks(agent_id,id);
         CREATE INDEX agent_task_opening ON agent_tasks(start_request_id,agent_id);
         CREATE INDEX agent_task_closing ON agent_tasks(end_request_id,agent_id);
@@ -35,7 +34,7 @@ public final class SQLiteAgentTaskRepository: AgentTaskRepository {
             throw RecordStorageError.invalidRecord
         }
         return AgentTaskRecord(
-            id: "task_\(row["id"] as Int64)", agent: row["agent_id"], session: row["session_id"],
+            id: "task_\(row["id"] as Int64)", agent: row["agent_id"],
             requirements: try JSONDecoder().decode(
                 [String].self, from: Data((row["requirements_json"] as String).utf8)),
             status: status, summary: row["summary"], reason: row["reason"],
@@ -44,44 +43,52 @@ public final class SQLiteAgentTaskRepository: AgentTaskRepository {
             finishedAt: (row["finished_at"] as Double?).map(Date.init(timeIntervalSince1970:)),
             startRequestID: row["start_request_id"], endRequestID: row["end_request_id"])
     }
-    @discardableResult public func update(session: String, agent: String, text: String, requestID: String? = nil) throws
+    @discardableResult public func update(agent: String, text: String, requestID: String? = nil) throws
         -> String
     {
-        try AgentTaskRecord.validate(session: session, agent: agent, text: text, requestID: requestID)
+        try updateRecord(agent: agent, text: text, requestID: requestID).id
+    }
+    public func updateRecord(agent: String, text: String, requestID: String?) throws -> AgentTaskRecord {
+        try AgentTaskRecord.validate(agent: agent, text: text, requestID: requestID)
         return try database.write { db in
             let now = Date().timeIntervalSince1970
             if let row = try Row.fetchOne(
-                db, sql: "SELECT * FROM agent_tasks WHERE session_id=? AND agent_id=? AND status='running'",
-                arguments: [session, agent])
+                db, sql: "SELECT * FROM agent_tasks WHERE agent_id=? AND status='running'",
+                arguments: [agent])
             {
-                let task = try Self.record(row)
+                var task = try Self.record(row)
                 let next = try AgentTaskRecord.append(text, to: task.requirements)
                 try db.execute(
                     sql: "UPDATE agent_tasks SET requirements_json=?,updated_at=? WHERE id=?",
                     arguments: [try SQLiteRecordCoding.json(next), now, row["id"] as Int64])
-                return task.id
+                task.requirements = next
+                task.updatedAt = Date(timeIntervalSince1970: now)
+                return task
             }
             try db.execute(
                 sql:
-                    "INSERT INTO agent_tasks(session_id,agent_id,requirements_json,created_at,updated_at,start_request_id) VALUES(?,?,?,?,?,?)",
-                arguments: [session, agent, try SQLiteRecordCoding.json([text]), now, now, requestID])
-            return "task_\(db.lastInsertedRowID)"
+                    "INSERT INTO agent_tasks(agent_id,requirements_json,created_at,updated_at,start_request_id) VALUES(?,?,?,?,?)",
+                arguments: [agent, try SQLiteRecordCoding.json([text]), now, now, requestID])
+            let date = Date(timeIntervalSince1970: now)
+            return AgentTaskRecord(
+                id: "task_\(db.lastInsertedRowID)", agent: agent,
+                requirements: [text], createdAt: date, updatedAt: date, startRequestID: requestID)
         }
     }
-    public func end(session: String, agent: String, id: String, outcome: AgentTaskOutcome, requestID: String? = nil)
+    public func end(agent: String, id: String, outcome: AgentTaskOutcome, requestID: String? = nil)
         throws
     {
         let (status, text) = outcome.values
-        try AgentTaskRecord.validate(session: session, agent: agent, text: text, requestID: requestID)
+        try AgentTaskRecord.validate(agent: agent, text: text, requestID: requestID)
         let key = try BusinessRecordID.number(id, kind: .task)
         try database.write { db in
             let now = Date().timeIntervalSince1970
             try db.execute(
                 sql:
-                    "UPDATE agent_tasks SET status=?,summary=?,reason=?,updated_at=?,finished_at=?,end_request_id=? WHERE id=? AND session_id=? AND agent_id=? AND status='running'",
+                    "UPDATE agent_tasks SET status=?,summary=?,reason=?,updated_at=?,finished_at=?,end_request_id=? WHERE id=? AND agent_id=? AND status='running'",
                 arguments: [
                     status.rawValue, status == .completed ? text : nil, status == .completed ? nil : text, now, now,
-                    requestID, key, session, agent,
+                    requestID, key, agent,
                 ])
             guard db.changesCount == 1 else { throw RecordStorageError.conflict }
         }
@@ -103,11 +110,11 @@ public final class SQLiteAgentTaskRepository: AgentTaskRepository {
             return try rows.map(Self.record)
         }
     }
-    public func active(session: String) throws -> [AgentTaskRecord] {
+    public func active(agent: String) throws -> AgentTaskRecord? {
         try database.read { db in
-            try Row.fetchAll(
-                db, sql: "SELECT * FROM agent_tasks WHERE session_id=? AND status='running' ORDER BY agent_id",
-                arguments: [session]
+            try Row.fetchOne(
+                db, sql: "SELECT * FROM agent_tasks WHERE agent_id=? AND status='running'",
+                arguments: [agent]
             ).map(Self.record)
         }
     }
@@ -125,13 +132,13 @@ public final class SQLiteAgentTaskRepository: AgentTaskRepository {
             return try Row.fetchAll(db, sql: sql + " ORDER BY id DESC LIMIT ?", arguments: args).map(Self.record)
         }
     }
-    func recoverInFlight() throws {
+    public func interruptActive(agent: String, reason: String) throws {
         try database.write { db in
             let now = Date().timeIntervalSince1970
             try db.execute(
                 sql:
-                    "UPDATE agent_tasks SET status='failed',reason='Runtime interrupted',updated_at=?,finished_at=? WHERE status='running'",
-                arguments: [now, now])
+                    "UPDATE agent_tasks SET status='failed',reason=?,updated_at=?,finished_at=? WHERE agent_id=? AND status='running'",
+                arguments: [reason, now, now, agent])
         }
     }
 }

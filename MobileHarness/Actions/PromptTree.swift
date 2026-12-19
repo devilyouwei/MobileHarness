@@ -22,13 +22,11 @@ public final class PromptTree: Sendable {
     public enum SessionError: Error, Equatable, Sendable { case closed, capacityExceeded, missing }
 
     public struct Publication: Sendable {
-        public let session: String
-        public let role: String
+        package fileprivate(set) weak var origin: PromptTree?
         public let selection: ActionCapabilitySelection
         public let view: ActionCapabilityView
         package let language: String
         package let id: UUID
-        fileprivate let handleID: UUID
         fileprivate let generation: UUID
         fileprivate let measurement: UUID?
         fileprivate let credits: [ActionIdentifier: PromptSelection.Credit]
@@ -36,11 +34,11 @@ public final class PromptTree: Sendable {
 
     public let configuration: Configuration
     private let tree: CapabilityTree
-    private let session: String
-    private let role: String
-    private typealias State = PromptTreeStore.State
+    package let session: String
+    package let role: String
+    private typealias State = PromptStateCell.State
     package var credential: OwnerCredential? { store.credential }
-    private let store: PromptTreeStore.Access
+    private let store: PromptStateCell.Access
     private let configurationID: UUID
     private let handleID = UUID()
     private let closed = Mutex(false)
@@ -53,7 +51,7 @@ public final class PromptTree: Sendable {
         self.tree = tree
         self.session = session
         self.role = role
-        store = try PromptTreeStore.Access(directory: tree.directory, credential: credential)
+        store = try PromptStateCell.Access(directory: tree.directory, key: System.States.prompt, credential: credential)
         try tree.requireLive()
         let prior =
             credential == nil && previous?.credential == nil
@@ -88,14 +86,26 @@ public final class PromptTree: Sendable {
         }
     }
 
-    package func binding(validateCandidate: (@Sendable (ActionCapabilityView) throws -> Void)? = nil) -> ChannelPrompt {
-        ChannelPrompt(
-            identity: ObjectIdentifier(self), directory: tree.directory, credential: credential,
-            validate: { [self] owner in try validate(owner: owner) },
-            apply: { [self] request in try apply(request, validate: validateCandidate) })
+    package func sessionPolicy(
+        validateCandidate: @escaping @Sendable (ActionCapabilityView) throws -> Void
+    ) -> ChannelSession {
+        ChannelSession(
+            directory: tree.directory,
+            validate: { [weak self] owner, credential in
+                guard let self else { throw SessionError.closed }
+                guard self.credential === credential else { throw NodeError.staleReference }
+                try self.validate(owner: owner)
+            },
+            validateSelection: { [weak self] generation, view in
+                guard let self, self.configurationID == generation, !self.closed.withLock({ $0 }) else {
+                    throw SessionError.closed
+                }
+                try validateCandidate(view)
+                guard !self.closed.withLock({ $0 }) else { throw SessionError.closed }
+            })
     }
 
-    private func validate(owner: ExecutionOwner) throws {
+    func validate(owner: ExecutionOwner) throws {
         guard role.isEmpty || role == owner.endpoint,
             session.isEmpty || session == owner.sessionID
         else { throw ActionExecutionError.invalidInvocation }
@@ -131,26 +141,16 @@ public final class PromptTree: Sendable {
     public func unload<N: NodeNamespace>(_ type: N.Type, recursive: Bool = false) throws {
         try unload(path: N.path, recursive: recursive)
     }
-    public func load(path: String) throws { try apply(System.load(path: path).call) }
+    public func load(path: String) throws { try apply(.load(path)) }
     public func unload(path: String, recursive: Bool = false) throws {
-        try apply(System.unload(path: path, recursive: recursive).call)
+        try apply(.unload(path, recursive: recursive))
     }
 
-    @discardableResult package func apply(
-        _ request: FunctionRequest, validate: ((ActionCapabilityView) throws -> Void)? = nil
-    ) throws -> ActionCompletion {
-        try access { current in
-            let port = Transaction(current)
-            let completion = try SystemActionApp.apply(
-                request.actionPath, arguments: request.parameters, prompt: port)
-            let candidate = port.context
-            if let validate { try validate(candidate.selection.view()) }
-            current = candidate
-            current.measurement = nil
-            current.revision &+= 1
-            return completion
-        }
+    private func apply(_ change: PromptChange) throws {
+        try access { try change.apply(to: &$0) }
     }
+
+    func belongs(to directory: ActionCapabilityDirectory) -> Bool { tree.directory === directory }
 
     package func prepare(language: String? = nil) throws -> Publication {
         let current = try access { state in
@@ -170,9 +170,9 @@ public final class PromptTree: Sendable {
             credits[declaration.path] = current.selection.credit(for: declaration.path)
         }
         return Publication(
-            session: session, role: role, selection: current.selection.selection, view: view,
+            origin: self, selection: current.selection.selection, view: view,
             language: current.selection.language,
-            id: current.publicationID, handleID: handleID, generation: current.generation,
+            id: current.publicationID, generation: current.generation,
             measurement: current.measurement, credits: credits)
     }
 
@@ -185,7 +185,7 @@ public final class PromptTree: Sendable {
     @MainActor package func snapshot(of publication: Publication) async throws
         -> ActionCapabilitySnapshot
     {
-        guard publication.handleID == handleID else { throw SessionError.closed }
+        guard publication.origin === self else { throw SessionError.closed }
         try access { guard $0.generation == publication.generation else { throw SessionError.closed } }
         let directory = tree.directory
         let result = try await directory.snapshot(
@@ -218,7 +218,7 @@ public final class PromptTree: Sendable {
     }
 
     package func record(_ id: ActionIdentifier, publication: Publication) -> Bool {
-        guard publication.handleID == handleID else { return false }
+        guard publication.origin === self else { return false }
         return
             (try? access { current in
                 guard current.publicationID == publication.id, let credit = publication.credits[id] else {
@@ -244,15 +244,4 @@ public final class PromptTree: Sendable {
     }
 
     public func close() { closed.withLock { $0 = true } }
-    /// The System node's view of one role context. Mutations apply to a private copy until the command succeeds.
-    private final class Transaction: PromptContext, Sendable {
-        private let state: Mutex<State>
-        init(_ context: State) { state = Mutex(context) }
-        var context: State { state.withLock { $0 } }
-
-        func load(_ path: String) throws { try state.withLock { try $0.selection.load(path) } }
-        func unload(_ path: String, recursive: Bool) throws {
-            try state.withLock { try $0.selection.unload(path, recursive: recursive) }
-        }
-    }
 }

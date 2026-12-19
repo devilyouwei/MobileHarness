@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -10,13 +11,23 @@ import UI
 extension WriterAgent {
     func invokeTool(_ call: NodeInvocation, command: String, input: AgentInput) async throws -> String {
         guard descriptor.capabilities.permits(call) else { throw WriterFailure.invalidOutput }
+        if call.functionRequest.actionPath.domain == AgentTask.path {
+            return try await invokeTask(call, command: command, input: input)
+        }
+        return try await dispatchTool(call, command: command, input: input)
+    }
+
+    func dispatchTool(_ call: NodeInvocation, command: String, input: AgentInput, requestID: String? = nil)
+        async throws -> String
+    {
         guard let executionPort else { throw WriterFailure.unavailable }
         let path = call.path
         let args = call.arguments
         sequence += 1
-        let output = OutputEnvelope(
+        var output = OutputEnvelope(
             source: .writer, context: input.context, output: .nodeRequest(call), sequence: sequence,
             taskScope: input.taskScope)
+        output.modelRequestID = requestID
         let result = try await executionPort.call(output)
         if result.isCancellationOnly { throw CancellationError() }
         guard !result.isError, let response = result.tool else {

@@ -160,45 +160,33 @@ public enum ConversationHistoryPresentation {
     public static func timeline(_ conversation: HistoryConversation) -> [HistoryTimelineRow] {
         var rows = turns(conversation).map { HistoryTimelineRow(turn: $0) }
         guard !conversation.tasks.isEmpty else { return rows }
-        var sessions: [String: String] = [:]
-        for turn in conversation.turns {
-            for request in turn.modelRequests ?? [] {
-                sessions[request.id] = request.producerMetadata?["sessionID"]
-            }
-        }
         let starts = Dictionary(grouping: conversation.tasks, by: \.startRequestID)
-        var active: [String: HistoryTask] = [:]
-        var last: [String: Int] = [:]
+        var active: HistoryTask?
         for index in rows.indices {
             let turn = rows[index].turn
-            guard let session = sessions[turn.id] else { continue }
-            // Runtime failures may have no model call to mark their closing request.
-            if let task = active[session], task.endRequestID == nil, let end = task.finishedAt,
-                end < turn.date, let previous = last[session]
-            {
-                rows[previous].closing.append(task)
-                active[session] = nil
+            // A native cancellation has a timestamp but no closing model request.
+            if let task = active, task.endRequestID == nil, let end = task.finishedAt, end < turn.date {
+                rows[index - 1].closing.append(task)
+                active = nil
             }
-            let opening = starts[turn.id]?.filter { $0.session == session } ?? []
-            rows[index].opening = opening
-            if let task = active[session], task.endRequestID == turn.id {
+            if let task = active, task.endRequestID == turn.id {
                 rows[index].closing.append(task)
-                active[session] = nil
+                active = nil
             }
-            for task in opening {
+            rows[index].opening = starts[turn.id] ?? []
+            for task in rows[index].opening {
                 if task.endRequestID == turn.id {
                     rows[index].closing.append(task)
                 } else {
-                    active[session] = task
+                    active = task
                 }
             }
-            rows[index].inTask = active[session] != nil || !rows[index].closing.isEmpty
-            last[session] = index
+            rows[index].inTask = active != nil || !rows[index].closing.isEmpty
         }
-        if conversation.nextPosition == nil {
-            for (session, task) in active where task.endRequestID == nil && task.finishedAt != nil {
-                if let index = last[session] { rows[index].closing.append(task) }
-            }
+        if conversation.nextPosition == nil, let active, active.endRequestID == nil, active.finishedAt != nil,
+            let last = rows.indices.last
+        {
+            rows[last].closing.append(active)
         }
         return rows
     }

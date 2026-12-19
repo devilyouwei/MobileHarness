@@ -24,13 +24,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Load a directory path and its required children in this session."
+            "value": "Load a path and its required children for this owner."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "加载目录节点，返回更新后的能力目录。"
+            "value": "为当前所有者加载目录路径及必需的子节点。"
           }
         }
       }
@@ -48,6 +48,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "能力目录中的完整节点路径，如 Editor.Files。"
+          }
+        }
+      }
+    },
+    "prompt.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current owner’s prompt selection, capacity and revision."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前所有者的提示词选择、容量和版本。"
           }
         }
       }
@@ -109,13 +126,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Release a loaded path in this session."
+            "value": "Release a path loaded by this owner."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "释放当前会话中对此路径的加载。"
+            "value": "释放当前所有者对此路径的加载。"
           }
         }
       }

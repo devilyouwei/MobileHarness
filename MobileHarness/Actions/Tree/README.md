@@ -25,12 +25,12 @@ System ("")
 
 | Command | Observable effect |
 | --- | --- |
-| `load` / `unload` | Change the app, module or Action paths visible to this role and session on its next request. Loading includes ancestors and required children. A module opens its direct actions, and an exact Action path selects that leaf. Load returns an operation/path receipt. Unload releases the named dynamic selection and completes without a value. Pass `recursive="true"` to also release descendant selections. By default other loads continue to expose their members and ancestor headings. |
+| `load` / `unload` | Update the registered owner’s selection. Its next request in any session sees the change. Loading includes ancestors and required children. A module opens its direct actions, and an exact Action path selects that leaf. Load returns an operation/path receipt. Unload releases the named dynamic selection and completes without a value. Pass `recursive="true"` to also release descendant selections. By default other loads continue to expose their members and ancestor headings. |
 | `set` / `unset` | Set or remove a string in the root’s `GlobalState` map. All agents and sessions in one installation share the map. Scheduled and direct calls return the operation and key on success. |
 | `wait` | Delay or join scheduled work on the current source. The [execution scheduler](../Support/Shell/README.md) owns ordering, cancellation and settlement. |
 | `send` | Deliver text to a peer Agent through the injected messaging port. This Action is present only when the host binds that port; Gateway remains the peer transport. |
 
-[SystemActions](SystemActions.swift) implements the root commands. The wait declaration directly names startWait and endWait. Its macro builds the internal phase adapter. startWait delegates directly to wait, which owns duration parsing and sleeping. The initializer injects the clock once; generated run and start callbacks capture the same Node instance. Both a single call and an opening accept an optional duration. An absent duration completes immediately; a supplied value is validated inside wait. The matching closing joins that frame's descendants without delaying a second time. The root schedules wait. The `load` and `unload` methods declare `route: .context` and request `@Inject(.agent.prompt)`. These commands appear in the declaration inventory and stay outside nodeFunctions. The internal SystemActionApp.apply validates the wire arguments against a transaction supplied by the bound PromptTree. Round admission records their results. Bare Node calls cannot supply this transaction. `send` delegates to the sender selected by `@Inject(.gateway.sender)` and preserves the original FunctionInput for reply correlation. [System.xcstrings](Resources/System.xcstrings) supplies their English and Chinese documentation.
+[SystemActions](SystemActions.swift) implements the root commands. The wait declaration directly names startWait and endWait. Its macro builds the internal phase adapter. startWait delegates directly to wait, which owns duration parsing and sleeping. The initializer injects the clock once; generated run and start callbacks capture the same Node instance. Both a single call and an opening accept an optional duration. An absent duration completes immediately; a supplied value is validated inside wait. The matching closing joins that frame's descendants without delaying a second time. The root schedules wait. The `load` and `unload` methods declare `route: .context` and accept ActionStateContext. SystemActionApp.apply invokes their generated argument codecs synchronously at Round admission. A direct call uses the generated Node handler with an explicit credential. Both resolve `System.States.prompt` and stage a candidate under the field lock. Only a validated candidate commits. The field is hidden from model reflection. A Channel can read or observe its [selection summary](../Support/Contracts/CapabilityTree/PromptSelection/README.md). `send` delegates to the sender selected by `@Inject(.gateway.sender)` and preserves the original FunctionInput for reply correlation. [System.xcstrings](Resources/System.xcstrings) supplies their English and Chinese documentation.
 
 The directory renders an explicit selection. The Markdown hierarchy represents expanded and available branches directly, without a duplicate tree State. A deep path retains ancestors as context.
 
@@ -157,7 +157,8 @@ System ("")
 │   ├── startRecording  [action]
 │   ├── stopRecording  [action]
 │   ├── takePhoto  [action]
-│   └── unloadPreviewImage  [action]
+│   ├── unloadPreviewImage  [action]
+│   └── video  [state]
 ├── Device
 │   ├── accessibility  [state]
 │   ├── applicationLanguage  [state]
@@ -396,7 +397,7 @@ System ("")
 
 ## Ownership and source layout
 
-[AgentTask](AgentTask/README.md) owns the shared task contract. System.send carries questions and reports. [Workspace](Workspace/README.md) coordinates editing and rendering services for authorized assignments.
+[AgentTask](AgentTask/README.md) owns private active tasks, database transitions, interruption recovery and progress presentation. System.send carries questions and reports. [Workspace](Workspace/README.md) coordinates editing and rendering services for authorized assignments.
 
 The Tree root owns SystemActions.swift, SystemActionApp.swift, the System send port and Resources/. Domain ports used by the host live with the Node that defines their meaning. Package.swift selects these files for FunctionContracts so callers retain the same import. Each shipped child Node has a directory matching its declared path, including [Speech.Playback](Speech/Playback/) and [Speech.Detection](Speech/Detection/). Shared App services live at the App directory root. Editor and Vim each retain a Files child for file operations; Settings groups Bluetooth, Models and Provider into three independently loadable children. Album has one public Node and owns its native views in a private Presentation directory. The entry class co-locates annotated Action and State methods, their local names and injected implementation dependencies. Commands.swift files implement grouped operations. Readings.swift files read native/business observations and define reflected value structures. Other files own business lifetimes, media, resource arbitration and native adapters. Source filenames carry no runtime identity.
 

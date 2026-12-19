@@ -446,7 +446,8 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
     let session = UUID().uuidString
     let facts = QwenFacts(scenario: scenario)
     let effects = QwenEffects(scenario: scenario, facts: facts)
-    let task = AgentTaskActionApp()
+    let taskRecords: any AgentTaskRepository = MemoryAgentTaskRepository()
+    let task = try await fixtureTaskNode(taskRecords)
     let assembly = try fixtureActionAssembly(
         states: facts.states() + task.appStates,
         overrides: task.definitions + SystemActionApp.functions
@@ -457,9 +458,6 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
                 root: CapabilityModules.tree(for: assembly, requiredApps: Set(scenario.startupApps ?? [])))))
     let history = AssistantHistoryStore()
     let initial = AssistantContextState()
-    if let goal = scenario.taskGoal {
-        try await history.tasks.update(session: session, agent: "assistant", text: goal, requestID: nil)
-    }
     let repository = try AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: initial)
     let model = QwenBoundedChat(provider, requestLimit: requestLimit)
     let agent = try AssistantAgent(promptRegistry: state, chat: model, conversations: history, context: repository)
@@ -476,6 +474,9 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
         tools: assembly.tools, actions: scheduler, sink: { _ in })
     try await agent.start()
     let consumer = try await gateway.bindOutput(for: agent)
+    if let goal = scenario.taskGoal {
+        try await agent.performFixtureTask(.update(goal), on: task, sessionID: session, inputID: UUID().uuidString)
+    }
     let pump = Task {
         do {
             try await AssistantGenerationTransport.consume(fixtureOutputs(agent)) { output in
@@ -505,7 +506,7 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
                 guard ContinuousClock.now < deadline else { throw QwenEvalError.deadline }
                 try await Task.sleep(for: .milliseconds(20))
             }
-            let task = try await history.tasks.active(session: session).first { $0.agent == "assistant" }
+            let task = try taskRecords.active(agent: "assistant")
             let calls = await effects.calls.filter { $0.input == input.id }
             let configuration = try AgentConfigurations.promptConfiguration(named: "Assistant")
             let view = try state.tree(

@@ -1,6 +1,6 @@
 # Writer tests
 
-The Editor and Vim hosts install System.send, AgentTask and Workspace alongside editor and Web services. The bilingual projection test checks canonical action names and the summary-only finish and reason-only cancel schemas. Scripted turns explicitly register tasks, publish files, send reports and finish.
+The Editor and Vim hosts install System.send, AgentTask and Workspace alongside editor and Web services. AgentTask receives the fixture database directly and Writer uses the same owner credential for Tool calls and private State. Task history checks use the role and request anchors independently of execution sessions. The bilingual projection test checks canonical action names and the summary-only finish and reason-only cancel schemas. Scripted turns explicitly register tasks, publish files, send reports and finish.
 
 WriterAgentTests and WriterVimBackendTests bind the installed catalog, owner registry and direct executor with scheduling disabled. These hosts supply no Shell to AgentOutputRouter. The scripted Vim workflow verifies that three visible files appear together in the next control request. The opt-in `writerLiveCSSAndJSSplitComparison` case uses the existing `MH_SMOKE_API_URL`, `MH_SMOKE_API_KEY` and `MH_SMOKE_MODEL` provider configuration with `MH_WRITER_SPLIT_SMOKE=1`. It records a synthetic CSS/JS delegation in a temporary directory and checks the system message following the split.
 

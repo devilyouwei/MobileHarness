@@ -46,7 +46,7 @@ import UI
         let url = root.appendingPathComponent("records.sqlite")
         let database = try SQLiteRepositories(url: url)
         let records = try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.agentTasks,
+            repository: database.assistantMessages,
             conversations: database.assistantConversations, logs: database.logs)
         let history = AssistantHistoryStore(records: records)
         let snapshot = try await history.readCurrent()
@@ -127,7 +127,7 @@ import UI
         let url = root.appendingPathComponent("records.sqlite")
         let database = try SQLiteRepositories(url: url)
         let records = try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.agentTasks,
+            repository: database.assistantMessages,
             conversations: database.assistantConversations, logs: database.logs)
         let history = AssistantHistoryStore(records: records)
         let uuid = try await beginLoggedFixture(history, input: "original")
@@ -154,7 +154,7 @@ import UI
 
         let reopened = try SQLiteRepositories(url: url)
         let restored = try AssistantRecordStore(
-            repository: reopened.assistantMessages, tasks: reopened.agentTasks,
+            repository: reopened.assistantMessages,
             conversations: reopened.assistantConversations, logs: reopened.logs)
         let detail = try await restored.message(requestID)
         let view = try JSONDecoder().decode(HistoryConversation.self, from: JSONEncoder().encode(detail))
@@ -195,7 +195,7 @@ import UI
     @Test func completeRequestLogsClearWholeLibraryAcrossAgentsAndFenceBusinessCheckpoints() async throws {
         let database = try SQLiteRepositories.temporary()
         let assistantRecords = try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.agentTasks,
+            repository: database.assistantMessages,
             conversations: database.assistantConversations, logs: database.logs)
         let assistant = AssistantHistoryStore(records: assistantRecords)
         _ = try await beginLoggedFixture(assistant, input: "assistant-input")
@@ -300,7 +300,7 @@ import UI
 @Test func rawRoundPaginationPreservesAllNestedRequestsAndOriginalInputs() async throws {
     let database = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.agentTasks,
+        repository: database.assistantMessages,
         conversations: database.assistantConversations, logs: database.logs)
     let history = AssistantHistoryStore(records: records)
     let dialog = try await history.readCurrent().current.id
@@ -371,7 +371,7 @@ func storageSyntheticWriterUIFixture() async throws {
     let database = try await workspaceFixtureRepositories()
     let task = try await database.writerExecutions.workspace("workspace_1", agent: "writer")
     let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.agentTasks,
+        repository: database.assistantMessages,
         conversations: database.assistantConversations, logs: database.logs)
     let history = AssistantHistoryStore(records: records)
     let snapshot = try await history.readCurrent()
@@ -456,10 +456,10 @@ func storageSyntheticWriterUIFixture() async throws {
     let media = MediaStore(repository: database.media, files: try DiskFileStore(root: root))
     let input = UUID().uuidString
     let bytes = Data([1, 2, 3, 4])  // Byte-reader fixture; native decoding is separate.
-    let photo = try await media.save(
-        bytes, owner: .init(namespace: "photos", source: "assistant", session: "photo-session", input: input))
+    let photo = try await media.importPhoto(
+        bytes, metadata: .init(mime: "image/jpeg", width: 1, height: 1, capturedAt: nil, origin: "camera"))
     let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.agentTasks,
+        repository: database.assistantMessages,
         conversations: database.assistantConversations, logs: database.logs)
     let store = AssistantHistoryStore(records: records)
     let initial = try await store.readCurrent()
@@ -504,7 +504,7 @@ func storageSyntheticWriterUIFixture() async throws {
     var previews = CameraPreviewStore(
         persist: { data in
             try await media.importPhoto(
-                data, owner: .init(namespace: "photos", source: "album", session: "", input: ""),
+                data,
                 metadata: .init(mime: "image/jpeg", width: 1, height: 1, capturedAt: nil, origin: "camera"))
         })
     try previews.open()
@@ -512,7 +512,7 @@ func storageSyntheticWriterUIFixture() async throws {
     let original = Data([1, 2, 3, 4])
     try await previews.publish(original, id: photo, width: 2, height: 2)
     let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.agentTasks,
+        repository: database.assistantMessages,
         conversations: database.assistantConversations, logs: database.logs)
     let store = AssistantHistoryStore(records: records)
     let initial = try await store.readCurrent()
@@ -560,7 +560,7 @@ func storageSyntheticWriterUIFixture() async throws {
     #expect(try previews.snapshot().revision == revision)
     #expect(try await media.albumPage().items.isEmpty)
     let saved = try await previews.save(photo)
-    #expect(try previews.snapshot().images.isEmpty)
+    #expect(try previews.snapshot().images.map(\.id) == [photo])
     #expect(try await workflow.imageData(photo, for: detailIDs[0]) == Data([9]))
     try await previews.close()
     try await database.shutdown()
@@ -572,7 +572,7 @@ func storageSyntheticWriterUIFixture() async throws {
     let mediaID = try #require(saved.mediaID)
     #expect(try await restored.readAlbum(mediaID) == original)
     let record = try #require(try await reopened.media.media(mediaID))
-    #expect(record.source == "album" && record.session.isEmpty && record.input.isEmpty)
+    #expect(record.albumAddedAt != nil)
     #expect(previews.catalog.isEmpty)
     #expect(try previews.snapshot().images.isEmpty)
     try previews.open()
@@ -593,7 +593,7 @@ func storageSyntheticWriterUIFixture() async throws {
         defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: url.path + suffix) } }
         let database = try SQLiteRepositories(url: url)
         let records = try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.agentTasks,
+            repository: database.assistantMessages,
             conversations: database.assistantConversations, logs: database.logs)
         let history = AssistantHistoryStore(records: records)
         let batch =
@@ -630,7 +630,7 @@ func storageSyntheticWriterUIFixture() async throws {
         try await database.shutdown()
         let reopened = try SQLiteRepositories(url: url)
         let restored = try AssistantRecordStore(
-            repository: reopened.assistantMessages, tasks: reopened.agentTasks,
+            repository: reopened.assistantMessages,
             conversations: reopened.assistantConversations, logs: reopened.logs)
         try await restored.clearRequestLogs(requestID: nil)
         let detail = try await restored.message(selected)

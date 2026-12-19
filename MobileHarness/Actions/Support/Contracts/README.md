@@ -14,11 +14,11 @@ The target also compiles public domain contracts from their owning Tree director
 
 [ActionExecutionState](ActionExecutionState.swift) carries execution records, snapshots and passive runtime facts. [ActionStateSnapshot](ActionStateSnapshot.swift) holds the optional context value and media that State readers return for projection.
 
-[ChannelPrompt](ChannelBindings.swift) carries prompt identity, the installation directory, owner validation and an atomic mutation closure. [Provider conversion](../Injection/Dependencies.swift) binds the prompt, workspace and sender. ChannelLease retains the credential separately, owns Channel State observations, and releases services at retirement. Prepared Actions carry required slot identifiers. Only scheduled invocations receive the lease. A Round validates its Channel and installation lifetime at admission.
+[ChannelSession](ChannelBindings.swift) provides optional execution and candidate validation. [Provider conversion](../Injection/Dependencies.swift) binds workspace and sender services. ChannelLease retains the credential separately, owns Channel State observations and releases services at retirement. Prepared Actions carry required slot identifiers. Round attaches the lease once. The System context handler resolves the owner directly and reports rejected changes as handlerFailed. Only business operations check service slots. A Round validates its Channel and installation lifetime at admission.
 
-Each registered type owns one StateDomain and one PromptTreeStore. Revoking the current instance grant preserves both until shutdown. Session handles use the same credential for selection and private sampling.
+Each registered type owns one StateDomain. It includes the hidden System.prompt field. Revoking the instance grant preserves the domain until shutdown. Session handles use the same credential for selection and private sampling.
 
-The [System root](../../CapabilityTree.swift) owns navigation. [PromptTree](../../PromptTree.swift) exposes selection, projected documentation and snapshots. Native clients read and observe GlobalState through the typed System key. Root calls support set and unset. Only load and unload require the registered prompt transaction during round admission.
+The [System root](../../CapabilityTree.swift) owns navigation. [PromptTree](../../PromptTree.swift) exposes selection, projected documentation and snapshots. Native clients read and observe GlobalState through the typed System key. Root calls support set and unset. System load and unload require an owner credential. Round admission and direct dispatch use the same System handler.
 
 [NodeClient](NodeClient.swift) binds a generated namespace to a direct invocation closure, an installed State lookup and an Event source. A runtime client binds exactly one ActionIdentifier. Its package call overload accepts a FunctionRequest, checks the bound member and returns the full ActionCompletion for receipt projection. Typed calls decode the declared result. Both use the same invocation closure contract. Command-only voice and provider bindings reject reads and subscriptions. A typed read preserves nil and returns the provider value under MainActor isolation. Observation attaches before the first read and coalesces later invalidations. Cancelling or releasing the stream detaches its source. A scoped event iterator checks validity again before returning buffered values.
 
@@ -29,7 +29,7 @@ The container creates [OwnerRegistry](ManagedState.swift) independently of sched
 Each read of Round.events subscribes to a bounded replay of started and finished events in scheduler order, followed by settled or a thrown error. A round permits eight concurrent subscribers. The event limit is twice the 256 logical calls plus one terminal. Reading after settlement replays without executing. Cancelling observation leaves execution intact. Explicit round cancellation joins cleanup and publishes a cancelled settlement when cleanup and delivery succeed. An earlier execution failure retains precedence. If endpoint interruption has already cancelled a sealed settlement, the original waiter still receives CancellationError. Round.cancel joins the stop and delivery independently. It accepts that replayed cancellation only with a terminal for every admitted call. Missing terminals, delivery errors and native cleanup failures remain observable.
 
 ```swift
-let channel = try await shell.register(credential: credential, dependencies: .init(agent: prompt))
+let channel = try await shell.register(credential: credential)
 let round = try await channel.start(roundID: id)
 let execution = try await round.push(request)
 let settlement = try await round.end()
@@ -61,7 +61,7 @@ NodeExecution.wait replays the original typed result or failure. The native slot
 | [ActionAssemblyRequest and ActionUIFacades](ActionAssemblyPorts.swift) / ActionMaintenancePorts | Generic App-bound collaboration and UI-owned interfaces without foundation imports. |
 | Provider, camera, voice, detection ports | Narrow host collaboration; execution services cannot retain/search upstream containers. |
 | [ActionStateSnapshot](ActionStateSnapshot.swift) | State reader output: JSON facts with typed image and audio samples. |
-| [AgentTaskTypes](../../Tree/AgentTask/AgentTaskTypes.swift), [speaking policy](../../Tree/Speech/SpeechTypes.swift), [PeerMessageSending](../../Tree/PeerMessageSending.swift) | Task records and mutations, speech policy and peer delivery. |
+| [AgentTaskTypes](../../Tree/AgentTask/AgentTaskTypes.swift), [speaking policy](../../Tree/Speech/SpeechTypes.swift), [PeerMessageSending](../../Tree/PeerMessageSending.swift) | Task records and private State publication, speech policy and peer delivery. |
 | ContainerContextValue / native fact values | Bounded encoded read-only observations supplied by their actual owners. |
 
 Action/Tool requests and response encoding are protocol-neutral values. The Camera, Speech and UI contract sources declare their public namespaces alongside their domain values. ToolResponse.swift owns response values and completion/report encoding. Direct resource contention returns the resourceBusy execution code. ActionReport.swift owns the shared exception-to-report normalization. ActionExecutionContext.swift owns opaque execution and conversation-turn correlation. Native business service implementations remain in Actions.
@@ -74,9 +74,9 @@ The consumer entry is `ActionCapabilityDirectory.snapshot(_:)` for an explicit s
 
 - `markdown` is the complete tree text, including Actions, parameters, States, values, Instructions and unexpanded child descriptions.
 - `media` is a flat ordered list of ActionTreeMedia. Each item contains an opaque reference, ready-to-use descriptive text and typed image/audio content holding the original bytes. It contains no State reader, Action declaration, schema or tree traversal requirement.
-- `manifest` lists the presented declarations with their byte costs and verifies XML calls against the installed Action index.
+- `manifest` lists the presented declarations with their byte costs and verifies XML calls against the model-visible Action index.
 
-[ManagedState](ManagedState.swift) stores one shared domain per installation and one private domain per registered type. Immutable StateField declarations provide initial values. Each field has a typed value and an observation source. Owner fields are created on first access. Computed State remains shared. Unscoped reads of AgentTask.list fail. The shared Speech.speaking cell also holds the installation’s [SpeechGate](../../Tree/Speech/SpeechTypes.swift) for playback and host effects. The registered Channel resolves read, observe and prompt reflection against the same domain. All managed reads use the in-memory value. Persistence and recovery belong to the business workflow.
+[ManagedState](ManagedState.swift) stores one shared domain per installation and one private domain per registered type. Immutable StateField declarations provide initial values. Each field has a typed value and an observation source. Owner fields are created on first access unless an installation startup hook seeds the domain first. AgentTask restores the Assistant list without issuing a credential. Computed State remains shared. Unscoped reads of AgentTask.list fail. The shared Speech.speaking cell also holds the installation’s [SpeechGate](../../Tree/Speech/SpeechTypes.swift) for playback and host effects. The registered Channel resolves read, observe and prompt reflection against the same domain. All managed reads use the in-memory value. The AgentTask Node owns persistence and recovery. ActionExecutionContext carries the delegation ID for live Writer authorization.
 
 The generated handler receives ActionStateContext for this invocation only. Updates must address a managed field of the executing Node. Synchronous changes validate a candidate before publishing on the main actor. A pending asynchronous commit rejects competing updates to that field. Successful changes invalidate its observers once. On failure the candidate stays unpublished. Retained contexts fail after handler return. Closing a Channel cancels its observers. Revocation invalidates the grant and preserves private values. Shutdown discards both kinds of managed storage.
 
@@ -154,7 +154,7 @@ CameraVideoReceipt validates canonical recording_N references for the Camera Act
 
 ArtifactStreaming continues an admitted edit for a matching streamID and editorID. Append applies backpressure, complete finishes one write, and settle waits until the editor has no edit in progress. Revoke closes ordinary admission and requests cancellation without waiting for cleanup. An abort already in progress retains its own lifetime, saves the interrupted draft and closes the stream. Concurrent release calls share a cleanup barrier that joins outstanding operations before releasing editor resources and preserves failure. Resumption requires fresh Tool admission and a new stream identity. The port is independent of model and role implementations. [Artifact service capacity and shutdown](../../Tree/Editor/README.md#editing-lifecycle)
 
-[WorkspaceAccess](../../Tree/Workspace/WorkspaceAccess.swift) defines invocation-scoped workspace ports. FunctionInvocation distinguishes explicit direct bindings from the scheduled lease. Only a live lease supplies prompt transactions. Authenticated direct calls carry a credential independently of injected services.
+[WorkspaceAccess](../../Tree/Workspace/WorkspaceAccess.swift) defines invocation-scoped workspace ports. FunctionInvocation distinguishes explicit direct bindings from the scheduled lease. Authenticated direct calls carry a credential independently of injected services.
 
 ArtifactEditPreparation is the Codable edit admission receipt. It contains the stream identity, path, original instruction, selected and adjacent text or project file list, and correlated fragments with versions and ranges. Writer presents these facts in its own request format.
 
@@ -172,7 +172,7 @@ PreviewImageID validates canonical positive numeric preview_N values for live ca
 
 Multimodal State contains no ownership bindings. Images and audio are app-owned raw data, shared by all consumers of a loaded node. Native leases and execution fencing do not restrict State reads.
 
-CameraPhotoCommandReceipt represents a saved preview and optional feedback issues; CameraControlCapability exposes photo saving, with session expiry owned by Camera.
+CameraPhotoCommandReceipt represents a saved preview and optional feedback issues. CameraControlCapability exposes explicit photo saving and shared photo and video snapshots. Camera owns cache expiry.
 
 ArtifactFilePath validates paths for both Writer creation and Editor file operations. It accepts relative source and configuration paths and conventional names such as Makefile. HTML, Markdown and plain text can also be rendered as entries.
 

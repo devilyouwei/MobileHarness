@@ -132,11 +132,11 @@ public final class AgentRuntimeLogWorkflow: ExecutionFailureReporting {
                 let category: StateVariableItem.Category =
                     promptRegistry.capabilities.directory.isMediaState(path) ? .image : .container
                 do {
-                    let sample: MultimodalContextSnapshot
-                    if let access {
-                        sample = try await access.sample(state, in: promptRegistry.capabilities.directory)
-                    } else {
-                        sample = try await state.read()
+                    let sample = try await AgentPromptRegistry.withEditor(role: role.rawValue) {
+                        if let access {
+                            return try await access.sample(state, in: promptRegistry.capabilities.directory)
+                        }
+                        return try await state.read()
                     }
                     let fields = try JSONSerialization.jsonObject(with: sample.facts, options: .fragmentsAllowed)
                     let empty = (fields as? [Any])?.isEmpty == true || (fields as? [String: Any])?.isEmpty == true

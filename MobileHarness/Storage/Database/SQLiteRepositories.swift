@@ -56,7 +56,6 @@ public final class SQLiteRepositories: Sendable {
             removeOnClose: true)
     }
     public func recoverInFlight() throws {
-        try agentTasks.recoverInFlight()
         try writerExecutions.recoverInFlight()
         try assistantMessages.recoverInFlight()
         try writerMessages.recoverInFlight()

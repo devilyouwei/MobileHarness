@@ -16,7 +16,7 @@ public enum PhotoAlbumError: Error, Sendable, LocalizedError {
     }
 }
 public protocol PhotoAlbumCapability: Sendable {
-    func perform(_ input: AlbumInput, owner: StorageOwner) async throws -> AlbumReply
+    func perform(_ input: AlbumInput) async throws -> AlbumReply
 }
 public actor PhotoAlbumService: PhotoAlbumCapability {
     private let photos: MediaStore
@@ -33,7 +33,7 @@ public actor PhotoAlbumService: PhotoAlbumCapability {
         self.export = export
         self.exportVideo = exportVideo
     }
-    public func perform(_ input: AlbumInput, owner: StorageOwner) async throws -> AlbumReply {
+    public func perform(_ input: AlbumInput) async throws -> AlbumReply {
         try Task.checkCancellation()
         switch input {
         case .page(let token):
@@ -74,7 +74,7 @@ public actor PhotoAlbumService: PhotoAlbumCapability {
                     #if canImport(ImageIO)
                         let info = try await NativeAlbumImage.inspect(data)
                         _ = try await photos.importPhoto(
-                            data, owner: owner,
+                            data,
                             metadata: MediaMetadata(
                                 mime: info.mime, width: info.width, height: info.height, capturedAt: info.capturedAt,
                                 origin: "import"))
@@ -125,11 +125,7 @@ extension PhotoAlbumInvocation {
         }
         try await request.accept(invocation)
         do {
-            let result = try await album.perform(
-                request.input,
-                owner: StorageOwner(
-                    namespace: "photos", source: invocation.context.source,
-                    session: invocation.context.sessionID, input: invocation.context.inputID))
+            let result = try await album.perform(request.input)
             try await request.complete(result)
         } catch {
             await request.fail(error)

@@ -631,7 +631,8 @@ let package = Package(
                 "BehaviorDefinitions", "CallRuntime", "ExecutionRuntime", "FunctionContracts",
                 "ModelKit",
                 "ModelKitDefaults", "ModelKitOpenAI", "ModelKitRuntime", "PlatformKit",
-                "StorageChat", "StorageCore", "StorageDevices", "StorageFiles", "StorageDatabase", "StorageMedia", "UI",
+                "StorageChat", "StorageCore", "StorageDevices", "StorageFiles", "StorageDatabase", "StorageMedia",
+                "StorageTasks", "UI",
             ],
             path: "MobileHarness/Actions",
             exclude: treeNonSources + nodeContractSources + [

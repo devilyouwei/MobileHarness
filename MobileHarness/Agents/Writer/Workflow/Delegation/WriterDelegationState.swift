@@ -2,7 +2,6 @@ import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
-import StorageTasks
 
 /// Writer-owned facts of one delegation: creation reservations and the workspaces it opened or edited. Which
 /// workspaces are open or selected is never stored here; Writer samples that from Actions for every request.
@@ -26,7 +25,7 @@ struct WriterDelegationState: Sendable {
     private(set) var recordedRevisionCount = 0
     private var registering = false
 
-    /// Reserve before crossing the repository await. A failed commit leaves the same inputs eligible.
+    /// Reserve until AgentTask acknowledges the change. A failed commit leaves the same inputs eligible.
     mutating func beginRegistration(workspace: String, revision: Int) throws {
         guard enteredWorkspaceID == workspace, taskWorkspaceID == nil || taskWorkspaceID == workspace else {
             throw CommunicationError.scopeClosed
@@ -74,13 +73,6 @@ final class WriterDependencies: AgentDependencies, GatewayDependencies, PeerMess
 extension WriterAgent: DirectDependenciesProviding, OwnerStateConsumer {
     func bindStateCredential(_ credential: OwnerCredential) { stateCredential = credential }
 
-    nonisolated func commitTask(_ change: TaskMutation, scope: AgentTaskScope, input: any FunctionInput) async throws
-        -> TaskReceipt
-    {
-        let binding = WriterInvocation(scope: scope, inputID: input.context.inputID, callID: input.executionID)
-        return try await changeTask(change, binding: binding, input: input)
-    }
-
     nonisolated func directDependencies(for call: NodeInvocation, scope: AgentTaskScope, inputID: String)
         -> ActionShell.Dependencies?
     {
@@ -92,44 +84,47 @@ extension WriterAgent: DirectDependenciesProviding, OwnerStateConsumer {
         return .init(agent: dependencies, gateway: dependencies)
     }
 
-    @discardableResult func changeTask(_ change: TaskMutation, binding: WriterInvocation, input: any FunctionInput)
-        async throws -> TaskReceipt
-    {
-        let requestID = try await history?.callingRequest(execution: binding.scope.id, callID: binding.callID)
-        try await validateInteraction(binding, input: input)
-        let scope = binding.scope
-        let sample = await sampleWorkspaces()
-        try await validateInteraction(binding, input: input)
-        guard let workspace = delegations[scope.id]?.enteredWorkspaceID,
-            workspace == sample.selected?.workspaceID
+    func invokeTask(_ call: NodeInvocation, command: String, input: AgentInput) async throws -> String {
+        guard let scope = input.taskScope, scope.executor == .writer, scope.sessionID == input.sessionID
         else { throw CommunicationError.scopeClosed }
-        let revision = requests[scope.id]?.followUps.count ?? 0
-        if let outcome = change.outcome {
-            guard delegations[scope.id]?.taskWorkspaceID == workspace else { throw CommunicationError.scopeClosed }
-            if case .completed = outcome, delegations[scope.id]?.recordedRevisionCount != revision {
-                throw WriterToolFailure(try AgentPrompts.text("Writer/WorkspaceFeedback", "revisionRequired"))
-            }
-            finalizing[scope.id] = outcome
-        } else {
-            try delegations[scope.id]?.beginRegistration(workspace: workspace, revision: revision)
-        }
-        let receipt: TaskReceipt
-        do {
-            receipt = try await tasks.apply(
-                change, session: scope.sessionID, agent: scope.executor.rawValue, requestID: requestID)
-        } catch {
-            if case .update = change {
-                delegations[scope.id]?.endRegistration(workspace: workspace, revision: revision, committed: false)
+        let id = scope.id
+        let binding = WriterInvocation(scope: scope, inputID: input.id, callID: call.id)
+        let requestID = try await history?.callingRequest(execution: id, callID: call.id)
+        try await validateInteraction(binding)
+        let sample = await sampleWorkspaces()
+        try await validateInteraction(binding)
+        guard let workspace = delegations[id]?.enteredWorkspaceID, workspace == sample.selected?.workspaceID
+        else { throw CommunicationError.scopeClosed }
+        let revision = requests[id]?.followUps.count ?? 0
+        switch call.path {
+        case "AgentTask.update":
+            try delegations[id]?.beginRegistration(workspace: workspace, revision: revision)
+        case "AgentTask.finish", "AgentTask.cancel":
+            guard delegations[id]?.taskWorkspaceID == workspace else { throw CommunicationError.scopeClosed }
+            if call.path == "AgentTask.finish" {
+                guard delegations[id]?.recordedRevisionCount == revision else {
+                    throw WriterToolFailure(try AgentPrompts.text("Writer/WorkspaceFeedback", "revisionRequired"))
+                }
+                finalizing[id] = .completed
             } else {
-                finalizing[scope.id] = nil
+                guard let reason = call.arguments["reason"] else { throw WriterFailure.invalidOutput }
+                finalizing[id] = .cancelled(reason.trimmingCharacters(in: .whitespacesAndNewlines))
             }
-            throw error
+        default: throw WriterFailure.invalidOutput
         }
-        if case .update = change {
-            delegations[scope.id]?.endRegistration(workspace: workspace, revision: revision, committed: true)
+        var committed = false
+        defer {
+            if inputs[id]?.taskScope == scope, inputs[id]?.id == input.id {
+                if call.path == "AgentTask.update" {
+                    delegations[id]?.endRegistration(workspace: workspace, revision: revision, committed: committed)
+                } else if !committed {
+                    finalizing[id] = nil
+                }
+            }
         }
-        try await taskPublication?.publish(session: scope.sessionID, from: tasks)
-        return receipt
+        let result = try await dispatchTool(call, command: command, input: input, requestID: requestID)
+        committed = true
+        return result
     }
 
     func send(_ text: String, to target: String, scope: AgentTaskScope) async throws {
@@ -146,12 +141,17 @@ extension WriterAgent: DirectDependenciesProviding, OwnerStateConsumer {
     func validateInteraction(_ binding: WriterInvocation, input: any FunctionInput, checkRevisions: Bool = true)
         async throws
     {
+        guard input.context.inputID == binding.inputID, input.executionID == binding.callID,
+            input.context.sessionID == binding.scope.sessionID
+        else { throw CommunicationError.scopeClosed }
+        try await validateInteraction(binding, checkRevisions: checkRevisions)
+    }
+
+    private func validateInteraction(_ binding: WriterInvocation, checkRevisions: Bool = true) async throws {
         let id = binding.scope.id
         if let admission = cancellationAdmissions[id] { _ = try? await admission.value }
         try Task.checkCancellation()
         guard lifecycle == .running, inputs[id]?.taskScope == binding.scope, inputs[id]?.id == binding.inputID,
-            input.context.inputID == binding.inputID, input.executionID == binding.callID,
-            input.context.sessionID == binding.scope.sessionID,
             requests[id] != nil, waiting[id] == nil, finalizing[id] == nil
         else { throw CommunicationError.scopeClosed }
         guard cancellationReasons[id] == nil else { throw CancellationError() }

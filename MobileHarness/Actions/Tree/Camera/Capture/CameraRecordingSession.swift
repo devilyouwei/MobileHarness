@@ -9,6 +9,7 @@ import UI
 @MainActor final class CameraRecordingSession {
     private let camera: any CameraCapturing
     private let inspect: @Sendable (URL) async throws -> NativeMovieInfo
+    private let sample: @Sendable (URL, Double, String) async throws -> [CameraFrameSelection.Sample]
     private let photos: MediaStore
     private let activityState: CameraActivityState
     private let presentation: any CameraPresenting
@@ -27,11 +28,22 @@ import UI
     private struct Clip {
         let id: String
         let movie: CameraMovie
-        let owner: StorageOwner
+        let capturedAt: Date
         var info: NativeMovieInfo?
         var mediaID: String?
     }
     private var clip: Clip?
+    private var video: CameraVideoFacts?
+    private var images: [ContextImage] = []
+    private var revision: UInt64 = 0
+    func snapshot() throws -> MultimodalContextSnapshot {
+        .init(facts: try JSONEncoder().encode(video), revision: revision, images: images)
+    }
+    private func clearPreview() {
+        video = nil
+        images.removeAll()
+        revision &+= 1
+    }
     private var saved: CameraVideoReceipt?
     var busy: Bool { startTask != nil || audioHeld || mutating || activityState.recording.active }
     var changing: Bool {
@@ -51,10 +63,13 @@ import UI
         acquireAudio: @escaping @MainActor () async throws -> Void,
         releaseAudio: @escaping @MainActor (Bool) async throws -> Void,
         activity: @escaping @MainActor (String?) -> Void,
+        sample: @escaping @Sendable (URL, Double, String) async throws -> [CameraFrameSelection.Sample] =
+            CameraFrameSelection.sample,
         inspect: @escaping @Sendable (URL) async throws -> NativeMovieInfo = NativeAlbumMovie.inspect
     ) {
         self.activityState = activityState
         self.inspect = inspect
+        self.sample = sample
         self.camera = camera
         self.photos = photos
         self.presentation = presentation
@@ -72,7 +87,7 @@ import UI
         activityState.recording = value
         activity(phase == .recording ? "Recording" : phase == .finishing ? "Finalizing" : nil)
     }
-    func start(duration: Int, invocation: any FunctionInput) async throws -> CameraVideoReceipt {
+    func start(duration: Int) async throws -> CameraVideoReceipt {
         guard CameraCaptureLimits.recordingDurationSeconds.contains(duration) else {
             throw ActionArguments.ValidationError.invalidValue("durationSeconds")
         }
@@ -86,9 +101,6 @@ import UI
         var display = activityState.recording
         display.durationLimit = duration
         activityState.recording = display
-        let owner = StorageOwner(
-            namespace: "photos", source: invocation.context.source,
-            session: invocation.context.sessionID, input: invocation.context.inputID)
         let task = Task<CameraVideoReceipt, any Error> {
             do {
                 let current = activityState.settings
@@ -109,11 +121,13 @@ import UI
                 guard foreground() else { throw CameraControlError.notForeground }
                 guard recordingNumber < UInt64.max else { throw CameraControlError.unavailable }
                 let native = try await camera.beginRecording(durationSeconds: duration, rotation: CGFloat(rotation))
+                clearPreview()
                 nativeID = native
                 recordingNumber += 1
                 let id = "recording_\(recordingNumber)"
                 phase(.recording, id: id)
-                completion = Task { try await finish(native: native, id: id, owner: owner) }
+                let capturedAt = Date()
+                completion = Task { try await finish(native: native, id: id, capturedAt: capturedAt) }
                 if Task.isCancelled {
                     _ = try? await camera.stopRecording(native)
                     _ = await completion?.result
@@ -144,11 +158,11 @@ import UI
         defer { audioHeld = false }
         try await releaseAudio(mayResumeAudio && foreground())
     }
-    private func finish(native: String, id: String, owner: StorageOwner) async throws -> CameraVideoReceipt {
+    private func finish(native: String, id: String, capturedAt: Date) async throws -> CameraVideoReceipt {
         do {
             let movie = try await camera.waitForRecording(native)
             nativeID = nil
-            clip = Clip(id: id, movie: movie, owner: owner)
+            clip = Clip(id: id, movie: movie, capturedAt: capturedAt)
             phase(.finishing, id: id)
             let receipt = try await prepareClip()
             try await returnAudio()
@@ -166,29 +180,43 @@ import UI
     }
     private func prepareClip() async throws -> CameraVideoReceipt {
         guard var selected = clip else { throw CameraControlError.unavailable }
-        let info: NativeMovieInfo
-        if let existing = selected.info { info = existing } else { info = try await inspect(selected.movie.file) }
+        let info = try await inspect(selected.movie.file)
+        guard let bytes = try selected.movie.file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            bytes > 0, bytes <= 512 * 1024 * 1024, info.duration.isFinite, (0...605).contains(info.duration),
+            info.duration > 0
+        else { throw CameraControlError.unavailable }
         selected.info = info
         clip = selected
-        if selected.mediaID == nil {
-            selected.mediaID = try await photos.saveVideo(
-                selected.movie.file, owner: selected.owner,
-                metadata: .init(
-                    mime: "video/quicktime", width: info.width, height: info.height, capturedAt: Date(),
-                    origin: "camera"))
-            clip = selected
+        let samples: [CameraFrameSelection.Sample]
+        do {
+            samples = try await sample(selected.movie.file, info.duration, selected.id)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // Decoding stills is independent of saving a validated movie. Surface missing frames to the caller.
+            samples = []
         }
-        guard let mediaID = selected.mediaID else { throw CameraControlError.unavailable }
-        let file = try await photos.videoURL(mediaID, owner: selected.owner)
-        presentation.present(.recordedVideo(.init(id: selected.id, file: file, duration: info.duration)))
+        images = samples.map(\.image)
+        video = CameraVideoFacts(
+            recordingID: selected.id, mimeType: "video/quicktime", byteCount: bytes,
+            durationSeconds: info.duration, width: info.width, height: info.height, nominalFPS: info.frameRate,
+            hasAudio: info.hasAudio, capturedAt: selected.capturedAt.ISO8601Format(),
+            stopReason: selected.movie.stopReason,
+            mediaID: nil,
+            visualInput: samples.isEmpty
+                ? "Frame extraction failed. Only video metadata is available."
+                : "Sampled stills only. The full video, intervening events and audio are not provided.",
+            sampledFrames: samples.map { .init(imageID: $0.image.id, timeSeconds: $0.seconds) })
+        revision &+= 1
+        presentation.present(.recordedVideo(.init(id: selected.id, file: selected.movie.file, duration: info.duration)))
         phase(.ready, id: selected.id)
         presentation.present(
             .message(
                 selected.movie.stopReason == "sizeLimit"
                     ? "The recording reached the file size limit. Save or discard it." : nil))
         return CameraVideoReceipt(
-            recordingID: selected.id, state: "ready", mediaID: mediaID,
-            durationSeconds: info.duration, stopReason: selected.movie.stopReason, fileName: mediaID + ".mov")
+            recordingID: selected.id, state: "ready",
+            durationSeconds: info.duration, stopReason: selected.movie.stopReason)
     }
     func stop(_ id: String) async throws -> CameraVideoReceipt {
         guard self.id == id || activityState.recording.id == id, let completion else {
@@ -212,14 +240,25 @@ import UI
         guard !busy, clip?.id == id else { throw CameraControlError.busy }
         mutating = true
         defer { mutating = false }
-        let prepared = try await prepareClip()
-        guard let selected = clip, let mediaID = selected.mediaID else { throw CameraControlError.unavailable }
-        // The durable pending copy already exists. Remove the source before the irreversible album commit.
+        if clip?.info == nil { _ = try await prepareClip() }
+        guard var selected = clip, let info = selected.info else { throw CameraControlError.unavailable }
+        if selected.mediaID == nil {
+            let id = try await photos.saveVideo(
+                selected.movie.file,
+                metadata: .init(
+                    mime: "video/quicktime", width: info.width,
+                    height: info.height, capturedAt: selected.capturedAt, origin: "camera"))
+            selected.mediaID = id
+            clip = selected
+            video?.mediaID = id
+            revision &+= 1
+        }
+        guard let mediaID = selected.mediaID else { throw CameraControlError.unavailable }
+        // A cleanup retry reuses the committed ID and never writes another copy.
         try removeTemporary(selected.movie.file)
-        try await photos.collectVideo(mediaID, owner: selected.owner)
         let receipt = CameraVideoReceipt(
             recordingID: id, state: "saved", mediaID: mediaID,
-            durationSeconds: prepared.durationSeconds, stopReason: prepared.stopReason, fileName: prepared.fileName)
+            durationSeconds: info.duration, stopReason: selected.movie.stopReason, fileName: mediaID + ".mov")
         saved = receipt
         clip = nil
         presentation.present(.recordedVideo(nil))
@@ -231,12 +270,22 @@ import UI
         guard !busy, let selected = clip, selected.id == id else { throw CameraControlError.busy }
         mutating = true
         defer { mutating = false }
-        if let mediaID = selected.mediaID { try await photos.discardVideo(mediaID, owner: selected.owner) }
         try removeTemporary(selected.movie.file)
+        clearPreview()
         clip = nil
         presentation.present(.recordedVideo(nil))
         phase(.idle)
         return CameraVideoReceipt(recordingID: id, state: "ignored")
+    }
+    func clear() throws {
+        guard !busy else { throw CameraControlError.busy }
+        if let clip { try removeTemporary(clip.movie.file) }
+        clip = nil
+        saved = nil
+        completion = nil
+        clearPreview()
+        presentation.present(.recordedVideo(nil))
+        phase(.idle)
     }
     private func recordingMessage(_ error: any Error, fallback: String) -> String {
         if let native = error as? PlatformError {

@@ -23,6 +23,8 @@ App injects the configured ActionsContainer into AgentContainer. The Agents runt
 
 ## Wiring and order
 
+ApplicationActionAssembly supplies the task repository and the Assistant and Writer metatypes to ActionsDependencies. The repository must share the Writer execution, messaging and conversation database scope. AgentRepositories carries no task port. Actions restores pending Assistant work before model calls and settles interrupted Writer delegations separately. Unfinished Assistant work remains available on the next launch.
+
 ApplicationActionAssembly supplies platform and model capabilities to ActionsBusinessAssembly. Camera starts live Vision within Actions. ServiceFactories binds Agents to Actions without a native camera or pose model callback.
 
 ```mermaid

@@ -106,7 +106,7 @@
             changingDemand = true
             defer { changingDemand = false }
             return try await recordingSession.start(
-                duration: durationSeconds ?? activityState.settings.durationSeconds, invocation: invocation)
+                duration: durationSeconds ?? activityState.settings.durationSeconds)
         }
         public func stopRecording(_ id: String, invocation: any FunctionInput) async throws -> CameraVideoReceipt {
             try await recordingSession.stop(id)
@@ -158,7 +158,7 @@
                 persist: { [photos] data in
                     let info = try await NativeAlbumImage.inspect(data)
                     return try await photos.importPhoto(
-                        data, owner: .init(namespace: "photos", source: "album", session: "", input: ""),
+                        data,
                         metadata: .init(
                             mime: info.mime, width: info.width, height: info.height, capturedAt: info.capturedAt,
                             origin: "camera"))
@@ -180,6 +180,9 @@
                 foreground: foreground, workerActive: worker != nil, recordingBlocksPhoto: recordingSession.busy,
                 visionConnected: visionSession != nil,
                 problem: failed ? "cameraUnavailable" : activityState.needsSettings ? "cameraPermissionRequired" : nil)
+        }
+        public func videoSnapshot() throws -> MultimodalContextSnapshot {
+            try recordingSession.snapshot()
         }
         public func previewSnapshot() throws -> MultimodalContextSnapshot {
             return try previews.snapshot()
@@ -296,8 +299,7 @@
             try Task.checkCancellation()
             if let id = recordingSession.id {
                 if activityState.recording.active { _ = try await recordingSession.stop(id) }
-                if recordingSession.hasClip {
-                    guard allowsVideoPrompt else { throw CameraControlError.pendingVideo }
+                if recordingSession.hasClip, allowsVideoPrompt {
                     guard let windows,
                         let item = windows.windows.first(where: { $0.content == WindowContent.camera.rawValue })
                     else { throw CameraControlError.unavailable }
@@ -317,6 +319,7 @@
                     }
                 }
             }
+            try recordingSession.clear()
             await previews.clear()
             presentation.present(.capturedPhoto(nil))
             activityState.savedPreviewID = nil
@@ -443,6 +446,7 @@
             await worker?.value
             await previewRestart.stop()
             let released = await stopCapture()
+            try recordingSession.clear()
             guard released, !(await refreshRunning()) else { throw CameraControlError.unavailable }
         }
 

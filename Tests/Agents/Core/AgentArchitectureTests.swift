@@ -431,7 +431,7 @@ extension LiveRuntimeTests {
         #expect(requests.allSatisfy { !$0.messages.contains { $0.content == "parent user input" } })
         #expect(await scheduler.executionSnapshot().records.isEmpty)
         await #expect(throws: CommunicationError.scopeClosed) {
-            try await manager.validateTask(scope, agent: child.descriptor.id, sessionID: scope.sessionID)
+            try await manager.validateTask(scope, agent: child.descriptor.id)
         }
         await manager.stopAll()
         await gateway.shutdown()
@@ -570,6 +570,11 @@ extension LiveRuntimeTests {
             id: UUID().uuidString, requester: parent.descriptor.id, executor: child.descriptor.id,
             sessionID: session)
         try await manager.grantTask(scope, sender: parent.descriptor.id)
+        let foreign = AgentTaskScope(
+            id: scope.id, requester: scope.requester, executor: scope.executor, sessionID: UUID().uuidString)
+        await #expect(throws: CommunicationError.unauthorized) {
+            try await manager.cancelTask(foreign, requester: parent.descriptor.id)
+        }
         try await manager.validateTaskInput(scope, agent: child.descriptor.id)
         await #expect(throws: CommunicationError.unauthorized) {
             try await manager.cancelTask(scope, requester: child.descriptor.id)
@@ -594,7 +599,7 @@ extension LiveRuntimeTests {
         try await manager.register(replacement)
         await #expect(throws: CommunicationError.staleIncarnation) { _ = try await consumer.route(late) }
         await #expect(throws: CommunicationError.staleIncarnation) { _ = try await gateway.bindOutput(for: parent) }
-        try await manager.validateTask(scope, agent: child.descriptor.id, sessionID: session)
+        try await manager.validateTask(scope, agent: child.descriptor.id)
         await #expect(throws: CommunicationError.scopeClosed) {
             try await manager.validateTaskInput(scope, agent: child.descriptor.id)
         }

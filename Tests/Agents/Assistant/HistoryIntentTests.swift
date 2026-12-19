@@ -35,6 +35,7 @@ struct HistoryReadFixture: HistoryFullReadCapability {
 @MainActor func intentRuntime(
     sessionID: String, store: AssistantHistoryStore = AssistantHistoryStore(),
     mutations: any HistoryMutationCapability = UnusedHistoryMutation(),
+    taskRecords: any AgentTaskRepository = MemoryAgentTaskRepository(),
     reads: (any HistoryFullReadCapability)? = nil, uiHistory: UIHistoryContainer? = nil
 ) async throws
     -> HistoryTestRuntime
@@ -80,12 +81,20 @@ struct HistoryReadFixture: HistoryFullReadCapability {
             sessionID: sessionID, uiHistory: historyUI,
             context: AgentContextRepository(
                 agent: .applicationControl, scope: sessionID, state: ApplicationControlContextState())))
+    let tasks = try AgentTaskActionApp(
+        repository: taskRecords, assistant: AssistantAgent.self, writer: WriterAgent.self)
+    let actions = ActionsContainer()
+    try actions.configure(BehaviorAssembly(capabilityModules: [SpeechActionApp(), tasks]))
+    try actions.configureExecution(resources: [])
+    try actions.start()
     let assistant = try AssistantAgent(
-        promptRegistry: publicPromptRegistry(),
-        context:
-            AgentContextRepository(agent: .assistant, scope: sessionID, state: AssistantContextState()))
+        promptRegistry: AgentPromptRegistry(actions.installedTree()),
+        context: AgentContextRepository(agent: .assistant, scope: sessionID, state: AssistantContextState()))
     try await manager.register(assistant, sessionID: sessionID)
-    return HistoryTestRuntime(host: host, controls: controls, ui: ui, history: historyUI)
+    try await assistant.bindStateCredential(actions.registerOwner(assistant))
+    try await assistant.start()
+    return HistoryTestRuntime(
+        actions: actions, assistant: assistant, host: host, controls: controls, ui: ui, history: historyUI)
 }
 
 @Test(.actionCatalog) @MainActor func historyRefreshReturnsTypedDataAndThePageOwnsPresentation()
@@ -600,16 +609,19 @@ func summarizeRejectsCurrentAndMissingArchivesWithoutInference() async throws {
 
 @Test(.actionCatalog) @MainActor func taskDialogueRemainsVisibleAndNewConversationPreservesItsEvidence() async throws {
     let session = UUID().uuidString
-    let repository = try AgentContextRepository(
-        agent: AgentID.assistant, scope: UUID().uuidString, state: AssistantContextState()
-    )
-    let store = AssistantHistoryContext.store(repository: repository)
-    let agent = try AssistantAgent(
-        promptRegistry: try publicPromptRegistry(), conversations: store, context: repository)
-    try await agent.start()
+    let store = AssistantHistoryStore()
+    let taskRecords = MemoryAgentTaskRepository()
+    let mutations = HistoryMutationService(store: store, summarizeTitle: { _ in "Photos" })
+    let runtime = try await intentRuntime(
+        sessionID: session, store: store, mutations: mutations, taskRecords: taskRecords)
+    let channel = try await runtime.actions.shell.register(
+        owner: .init(endpoint: "assistant", incarnation: "fixture", sessionID: session),
+        credential: runtime.actions.registerOwner(runtime.assistant))
     let input = UUID().uuidString
-    try await agent.changeTask(
-        .update("拍照并等待保存"), sessionID: session, inputID: input, decisionID: nil)
+    let round = try await channel.start(roundID: input)
+    try await round.push(AgentTask.update(text: "拍照并等待保存")).wait()
+    _ = try await round.end().results()
+    #expect(taskRecords.active(agent: "assistant") != nil)
     let read = try await store.readCurrent()
     _ = try await store.begin(id: input, user: "帮我拍照", request: [], expecting: read.token, model: "fixture")
     try await store.beginModelRequest(
@@ -625,11 +637,13 @@ func summarizeRejectsCurrentAndMissingArchivesWithoutInference() async throws {
     #expect(
         ConversationHistoryPresentation.turns(currentRecords)
             .count == 1)
-    try await agent.changeTask(
-        .finish("用户开始新对话"), sessionID: session, inputID: UUID().uuidString, decisionID: nil)
-    let archived = try #require(try await store.startNew())
+    try await runtime.startNew()
+    await mutations.waitForTitles()
+    let archived = try #require(try await store.snapshot().past.first)
     #expect(archived.turns.first?.id == input)
-    #expect(try await store.tasks.history(agent: "assistant", before: nil, limit: 1).first?.summary == "用户开始新对话")
+    let cancelled = try #require(try taskRecords.history(agent: "assistant", before: nil, limit: 1).first)
+    #expect(cancelled.status == .cancelled && cancelled.reason == "Conversation replaced")
+    #expect(try await channel.read(AgentTask.States.list).isEmpty)
     let archivedRecords = try HistoryPresentationAdapter.conversation(try await store.conversation(archived.id))
     let archivedItems = ConversationHistoryPresentation.timeline(archivedRecords)
     #expect(archivedItems.count == 1)
@@ -637,7 +651,9 @@ func summarizeRejectsCurrentAndMissingArchivesWithoutInference() async throws {
     #expect(state.archive?.current.turns.isEmpty == true)
     #expect(state.archive?.past.first?.turns.isEmpty == true)
     #expect(try await store.conversation(archived.id).turns.first?.raw == "照片已拍摄，要保存吗？")
-    await agent.stop()
+    try await channel.close()
+    await mutations.shutdown()
+    await runtime.shutdown()
 }
 
 @Test(.actionCatalog) @MainActor func historyReadQueryIsAdmittedByMemoryWithoutPresentationOrModel() async throws {
@@ -819,7 +835,7 @@ func cancellingAUIReadJoinsWorkAndKeepsTheAgentConsumerAvailable() async throws 
 @Test(.actionCatalog) @MainActor func logClearingTravelsFromUIThroughMemoryAndActionsToSQLite() async throws {
     let database = try SQLiteRepositories.temporary()
     let records = try AssistantRecordStore(
-        repository: database.assistantMessages, tasks: database.agentTasks,
+        repository: database.assistantMessages,
         conversations: database.assistantConversations, logs: database.logs)
     let store = AssistantHistoryStore(records: records)
     var requestIDs: [String] = []
@@ -874,7 +890,7 @@ func cancellingAUIReadJoinsWorkAndKeepsTheAgentConsumerAvailable() async throws 
     func history(_ db: SQLiteRepositories) throws -> AssistantHistoryStore {
         AssistantHistoryStore(
             records: try AssistantRecordStore(
-                repository: db.assistantMessages, tasks: db.agentTasks,
+                repository: db.assistantMessages,
                 conversations: db.assistantConversations, logs: db.logs))
     }
     let db = try SQLiteRepositories(url: url)
@@ -891,19 +907,19 @@ func cancellingAUIReadJoinsWorkAndKeepsTheAgentConsumerAvailable() async throws 
         request.producerMetadata = ["sessionID": i == 3 ? "other" : session]
         try await store.beginModelRequest(request, for: input)
         if i == 1 {
-            first = try tasks.update(session: session, agent: "assistant", text: "Plan", requestID: id)
-            try tasks.update(session: session, agent: "writer", text: "Private", requestID: id)
+            first = try tasks.update(agent: "assistant", text: "Plan", requestID: id)
+            try tasks.update(agent: "writer", text: "Private", requestID: id)
         } else if i == 2 {
-            try tasks.update(session: session, agent: "assistant", text: "Add details", requestID: id)
+            try tasks.update(agent: "assistant", text: "Add details", requestID: id)
         } else if i == count - 5 {
-            try tasks.end(session: session, agent: "assistant", id: first, outcome: .completed("Done"), requestID: id)
+            try tasks.end(agent: "assistant", id: first, outcome: .completed("Done"), requestID: id)
         } else if i == count - 4 {
-            let task = try tasks.update(session: session, agent: "assistant", text: "Draft", requestID: id)
+            let task = try tasks.update(agent: "assistant", text: "Draft", requestID: id)
             try tasks.end(
-                session: session, agent: "assistant", id: task, outcome: .cancelled("Withdrawn"), requestID: id)
+                agent: "assistant", id: task, outcome: .cancelled("Withdrawn"), requestID: id)
         } else if i == count - 3 {
-            let task = try tasks.update(session: session, agent: "assistant", text: "Retry", requestID: id)
-            try tasks.end(session: session, agent: "assistant", id: task, outcome: .failed("Limit"), requestID: nil)
+            let task = try tasks.update(agent: "assistant", text: "Retry", requestID: id)
+            try tasks.end(agent: "assistant", id: task, outcome: .failed("Limit"), requestID: nil)
         }
         try await store.append("reply", to: input)
         try await store.finish(input, state: .completed)
@@ -911,7 +927,7 @@ func cancellingAUIReadJoinsWorkAndKeepsTheAgentConsumerAvailable() async throws 
     let dialog = try await store.readCurrent().current.id
     try await db.shutdown()
     let reopened = try SQLiteRepositories(url: url)
-    let reads = HistoryFullReadService(store: try history(reopened))
+    let reads = HistoryFullReadService(store: try history(reopened), tasks: reopened.agentTasks)
     guard case .conversation(var page) = try await reads.read(.conversation(dialog)) else {
         Issue.record("Missing first page")
         return
@@ -920,7 +936,7 @@ func cancellingAUIReadJoinsWorkAndKeepsTheAgentConsumerAvailable() async throws 
     #expect(initial.count == HistoryPaging.pageSize)
     #expect(initial.flatMap(\.opening).map(\.requirements) == [["Plan", "Add details"]])
     #expect(initial.flatMap(\.closing).isEmpty)
-    #expect(!initial[0].inTask && initial[1].inTask && !initial[3].inTask && initial[4].inTask)
+    #expect(!initial[0].inTask && initial[1].inTask && initial[3].inTask && initial[4].inTask)
     let cursor = try #require(page.nextPosition)
     guard case .conversation(let next) = try await reads.read(.page(id: dialog, after: cursor)) else {
         Issue.record("Missing next page")
@@ -939,18 +955,19 @@ func cancellingAUIReadJoinsWorkAndKeepsTheAgentConsumerAvailable() async throws 
 
 @Test func assistantHistoryHighlightsOnlyAnchoredRunningTasks() async throws {
     let store = AssistantHistoryStore()
-    let tasks = store.tasks
-    try await tasks.update(session: "other", agent: "assistant", text: "No dispatch", requestID: nil)
+    let tasks: any AgentTaskRepository = MemoryAgentTaskRepository()
+    let unanchored = try await tasks.update(agent: "assistant", text: "No dispatch", requestID: nil)
+    try await tasks.end(agent: "assistant", id: unanchored, outcome: .cancelled("Stopped"), requestID: nil)
     for id in ["first", "next"] {
         _ = try await store.admitUserInput(id: id, user: "same text", model: "fixture")
         var request = AssistantModelRequest(id: id, input: "same text", requestJSON: "[]")
-        request.producerMetadata = ["sessionID": "main"]
+        if id == "first" { request.producerMetadata = ["sessionID": "old"] }
         try await store.beginModelRequest(request, for: id)
         try await store.append("reply", to: id)
         try await store.finish(id, state: .completed)
     }
-    try await tasks.update(session: "main", agent: "assistant", text: "In progress", requestID: "first")
-    let reads = HistoryFullReadService(store: store)
+    try await tasks.update(agent: "assistant", text: "In progress", requestID: "first")
+    let reads = HistoryFullReadService(store: store, tasks: tasks)
     let dialog = try await store.readCurrent().current.id
     guard case .conversation(let page) = try await reads.read(.conversation(dialog)) else {
         Issue.record("Missing task history")
@@ -964,20 +981,22 @@ func cancellingAUIReadJoinsWorkAndKeepsTheAgentConsumerAvailable() async throws 
 
 @Test func sharedTaskChangesAnchorBothRolesAndKeepTerminalResults() async throws {
     let tasks: any AgentTaskRepository = MemoryAgentTaskRepository()
-    try await tasks.apply(.update("Plan"), session: "s", agent: "assistant", requestID: "a1")
-    try await tasks.apply(.update("Draft"), session: "s", agent: "writer", requestID: "w1")
-    try await tasks.apply(.update("Revise"), session: "s", agent: "writer", requestID: "w2")
-    let visible = try await tasks.list(session: "s")
-    #expect(visible.map(\.agent) == ["assistant", "writer"])
-    #expect(visible.last?.requirements == ["Draft", "Revise"])
-    await #expect(throws: RecordStorageError.self) {
-        try await tasks.apply(.finish("Wrong session"), session: "other", agent: "writer", requestID: "w3")
+    let a = try await tasks.update(agent: "assistant", text: "Plan", requestID: "a1")
+    let w = try await tasks.update(agent: "writer", text: "Draft", requestID: "w1")
+    let revision = try await tasks.updateRecord(agent: "writer", text: "Revise", requestID: "w2")
+    #expect(revision.id == w && revision.requirements == ["Draft", "Revise"])
+    #expect(try tasks.active(agent: "assistant")?.id == a)
+    await #expect(throws: RecordStorageError.conflict) {
+        try await tasks.end(
+            agent: "writer", id: a, outcome: .completed("Wrong owner"), requestID: "w3")
     }
-    try await tasks.apply(.cancel("Withdrawn"), session: "s", agent: "assistant", requestID: "a2")
-    #expect(try await tasks.list(session: "s").map(\.agent) == ["writer"])
-    try await tasks.apply(.finish("Published"), session: "s", agent: "writer", requestID: "w4")
-    try await tasks.settle(session: "s", agent: "writer", outcome: .failed("Late cleanup"), ifActive: true)
-    #expect(try await tasks.list(session: "s").isEmpty)
+    try await tasks.end(agent: "assistant", id: a, outcome: .cancelled("Withdrawn"), requestID: "a2")
+    #expect(try tasks.active(agent: "writer")?.id == w)
+    try await tasks.end(agent: "writer", id: w, outcome: .completed("Published"), requestID: "w4")
+    await #expect(throws: RecordStorageError.conflict) {
+        try await tasks.end(agent: "writer", id: w, outcome: .failed("Late cleanup"), requestID: nil)
+    }
+    #expect(try tasks.active(agent: "writer") == nil)
     let writer = try #require(try await tasks.boundaries(agent: "writer", requestIDs: ["w4"]).first)
     #expect(writer.startRequestID == "w1" && writer.endRequestID == "w4")
     #expect(writer.status == .completed && writer.summary == "Published" && writer.reason == nil)

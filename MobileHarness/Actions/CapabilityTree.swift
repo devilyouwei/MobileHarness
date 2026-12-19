@@ -24,12 +24,14 @@ package final class CapabilityTree: Sendable {
     }
 
     let invoke:
-        @Sendable (FunctionRequest, NodeOutput, ChannelBindings?, OwnerCredential?) async throws -> ActionCompletion
+        @Sendable (FunctionRequest, NodeOutput, ChannelBindings?, OwnerCredential?) async throws ->
+            ActionCompletion
     let attach: @MainActor @Sendable (ActionIdentifier) throws -> ActionStateObservation
     package init(
         directory: ActionCapabilityDirectory,
         invoke:
-            @escaping @Sendable (FunctionRequest, NodeOutput, ChannelBindings?, OwnerCredential?) async throws ->
+            @escaping @Sendable (FunctionRequest, NodeOutput, ChannelBindings?, OwnerCredential?) async throws
+            ->
             ActionCompletion = {
                 _, _, _, _ in throw NodeError.unsupported
             },
@@ -134,7 +136,9 @@ public final class Node<N: NodeNamespace>: AnyNode {
         try installation().directory.catalog(at: id, scope: scope, maximumBytes: 262144).instructions
     }
 
-    private func binding(_ dependencies: ChannelBindings? = nil, credential: OwnerCredential? = nil) throws
+    private func binding(
+        _ dependencies: ChannelBindings? = nil, credential: OwnerCredential? = nil
+    ) throws
         -> NodeClient<N>
     {
         let tree = try installation()
@@ -148,7 +152,7 @@ public final class Node<N: NodeNamespace>: AnyNode {
     public func call<T>(
         _ request: NodeRequest<N, T>, credential: OwnerCredential? = nil, dependencies: ActionShell.Dependencies? = nil
     ) async throws -> T {
-        try await binding(dependencies?.bindDirect(), credential: credential).call(request)
+        try await binding(dependencies?.bind(), credential: credential).call(request)
     }
 
     @MainActor public func read<T>(_ key: StateKey<N, T>) async throws -> T {

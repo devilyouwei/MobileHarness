@@ -3,19 +3,18 @@ import Synchronization
 /// The runtime type owns the domain. Only the registered object holds a live grant.
 public final class OwnerCredential: Sendable {
     public let typeName: String
-    fileprivate let typeID: ObjectIdentifier
+    package let typeID: ObjectIdentifier
     let domain: StateDomain
     private let installation: ActionCapabilityDirectory.InstallationIdentity?
     private let lifetime: @Sendable () throws -> @Sendable () throws -> Void
     // Only identity is compared. Access to the weak reference is serialized by holder.
     private struct Holder: @unchecked Sendable {
         weak var object: AnyObject?
-        weak var promptTree: PromptTreeStore?
     }
     private let holder: Mutex<Holder>
 
     fileprivate init(
-        object: AnyObject, domain: StateDomain, promptTree: PromptTreeStore,
+        object: AnyObject, domain: StateDomain,
         installation: ActionCapabilityDirectory.InstallationIdentity?,
         lifetime: @escaping @Sendable () throws -> @Sendable () throws -> Void
     ) {
@@ -24,14 +23,7 @@ public final class OwnerCredential: Sendable {
         self.domain = domain
         self.installation = installation
         self.lifetime = lifetime
-        holder = Mutex(Holder(object: object, promptTree: promptTree))
-    }
-
-    func promptStore() throws -> PromptTreeStore {
-        try holder.withLock { holder in
-            guard holder.object != nil, let store = holder.promptTree else { throw NodeError.staleReference }
-            return store
-        }
+        holder = Mutex(Holder(object: object))
     }
 
     fileprivate func matches(_ object: AnyObject) -> Bool { holder.withLock { $0.object === object } }
@@ -73,7 +65,6 @@ package final class OwnerRegistry: Sendable {
     private let lifetime: @Sendable () throws -> @Sendable () throws -> Void
     private struct Entry: Sendable {
         let domain = StateDomain()
-        let promptTree = PromptTreeStore()
         var grant: OwnerCredential?
     }
     private let entries = Mutex<[ObjectIdentifier: Entry]?>([:])
@@ -84,6 +75,18 @@ package final class OwnerRegistry: Sendable {
     ) {
         self.installation = installation?.identity
         self.lifetime = lifetime
+    }
+
+    /// Installation startup can seed a type's private values before a live instance registers.
+    func initialDomain(for key: ObjectIdentifier) throws -> StateDomain {
+        try entries.withLock { entries in
+            guard let count = entries?.count else { throw NodeError.staleReference }
+            if let entry = entries?[key] { return entry.domain }
+            guard count < FunctionContractLimits.owners else { throw NodeError.capacity }
+            let entry = Entry()
+            entries?[key] = entry
+            return entry.domain
+        }
     }
 
     package func register(_ object: AnyObject) throws -> OwnerCredential {
@@ -100,7 +103,7 @@ package final class OwnerRegistry: Sendable {
             guard existing != nil || count < FunctionContractLimits.owners else { throw NodeError.capacity }
             var entry = existing ?? Entry()
             let grant = OwnerCredential(
-                object: object, domain: entry.domain, promptTree: entry.promptTree, installation: installation,
+                object: object, domain: entry.domain, installation: installation,
                 lifetime: lifetime)
             entry.grant = grant
             entries?[key] = entry
@@ -129,7 +132,6 @@ package final class OwnerRegistry: Sendable {
         if let removed {
             for entry in removed.values {
                 entry.grant?.revoke()
-                entry.promptTree.discard()
                 entry.domain.discard()
             }
         }
@@ -141,7 +143,19 @@ public enum StateScope: Sendable { case shared, owner }
 /// An immutable declaration. Only a live invocation can obtain a writer.
 public struct StateField<Value: Encodable & Sendable & Equatable>: Sendable {
     let make: @Sendable () -> Value
-    public init(_ make: @escaping @Sendable () -> Value) { self.make = make }
+    typealias Projection =
+        @Sendable (StateDomain, ActionIdentifier) throws -> (ActionStateChanges, @Sendable () throws -> Value)
+    private let projection: Projection?
+
+    public init(_ make: @escaping @Sendable () -> Value) {
+        self.make = make
+        projection = nil
+    }
+
+    init(initial: @escaping @Sendable () -> Value, projection: @escaping Projection) {
+        make = initial
+        self.projection = projection
+    }
 
     public func initialSnapshot(scope: StateScope) throws -> MultimodalContextSnapshot {
         guard scope == .shared else { throw NodeError.unavailable }
@@ -151,15 +165,27 @@ public struct StateField<Value: Encodable & Sendable & Equatable>: Sendable {
     public func bound<Node>(to definition: ReadOnlyAppState<Node>, scope: StateScope) -> BoundAppState {
         let path = definition.declaration.path
         let field = ManagedField(scope: scope) { domain, credential in
-            let cell = try domain.cell(path, make: make)
-            let read: @MainActor @Sendable () async throws -> Value = { [weak cell] in
-                guard let cell else { throw NodeError.staleReference }
+            let changes: ActionStateChanges
+            let value: @MainActor @Sendable () throws -> Value
+            if let projection {
+                let source = try projection(domain, path)
+                changes = source.0
+                value = { try source.1() }
+            } else {
+                let cell = try domain.cell(path, make: make)
+                changes = cell.changes
+                value = { [weak cell] in
+                    guard let cell else { throw NodeError.staleReference }
+                    return cell.value
+                }
+            }
+            let read: @MainActor @Sendable () async throws -> Value = {
                 try credential?.check()
-                return cell.value
+                return try value()
             }
             return BoundAppState(
                 translations: definition.translations, declaration: definition.declaration,
-                read: { try ActionStateProjection.snapshot(await read()) }, changeSource: cell.changes
+                read: { try ActionStateProjection.snapshot(await read()) }, changeSource: changes
             ).reading(read)
         }
         return BoundAppState(
@@ -189,13 +215,17 @@ struct ManagedField: Sendable {
 final class StateDomain: Sendable {
     private let cells = Mutex<[ActionIdentifier: any Sendable]?>([:])
     func cell<T: Sendable>(_ path: ActionIdentifier, make: () throws -> T) throws -> StateCell<T> {
+        try storage(path) { try StateCell(make()) }
+    }
+
+    func storage<T: Sendable>(_ path: ActionIdentifier, make: () throws -> T) throws -> T {
         try cells.withLock { cells in
             guard cells != nil else { throw NodeError.staleReference }
             if let existing = cells?[path] {
-                guard let cell = existing as? StateCell<T> else { throw NodeError.typeMismatch }
+                guard let cell = existing as? T else { throw NodeError.typeMismatch }
                 return cell
             }
-            let cell = try StateCell(make())
+            let cell = try make()
             cells?[path] = cell
             return cell
         }
@@ -230,7 +260,7 @@ public final class ActionStateContext: Sendable {
         return credential
     }
 
-    private func resolve<N, T>(_ key: StateKey<N, T>) throws -> (StateCell<T>, OwnerCredential?) {
+    func resolve<N, T>(_ key: StateKey<N, T>) throws -> (StateCell<T>, OwnerCredential?) {
         let input = try input()
         guard key.path.nodePath == input.call.actionPath.nodePath, let directory = input.stateDirectory,
             let field = try directory.state(key.path).field
@@ -258,24 +288,5 @@ public final class ActionStateContext: Sendable {
             cell.value = next
             cell.changes.publish()
         }
-    }
-
-    /// External commits are serialized per field. A failed or retired operation never publishes a candidate.
-    @MainActor package func commit<N, T: Equatable>(
-        _ key: StateKey<N, T>,
-        operation: @Sendable (T, FunctionInvocation) async throws -> T
-    ) async throws -> T {
-        let (cell, credential) = try resolve(key)
-        guard let credential, !cell.committing else { throw ActionExecutionError.invalidInvocation }
-        cell.committing = true
-        defer { cell.committing = false }
-        let next = try await operation(cell.value, input())
-        try credential.check()
-        _ = try input()
-        if cell.value != next {
-            cell.value = next
-            cell.changes.publish()
-        }
-        return next
     }
 }

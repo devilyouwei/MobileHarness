@@ -1,7 +1,7 @@
 import Foundation
 import FunctionContracts
 
-/// System binds scheduled functions separately from prompt mutations.
+/// System commands share their generated argument validation across both call routes.
 public enum SystemActionApp {
     static let id = SystemActions.nodeDefinition.path
     static let summary = SystemActions.nodeDefinition.summaries["en"] ?? id
@@ -9,26 +9,27 @@ public enum SystemActionApp {
 
     public static var functions: [ActionFunction] { SystemActions().nodeFunctions }
 
-    /// Commands that require a PromptTree transaction.
+    /// Commands admitted in XML emission order before the next model reference.
     public static let contextCommands = commands.filter { $0.route == .context }
 
-    /// Validate and apply one command to the staged prompt. The success receipt names the
-    /// operation and its subject; unload completes without a value.
-    static func apply(
-        _ command: ActionIdentifier, arguments: [String: String], prompt: any PromptContext
-    ) throws -> ActionCompletion {
+    /// Round admission invokes the System handler synchronously, without entering a business queue.
+    package static func apply(_ input: FunctionInvocation) throws -> ActionCompletion {
         let node = SystemActions()
-        let input = ActionArguments(arguments)
+        let context = ActionStateContext(input)
+        defer { context.close() }
+        var invocation = input
+        invocation.stateContext = context
+        let command = input.call.actionPath
         switch command {
         case SystemActions.loadDeclaration.path:
-            try node.loadFromArguments(input, prompt: prompt)
+            try node.loadFromArguments(invocation)
         case SystemActions.unloadDeclaration.path:
-            try node.unloadFromArguments(input, prompt: prompt)
+            try node.unloadFromArguments(invocation)
             return .completed
         default:
             throw ActionExecutionError.invalidInvocation
         }
-        let receipt = ["operation": command.description, "path": arguments["path"] ?? ""]
+        let receipt = ["operation": command.description, "path": input.call.parameters["path"] ?? ""]
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return .value(String(decoding: try encoder.encode(receipt), as: UTF8.self))

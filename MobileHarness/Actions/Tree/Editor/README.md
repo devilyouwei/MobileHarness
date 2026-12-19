@@ -110,7 +110,7 @@ ArtifactService implements the FunctionContracts `WorkspaceDraftAccess` port use
 
 ### Workspace and editing identities
 
-ArtifactService keeps editing sessions per editor identity: an Assistant conversation, a native window or Writer's single editor. One identity holds up to 6 open sessions, one per workspace, and at most one of them is selected; the service holds at most 12 sessions in total. Selection is independent of UI window focus.
+ArtifactService keeps editing sessions per editor identity. Assistant shares one identity across conversations, runtime sessions and worker replacements until Actions releases the service. Editor and Vim prompt reads use that same identity. Writer uses a separate editor and requires its own delegated write grant. Native windows retain independent session checks. One identity holds up to 6 open sessions, one per workspace, and at most one of them is selected; the service holds at most 12 sessions in total. Selection is independent of UI window focus.
 
 ```mermaid
 stateDiagram-v2

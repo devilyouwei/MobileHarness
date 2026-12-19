@@ -70,16 +70,10 @@ extension WriterAgent {
             artifactID: workspaceID, event: event)
         do {
             if status != .succeeded, finalizing[scope.id] == nil {
-                let outcome: AgentTaskOutcome =
-                    status == .cancelled
-                    ? .cancelled(cancellationReason ?? summary)
-                    : .failed(String((failure?.message ?? summary).prefix(512)))
-                let settled = try await tasks.settle(
-                    session: scope.sessionID, agent: scope.executor.rawValue, outcome: outcome, ifActive: true)
-                if let settled, let stateCredential {
-                    try await ActiveAgentTask.retire(settled, from: AgentTask.States.list, credential: stateCredential)
-                }
-                try await taskPublication?.publish(session: scope.sessionID, from: tasks)
+                try await AgentTaskActionApp.interrupt(
+                    stateCredential, delegation: scope.id,
+                    reason: status == .cancelled ? (cancellationReason ?? summary) : (failure?.message ?? summary),
+                    cancelled: status == .cancelled)
             }
             let signal = try content.signal(.result, scope: scope, status: status)
             let completion = try AgentTaskResponse(signal)

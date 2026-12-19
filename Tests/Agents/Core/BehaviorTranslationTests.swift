@@ -5,10 +5,47 @@ import ExecutionRuntime
 import Foundation
 import FunctionContracts
 import StorageCore
+import StorageFiles
+import StorageSQLite
 import Testing
 
 @testable import Agents
 @testable import Gateway
+
+@Test func assistantEditorOutlivesTheInteractionAndKeepsWriterSeparate() async throws {
+    func projection(_ session: String) -> ActionExecutionContext {
+        let input = AgentInput(id: UUID().uuidString, sessionID: session, payload: .event("fixture"))
+        return OutputEnvelope(source: .assistant, context: input.context, output: .control("fixture")).executionContext
+    }
+    let first = projection("one")
+    let second = projection("two")
+    let id = try #require(first.workspaceEditorID)
+    #expect(first.sessionID != second.sessionID)
+    #expect(id == second.workspaceEditorID)
+    #expect(id != AgentTaskScope.writerEditorID)
+    #expect(second.workspaceAccess == .browse)
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let records = try SQLiteRepositories(url: root.appendingPathComponent("store.sqlite"))
+    let workspace = ArtifactWorkspace(disk: try DiskFileStore(root: root), catalog: records.workspaces)
+    let service = ArtifactService(workspace: workspace, present: { _, _, _, _ in "{}" })
+    func invocation(_ context: ActionExecutionContext, _ name: String, _ args: [String: String] = [:]) throws
+        -> FunctionInvocation
+    {
+        .init(
+            call: .init(actionPath: try #require(ActionIdentifier(path: "Editor." + name)), parameters: args),
+            context: context, executionID: UUID().uuidString, results: ActionReportStore())
+    }
+    _ = try await service.perform(invocation: invocation(first, "createWorkspace", ["title": "Browse"]))
+    let files = try await service.perform(invocation: invocation(first, "listFiles"))
+    #expect(try await service.perform(invocation: invocation(second, "listFiles")) == files)
+    #expect(await service.openWorkspaceIDs(editorID: id).count == 1)
+    #expect(await service.openWorkspaceIDs(editorID: AgentTaskScope.writerEditorID).isEmpty)
+    try await service.shutdown()
+    #expect(await service.openWorkspaceIDs(editorID: id).isEmpty)
+    try await records.shutdown()
+}
 
 @Test func agentProjectsDistinctStableScopesWhenBusinessIDsMatch() throws {
     let id = "same-id"
