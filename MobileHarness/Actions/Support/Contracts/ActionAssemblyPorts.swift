@@ -4,20 +4,18 @@ public struct ActionAssemblyRequest<
     Conversations: Sendable, Failures: Sendable, Artifacts: Sendable, Conversation: Sendable
 > {
     public let manualMotorControllers: Set<String>
-    public let sessionID: String
     public let conversations: Conversations
     public let failures: Failures
     public let maintenance: ActionMaintenancePorts<Artifacts>
     public let summarizeTitle: @Sendable (Conversation) async throws -> String
     public let titlePositions: @Sendable (Int) -> [Int]
     public init(
-        sessionID: String, manualMotorControllers: Set<String> = [], conversations: Conversations,
+        manualMotorControllers: Set<String> = [], conversations: Conversations,
         failures: Failures, maintenance: ActionMaintenancePorts<Artifacts>,
         summarizeTitle: @escaping @Sendable (Conversation) async throws -> String,
         titlePositions: @escaping @Sendable (Int) -> [Int]
     ) {
         self.manualMotorControllers = manualMotorControllers
-        self.sessionID = sessionID
         self.conversations = conversations
         self.failures = failures
         self.maintenance = maintenance

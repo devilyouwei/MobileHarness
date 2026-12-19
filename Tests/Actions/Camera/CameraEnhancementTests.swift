@@ -747,16 +747,19 @@ func recordingCompositeReturnsOnlyCaptureResultAndStopsOnPreparationFailure(_ ou
     async throws
 {
     let camera = AutomaticCaptureProbe(denyOpen: outcome == "openFailure", failCapture: outcome == "captureFailure")
+    let endpoint = await CameraExecutionEndpoint(camera: camera)
     let parameters = ["durationSeconds": "10"]
     let input = FunctionInvocation(
         call: .init(
             actionPath: .init(domain: "Camera", module: "", function: "startRecording"),
             parameters: parameters),
-        context: captureInput().context, executionID: UUID().uuidString, results: ActionReportStore())
+        context: captureInput().context, executionID: UUID().uuidString, results: ActionReportStore()
+    ).admittedForTest()
+    defer { input.stateContext?.close() }
     let definition = try #require(
         CameraActionApp(
-            capture: CameraCapture(camera: camera), perception: CameraPerception(camera: camera),
-            video: CameraVideo(camera: camera), nativeAlbum: nil
+            capture: CameraCapture(camera: endpoint), perception: CameraPerception(camera: endpoint),
+            video: CameraVideo(camera: endpoint), nativeAlbum: nil
         ).definitions.first { $0.path == input.call.actionPath })
     let completion = try await FunctionExecutor.perform(input, definition: definition)
     let trace = await camera.trace
@@ -807,15 +810,16 @@ func automaticPhotoModePreservesSettingsAndAvoidsRedundantConfiguration(_ mode: 
 @Test(.actionCatalog, arguments: [nil, 0, 3, 30] as [Int?])
 func photoCountdownForwardsSingleShotOverrideWithoutOpeningOrConfiguring(_ delay: Int?) async throws {
     let camera = AutomaticCaptureProbe(denyOpen: true)
-    let endpoint = await CameraExecutionEndpoint(
-        camera: camera, rootSessionID: "recording-session", validateSession: { _ in })
+    let endpoint = await CameraExecutionEndpoint(camera: camera)
     let definition = try #require(
         CameraActionApp(
             capture: CameraCapture(camera: endpoint), perception: CameraPerception(camera: endpoint),
             video: CameraVideo(camera: endpoint), nativeAlbum: nil
         ).definitions.first { $0.path.function == "takePhoto" })
     let input = captureInput(
-        CameraActionApp.takePhotoDeclaration, parameters: delay.map { ["delaySeconds": String($0)] } ?? [:])
+        CameraActionApp.takePhotoDeclaration, parameters: delay.map { ["delaySeconds": String($0)] } ?? [:]
+    ).admittedForTest()
+    defer { input.stateContext?.close() }
     let completion = try await FunctionExecutor.perform(input, definition: definition)
     guard case .value(let value) = completion else {
         Issue.record("Missing photo receipt")

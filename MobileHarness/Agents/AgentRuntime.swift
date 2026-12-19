@@ -16,22 +16,6 @@ import StorageFiles
     import UI
 
     @MainActor @available(iOS 27, *)
-    public final class AgentExecutionPreparation {
-        public let request: AgentBusinessRequest
-        private var operation: ((AgentBusinessBindings) throws -> AgentExecutionBinding)?
-        init(
-            request: AgentBusinessRequest, operation: @escaping (AgentBusinessBindings) throws -> AgentExecutionBinding
-        ) {
-            self.request = request
-            self.operation = operation
-        }
-        public func validate(_ business: AgentBusinessBindings) throws -> AgentExecutionBinding {
-            guard let operation else { throw AgentContainerError.unavailable }
-            self.operation = nil
-            return try operation(business)
-        }
-    }
-    @MainActor @available(iOS 27, *)
     public final class AgentExecutionBinding {
         public let configuration: AgentRuntimeConfiguration
         private var operation: ((AgentRuntimePorts) throws -> AgentRuntime)?
@@ -92,7 +76,7 @@ import StorageFiles
         static func prepare(
             makeInputDecision: @escaping @MainActor (AgentBusinessBindings) -> AssistantInputDecision,
             wakeNames: SpeechWakeNameNode, interruptionWords: InterruptionKeywordSettings,
-            maintenance: AgentMaintenancePorts,
+            business: AgentBusinessBindings, history: AssistantHistoryBinding, activity: AgentRuntimeLogWorkflow,
             containerFailures: ContainerFailureChannel, home: UIHomeContainer, log: (any RuntimeLogWriting)?,
             assistantContainer: AssistantContainer, applicationControlContainer: ApplicationControlContainer,
             memoryContainer: MemoryContainer, visionContainer: VisionPerceptionContainer,
@@ -103,147 +87,132 @@ import StorageFiles
             resourcesUI: UIModelResourcesContainer, devicesUI: UIDeviceSettingsContainer, historyUI: UIHistoryContainer,
             diagnosticsUI: UIDiagnosticsContainer,
             resourceChanges: @escaping @MainActor @Sendable () async throws -> ModelKit.StateSignalListener<UInt64>,
-            summarizeTitle: @escaping @Sendable (AssistantConversation) async throws -> String,
             modelName: @escaping @Sendable () async throws -> String = { "Unspecified model" },
             chatProvider: @escaping @Sendable () async throws -> any ChatCapability,
             language: @escaping @Sendable () -> String
-        ) throws -> AgentExecutionPreparation {
+        ) throws -> AgentExecutionBinding {
             try writerContainer.configureHistory(
                 messages: repositories.writerMessages, executions: repositories.writerExecutions,
                 communications: repositories.agentMessages, logs: repositories.logs)
-            let contextScope = UUID().uuidString
-            let assistantContext = try AgentContextRepository(
-                agent: .assistant, scope: contextScope, state: AssistantContextState())
-            let historyStore = try AssistantConversationStorage.store(
-                repository: assistantContext, messages: repositories.assistantMessages,
-                conversations: repositories.assistantConversations,
-                logs: repositories.logs)
+            let assistantContext = history.context
+            let contextScope = assistantContext.scopeID
+            let conversations = history.store
             let interactionSessionID = UUID().uuidString
-            let activity = AgentRuntimeLogWorkflow(log: log, language: { AppLanguage(preferredLanguage: language()) })
-            let conversations = historyStore
             let assistantActions = AssistantActionBindings()
-            let request = AgentBusinessRequest(
+            let applicationContext = try Self.context(
+                .applicationControl, ApplicationControlContextState(), scope: contextScope)
+            let cameraContext = try Self.context(
+                .visionPerception, CameraRequestContext(), scope: contextScope)
+            let memoryContext = try Self.context(.memory, MemoryContextState(), scope: contextScope)
+            let applicationControlAgent = try ApplicationControlAgent(
                 sessionID: interactionSessionID,
-                manualMotorControllers: [AgentID.assistant.rawValue, AgentID.applicationControl.rawValue],
-                conversations: conversations, failures: activity,
-                maintenance: maintenance, summarizeTitle: summarizeTitle,
-                titlePositions: { ConversationTitleGenerator.samplePositions(count: $0) })
-            return AgentExecutionPreparation(request: request) { [home] business in
-                let applicationContext = try Self.context(
-                    .applicationControl, ApplicationControlContextState(), scope: contextScope)
-                let cameraContext = try Self.context(
-                    .visionPerception, CameraRequestContext(), scope: contextScope)
-                let memoryContext = try Self.context(.memory, MemoryContextState(), scope: contextScope)
-                let applicationControlAgent = try ApplicationControlAgent(
-                    sessionID: interactionSessionID,
-                    wakeNameEditor: try wakeNames.client(editorSession: interactionSessionID),
-                    keywordSettings: { try await interruptionWords.handle($0) }, uiSettings: settingsUI,
-                    uiResources: resourcesUI, uiDevices: devicesUI,
-                    uiDiagnostics: diagnosticsUI, editorRequests: business.editorRequests, uiWindows: windowsUI,
-                    uiHome: home, uiHistory: historyUI,
-                    connectionFacts: business.connectionFacts,
-                    resourceChanges: resourceChanges,
-                    observationFailure: { error in
-                        containerFailures.report(
-                            module: "agents", component: "resources", operation: "observe", error: error)
-                    },
-                    uiProviderSettings: business.settings, uiProviderDiscovery: business.discovery,
-                    decodeResources: business.decodeResources,
-                    language: { AppLanguage(preferredLanguage: language()) },
-                    publishIssue: { [weak home] issue, showsToast in
-                        log?.record(.issue(issue))
-                        if showsToast { home?.notices.offerToast(issue) }
-                    },
-                    context: applicationContext)
-                let visionAgent = try VisionPerceptionAgent(
-                    sessionID: interactionSessionID, uiCamera: cameraUI, uiAlbum: albumUI,
-                    context: cameraContext)
-                let policy = try CommunicationPolicy(
-                    contracts: AgentContracts.communication,
-                    configurations: AgentConfigurations.all())
-                let historyAgent = try MemoryAgent(
-                    sessionID: interactionSessionID, context: memoryContext)
-                let catalog = business.catalog
-                try CapabilityCoverage.validate(
-                    catalog: catalog,
-                    capabilities: [
-                        AssistantAgent.runtimeCapabilities(AgentConfigurations.load(named: "Assistant").capabilities),
-                        SpeechPerceptionAgent.runtimeCapabilities(),
-                        VisionPerceptionAgent.runtimeCapabilities(),
-                        historyAgent.descriptor.capabilities, applicationControlAgent.descriptor.capabilities,
-                        WriterAgent.capabilities(directory: business.capabilityDirectory),
-                    ])
-                let configuration = AgentRuntimeConfiguration(
-                    policy: policy,
-                    signalSummary: { input in
-                        switch input.payload {
-                        case .text(let text): return String(text.prefix(256))
-                        case .observation(let message):
-                            if case .transcript(let text, _) = message.perception { return String(text.prefix(256)) }
-                            let report = message.content(as: AgentTaskResponse.self)
-                            if let task = report?.signal ?? message.content(as: AgentTaskSignal.self),
-                                let content = try? AgentTaskContent.decode(task)
-                            {
-                                return String(content.text.prefix(256))
+                wakeNameEditor: try wakeNames.client(editorSession: interactionSessionID),
+                keywordSettings: { try await interruptionWords.handle($0) }, uiSettings: settingsUI,
+                uiResources: resourcesUI, uiDevices: devicesUI,
+                uiDiagnostics: diagnosticsUI, editorRequests: business.editorRequests, uiWindows: windowsUI,
+                uiHome: home, uiHistory: historyUI,
+                connectionFacts: business.connectionFacts,
+                resourceChanges: resourceChanges,
+                observationFailure: { error in
+                    containerFailures.report(
+                        module: "agents", component: "resources", operation: "observe", error: error)
+                },
+                uiProviderSettings: business.settings, uiProviderDiscovery: business.discovery,
+                decodeResources: business.decodeResources,
+                language: { AppLanguage(preferredLanguage: language()) },
+                publishIssue: { [weak home] issue, showsToast in
+                    log?.record(.issue(issue))
+                    if showsToast { home?.notices.offerToast(issue) }
+                },
+                context: applicationContext)
+            let visionAgent = try VisionPerceptionAgent(
+                sessionID: interactionSessionID, uiCamera: cameraUI, uiAlbum: albumUI,
+                context: cameraContext)
+            let policy = try CommunicationPolicy(
+                contracts: AgentContracts.communication,
+                configurations: AgentConfigurations.all())
+            let historyAgent = try MemoryAgent(
+                sessionID: interactionSessionID, context: memoryContext)
+            let catalog = business.catalog
+            try CapabilityCoverage.validate(
+                catalog: catalog,
+                capabilities: [
+                    AssistantAgent.runtimeCapabilities(AgentConfigurations.load(named: "Assistant").capabilities),
+                    SpeechPerceptionAgent.runtimeCapabilities(),
+                    VisionPerceptionAgent.runtimeCapabilities(),
+                    historyAgent.descriptor.capabilities, applicationControlAgent.descriptor.capabilities,
+                    WriterAgent.capabilities(directory: business.capabilityDirectory),
+                ])
+            let configuration = AgentRuntimeConfiguration(
+                policy: policy,
+                signalSummary: { input in
+                    switch input.payload {
+                    case .text(let text): return String(text.prefix(256))
+                    case .observation(let message):
+                        if case .transcript(let text, _) = message.perception { return String(text.prefix(256)) }
+                        let report = message.content(as: AgentTaskResponse.self)
+                        if let task = report?.signal ?? message.content(as: AgentTaskSignal.self),
+                            let content = try? AgentTaskContent.decode(task)
+                        {
+                            return String(content.text.prefix(256))
+                        }
+                        return ""
+                    default: return ""
+                    }
+                },
+                observedContracts: [PerceptionMessage.speechProtocol, "perception.vision.pose.v1"],
+                observeEvent: { input in
+                    if input.metadata.source == AgentID.visionPerception.rawValue, !input.metadata.expired,
+                        case .observation(let message) = input.payload, case .pose(let pose) = message.perception
+                    {
+                        try await business.personPose(
+                            .observation(pose, session: input.sessionID, capturedAt: input.metadata.capturedAt))
+                    }
+                    if let recognition = input.payload.speechRecognition, recognition.kind == .final,
+                        !recognition.text.isEmpty
+                    {
+                        try await business.observeTranscript(recognition.text, input.sessionID)
+                    }
+                },
+                publicationSettled: { input, delivered, rejected in
+                    guard input.metadata.source == AgentID.speechPerception.rawValue,
+                        input.payload.speechRecognition?.kind == .final,
+                        !delivered.contains(.assistant)
+                    else { return }
+                    await assistantActions.speechPublicationFailed(
+                        input, reason: rejected[.assistant] ?? "Assistant did not receive the transcript")
+                }, sink: { await business.output($0.actionObservation) })
+            return AgentExecutionBinding(configuration: configuration) { [home] facilities in
+                let decision = makeInputDecision(business)
+                return try AgentRuntime(
+                    facilities: facilities, wakeNames: wakeNames, interruptionWords: interruptionWords,
+                    business: business, contextScope: contextScope,
+                    home: home,
+                    containerFailures: containerFailures, assistantContext: assistantContext,
+                    assistantActions: assistantActions,
+                    conversations: conversations, communications: repositories.agentMessages,
+                    interactionSessionID: interactionSessionID,
+                    activity: activity, log: log, visionAgent: visionAgent,
+                    applicationControlAgent: applicationControlAgent, historyAgent: historyAgent,
+                    chatProvider: chatProvider,
+                    inputDecision: decision, inputQueueStatus: business.inputQueueStatus,
+                    listening: ListeningCoordinator(
+                        judge: QuietExitJudge(decision: decision),
+                        dialogs: repositories.listeningDialogs, sessionID: interactionSessionID,
+                        report: { [weak home] message in
+                            Logger(subsystem: "dev.mobileharness", category: "SpeechListening").error(
+                                "\(message, privacy: .public)")
+                            let issue = ExecutionIssue(
+                                title: "Listening", source: "speech-perception", message: message)
+                            Task { @MainActor in
+                                log?.record(.issue(issue))
+                                home?.notices.offerToast(issue)
                             }
-                            return ""
-                        default: return ""
-                        }
-                    },
-                    observedContracts: [PerceptionMessage.speechProtocol, "perception.vision.pose.v1"],
-                    observeEvent: { input in
-                        if input.metadata.source == AgentID.visionPerception.rawValue, !input.metadata.expired,
-                            case .observation(let message) = input.payload, case .pose(let pose) = message.perception
-                        {
-                            try await business.personPose(
-                                .observation(pose, session: input.sessionID, capturedAt: input.metadata.capturedAt))
-                        }
-                        if let recognition = input.payload.speechRecognition, recognition.kind == .final,
-                            !recognition.text.isEmpty
-                        {
-                            try await business.observeTranscript(recognition.text, input.sessionID)
-                        }
-                    },
-                    publicationSettled: { input, delivered, rejected in
-                        guard input.metadata.source == AgentID.speechPerception.rawValue,
-                            input.payload.speechRecognition?.kind == .final,
-                            !delivered.contains(.assistant)
-                        else { return }
-                        await assistantActions.speechPublicationFailed(
-                            input, reason: rejected[.assistant] ?? "Assistant did not receive the transcript")
-                    }, sink: { await business.output($0.actionObservation) })
-                return AgentExecutionBinding(configuration: configuration) { [home] facilities in
-                    let decision = makeInputDecision(business)
-                    return try AgentRuntime(
-                        facilities: facilities, wakeNames: wakeNames, interruptionWords: interruptionWords,
-                        business: business, contextScope: contextScope,
-                        home: home,
-                        containerFailures: containerFailures, assistantContext: assistantContext,
-                        assistantActions: assistantActions,
-                        conversations: conversations, communications: repositories.agentMessages,
-                        interactionSessionID: interactionSessionID,
-                        activity: activity, log: log, visionAgent: visionAgent,
-                        applicationControlAgent: applicationControlAgent, historyAgent: historyAgent,
-                        chatProvider: chatProvider,
-                        inputDecision: decision, inputQueueStatus: business.inputQueueStatus,
-                        listening: ListeningCoordinator(
-                            judge: QuietExitJudge(decision: decision),
-                            dialogs: repositories.listeningDialogs, sessionID: interactionSessionID,
-                            report: { [weak home] message in
-                                Logger(subsystem: "dev.mobileharness", category: "SpeechListening").error(
-                                    "\(message, privacy: .public)")
-                                let issue = ExecutionIssue(
-                                    title: "Listening", source: "speech-perception", message: message)
-                                Task { @MainActor in
-                                    log?.record(.issue(issue))
-                                    home?.notices.offerToast(issue)
-                                }
-                            }),
-                        modelName: modelName, assistantContainer: assistantContainer,
-                        applicationControlContainer: applicationControlContainer, memoryContainer: memoryContainer,
-                        visionContainer: visionContainer, writerContainer: writerContainer,
-                        language: language)
-                }
+                        }),
+                    modelName: modelName, assistantContainer: assistantContainer,
+                    applicationControlContainer: applicationControlContainer, memoryContainer: memoryContainer,
+                    visionContainer: visionContainer, writerContainer: writerContainer,
+                    language: language)
             }
         }
         private init(

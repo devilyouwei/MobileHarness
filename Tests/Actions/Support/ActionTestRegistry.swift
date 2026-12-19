@@ -8,6 +8,15 @@ import PlatformKit
 @testable import Actions
 @testable import Agents
 
+extension FunctionInvocation {
+    /// Model the bounded invocation lifetime installed by ActionsContainer for direct endpoint fixtures.
+    func admittedForTest() -> Self {
+        var value = self
+        value.stateContext = ActionStateContext(value)
+        return value
+    }
+}
+
 /// Explicit implementation metadata for generic scheduler fixtures, not production registration.
 func testActionRegistry(handlers: [ActionIdentifier: ActionHandler]) throws -> ScheduledFixture {
     try ScheduledFixture(
@@ -155,8 +164,9 @@ actor DirectFixture {
                 callID: call.id, value: "Unknown tool: \(call.path)", isError: true, failureCode: .unknownTool)
         }
         do {
-            let value = try await FunctionExecutor.perform(
-                FunctionInvocation(tool: call, context: context, attachment: attachment), definition: route.function)
+            let invocation = FunctionInvocation(tool: call, context: context, attachment: attachment).admittedForTest()
+            defer { invocation.stateContext?.close() }
+            let value = try await FunctionExecutor.perform(invocation, definition: route.function)
             if !value.hasExecutionFailure { try Task.checkCancellation() }
             return try ToolResponse.response(
                 value, policy: returning ? .returning : route.directResultPolicy, callID: call.id)

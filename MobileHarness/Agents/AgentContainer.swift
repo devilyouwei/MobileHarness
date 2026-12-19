@@ -172,55 +172,78 @@ import StorageTasks
         }
         @ObservationIgnored private var inputDecisionService: AssistantInputDecision?
         private var executionPreparationStarted = false
-        /// Called by App's executionBindings node after foundational repositories are ready.
+        /// Host services have no runtime, role or interaction prerequisites.
+        public static func maintenance(resolving host: @escaping @MainActor @Sendable () -> AgentContainer?)
+            -> AgentMaintenancePorts
+        {
+            AgentMaintenancePorts(
+                artifacts: {
+                    guard let agent = host() else { throw CancellationError() }
+                    return try await agent.artifactManager()
+                },
+                quiesce: { id in await host()?.quiesceForModelRemoval(id) },
+                bindSpeech: { recognition, synthesis in
+                    guard let agent = host() else { throw CancellationError() }
+                    await agent.speechPerception.beginSettingsChange()
+                    defer {
+                        agent.speechPerception.endSettingsChange()
+                        agent.onModelConfigurationChanged?()
+                    }
+                    try await agent.speechModels.configure(recognition: recognition, synthesis: synthesis)
+                },
+                bindSpeechModels: { models, voice in
+                    guard let agent = host() else { throw CancellationError() }
+                    await agent.speechPerception.beginSettingsChange()
+                    defer {
+                        agent.speechPerception.endSettingsChange()
+                        agent.onModelConfigurationChanged?()
+                    }
+                    try await agent.speechModels.configureSpeechModels(models, synthesisVoice: voice)
+                },
+                beginSettings: { await host()?.speechPerception.beginSettingsChange() },
+                endSettings: {
+                    host()?.speechPerception.endSettingsChange()
+                    host()?.onModelConfigurationChanged?()
+                },
+                resourcesPresented: {
+                    host()?.applicationControl.acceptResourceSnapshot()
+                    if let service = host()?.inputDecisionService { Task { await service.resetLocalFailure() } }
+                },
+                beginModelChange: { change in
+                    guard let agent = host() else { throw CancellationError() }
+                    try await agent.beginModelConfigurationChange(change)
+                },
+                endModelChange: { host()?.endModelConfigurationChange() })
+        }
+
+        public func summarizeTitle(_ conversation: AssistantConversation) async throws -> String {
+            let language = self.language()
+            let chat = try await self.makeHistoryChat()
+            try Task.checkCancellation()
+            let records = try self.repositories().assistantConversations
+            let logs = try self.repositories().logs
+            return try await ConversationTitleGenerator.summarize(
+                conversation, using: chat, language: language,
+                journal: { request in
+                    try await records.saveAuxiliaryRequest(dialog: conversation.id, request: request)
+                },
+                transport: { id, update in
+                    try await logs.writeRequestPayload(
+                        id, agent: "assistant", json: "", response: "", initial: false, update: update)
+                })
+        }
+
+        /// Called after Actions has installed and opened its catalog.
         public func prepareExecutionBindings(
+            business: AgentBusinessBindings, history: AssistantHistoryBinding, activity: AgentRuntimeLogWorkflow,
             declarations: [ActionDeclaration], translations: [String: [String: ActionTranslation]] = [:]
-        ) throws -> AgentExecutionPreparation {
+        ) throws -> AgentExecutionBinding {
             guard !lifecycle.isStopped else { throw AgentContainerError.stopped }
             guard !executionPreparationStarted else { throw AgentContainerError.busy }
             executionPreparationStarted = true
             try Task.checkCancellation()
-            _ = try repositories()
             try AgentConfigurations.installDeclarations(
                 declarations, translations: translations)
-            let maintenance = AgentMaintenancePorts(
-                artifacts: { [weak self] in
-                    guard let self else { throw CancellationError() }
-                    return try await self.artifactManager()
-                },
-                quiesce: { [weak self] id in await self?.quiesceForModelRemoval(id) },
-                bindSpeech: { [weak self] recognition, synthesis in
-                    guard let self else { throw CancellationError() }
-                    await self.speechPerception.beginSettingsChange()
-                    defer {
-                        self.speechPerception.endSettingsChange()
-                        self.onModelConfigurationChanged?()
-                    }
-                    try await self.speechModels.configure(recognition: recognition, synthesis: synthesis)
-                },
-                bindSpeechModels: { [weak self] models, voice in
-                    guard let self else { throw CancellationError() }
-                    await self.speechPerception.beginSettingsChange()
-                    defer {
-                        self.speechPerception.endSettingsChange()
-                        self.onModelConfigurationChanged?()
-                    }
-                    try await self.speechModels.configureSpeechModels(models, synthesisVoice: voice)
-                },
-                beginSettings: { [weak self] in await self?.speechPerception.beginSettingsChange() },
-                endSettings: { [weak self] in
-                    self?.speechPerception.endSettingsChange()
-                    self?.onModelConfigurationChanged?()
-                },
-                resourcesPresented: { [weak self] in
-                    self?.applicationControl.acceptResourceSnapshot()
-                    if let service = self?.inputDecisionService { Task { await service.resetLocalFailure() } }
-                },
-                beginModelChange: { [weak self] change in
-                    guard let self else { throw CancellationError() }
-                    try await self.beginModelConfigurationChange(change)
-                },
-                endModelChange: { [weak self] in self?.endModelConfigurationChange() })
             let makeDecision: @MainActor (AgentBusinessBindings) -> AssistantInputDecision = { business in
                 let configuration = business.decisionConfiguration
                 let reportDecision = business.decisionStatus
@@ -247,7 +270,7 @@ import StorageTasks
                     store: try filesStorage.document(
                         SpeechKeywordLexicon.self, in: filesStorage.settings, name: "interruption-keywords.json",
                         maximumBytes: 131072)),
-                maintenance: maintenance,
+                business: business, history: history, activity: activity,
                 containerFailures: containerFailures, home: homeUI, log: runtimeLog,
                 assistantContainer: assistant, applicationControlContainer: applicationControl,
                 memoryContainer: memory, visionContainer: visionPerception, writerContainer: writer,
@@ -255,23 +278,6 @@ import StorageTasks
                 cameraUI: cameraUI, albumUI: albumUI, windowsUI: windows, settingsUI: settingsUI,
                 resourcesUI: resourcesUI, devicesUI: devicesUI, historyUI: historyUI, diagnosticsUI: diagnosticsUI,
                 resourceChanges: { [modelArtifacts] in try await modelArtifacts.observeArtifactChanges() },
-                summarizeTitle: { [weak self] conversation in
-                    guard let self else { throw CancellationError() }
-                    let language = self.language()
-                    let chat = try await self.makeHistoryChat()
-                    try Task.checkCancellation()
-                    let records = try self.repositories().assistantConversations
-                    let logs = try self.repositories().logs
-                    return try await ConversationTitleGenerator.summarize(
-                        conversation, using: chat, language: language,
-                        journal: { request in
-                            try await records.saveAuxiliaryRequest(dialog: conversation.id, request: request)
-                        },
-                        transport: { id, update in
-                            try await logs.writeRequestPayload(
-                                id, agent: "assistant", json: "", response: "", initial: false, update: update)
-                        })
-                },
                 chatProvider: { [languageModels] in languageModels },
                 language: language)
         }

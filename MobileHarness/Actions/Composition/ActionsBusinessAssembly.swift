@@ -90,7 +90,7 @@
             let discovery = settings.discovery
             let resourceAdapter = settings.resources
             let endpoints = ActionEndpoints(
-                cameraControl: camera, rootSessionID: request.sessionID,
+                cameraControl: camera,
                 effects: ui.home.effects, expressions: ui.home.expressions, homeBluetooth: ui.home.conversation)
             self.endpoints = endpoints
             let presentation = endpoints.presentation

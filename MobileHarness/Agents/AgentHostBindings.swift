@@ -65,10 +65,23 @@ import struct Actions.TaskActivity
     }
 }
 public typealias AgentMaintenancePorts = ActionMaintenancePorts<any ModelArtifactsManaging>
-public typealias AgentBusinessRequest = ActionAssemblyRequest<
-    AssistantHistoryStore,
-    any ExecutionFailureReporting, any ModelArtifactsManaging, AssistantConversation
->
+/// One application history store shared by History and the later Assistant binding.
+/// Its private context is initialized without starting a role or allocating an interaction session.
+public struct AssistantHistoryBinding: Sendable {
+    let context: AgentContextRepository<AssistantContextState>
+    public let store: AssistantHistoryStore
+
+    public init(
+        messages: any AssistantMessageRepository, conversations: any AssistantConversationRepository,
+        logs: any ModelRequestLogRepository
+    ) throws {
+        let context = try AgentContextRepository(
+            agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
+        self.context = context
+        store = try AssistantConversationStorage.store(
+            repository: context, messages: messages, conversations: conversations, logs: logs)
+    }
+}
 @MainActor public struct AgentBusinessBindings {
     public let capabilityDirectory: ActionCapabilityDirectory
     public let editorRequests: UIRequests<EditorWindowRequest, String>?

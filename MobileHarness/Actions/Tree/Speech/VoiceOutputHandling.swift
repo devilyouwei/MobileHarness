@@ -10,7 +10,6 @@ public protocol VoiceOutputHandling: VoicePresentationHandling {
     @MainActor func listeningPolicy() throws -> SpeechActions.ListeningPolicy
     func setListening(enabled: Bool, invocation: any FunctionInput) async throws
     func prepareListening(pressed: Bool, invocation: any FunctionInput) async throws
-    func validateCameraControl(invocation: any FunctionInput) throws
     func updateListening(
         enabled: Bool, paused: Bool, revision: UInt64, feedback: SpeechActions.ListeningFeedback,
         invocation: any FunctionInput) async throws

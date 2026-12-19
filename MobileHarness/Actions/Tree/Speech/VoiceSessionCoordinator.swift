@@ -1008,12 +1008,6 @@ public enum VoiceReplyCancellation {
                 context, activeSessions: Set([runtime.interactionSessionID, voiceGeneration].compactMap { $0 }))
         }
 
-        public func validateCameraControl(invocation: any FunctionInput) throws {
-            try Task.checkCancellation()
-            guard accepts(session: invocation.context.sessionID)
-            else { throw CancellationError() }
-        }
-
         private func resetExpression() { projection.resetExpression() }
         public func presentTranscript(_ text: String, invocation: any FunctionInput) throws {
             try projection.presentTranscript(text, invocation: invocation)

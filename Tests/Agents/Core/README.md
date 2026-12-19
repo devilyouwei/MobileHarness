@@ -49,3 +49,5 @@ CommunicationTests verifies that the bound execution and peer ports reject outpu
 Action declarations, connection fences, unknown arguments and invalid operation refusal belong to Actions contract tests. Arm position tracking, dead zones, bounded targets and cancellation use explicit native substitutes. These tests do not establish physical completion or safe clearance. Native UI, real models and physical-device acceptance require their respective opt-in runs.
 
 BehaviorTranslationTests opens a real local workspace under one Assistant interaction and reads it under a second. It checks independent Writer identity and the loss of open selections at Actions service shutdown.
+
+ContainerFailureTests checks Bluetooth Home presentation with an expired call, a live call from another interaction and a stale presentation revision. The revision belongs to the presentation service.

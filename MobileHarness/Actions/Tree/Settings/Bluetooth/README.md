@@ -6,6 +6,6 @@ Loading `Settings.Bluetooth` exposes `control`, `readStatus`, `showBluetoothHome
 
 The device service admits up to 16 simultaneous scan requests. They share the radio and its three-second discovery window after scanning starts. Radio readiness has an eight-second deadline. Caller cancellation releases one request. Explicit `stopScan` releases the matching source, session and fence. Connecting, backgrounding or disconnecting interrupts outstanding discovery. The final release stops the native scan. Native admission, power and storage failures propagate to the caller.
 
-`readStatus` and `connection` read service-owned facts independently of page visibility. `showBluetoothHome` updates the Home indicator using the session and revision checks. ApplicationControl supplies live connection facts and typed scan results to the native page, which owns display and navigation.
+`readStatus` and `connection` read service-owned facts independently of page visibility. `showBluetoothHome` requires a live Actions invocation and updates the Home indicator only when the presentation accepts the revision. ApplicationControl supplies live connection facts and typed scan results to the native page, which owns display and navigation.
 
 [Instructions](Resources/Instructions.en.md) describe discovery and connection. Unloading the Node leaves the connection under the device service's lifecycle.

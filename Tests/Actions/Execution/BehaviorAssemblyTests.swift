@@ -422,32 +422,34 @@ private func endpointInvocation(source: String, session: String)
         executionID: UUID().uuidString, results: ActionReportStore())
 }
 
-@Test(.actionCatalog) @MainActor func cameraEndpointPreservesReceiptsAndRejectsForeignSessionsBeforeExecution()
+@Test(.actionCatalog) @MainActor func cameraEndpointAdmitsLiveCallsAcrossSessionsAndRejectsExpiredCalls()
     async throws
 {
     let native = EndpointCameraFixture()
-    var sessionChecks = 0
-    let endpoint = CameraExecutionEndpoint(
-        camera: native, rootSessionID: "root",
-        validateSession: { invocation in
-            sessionChecks += 1
-            guard invocation.context.sessionID == "active-turn" else { throw CommunicationError.scopeClosed }
-        })
-    let receipt = try await endpoint.savePhoto(
-        nil, invocation: endpointInvocation(source: "visionPerception", session: "root"))
-    #expect(receipt == native.receipt)
-    #expect(sessionChecks == 0 && native.calls == 1)
-    _ = try await endpoint.savePhoto(
-        nil, invocation: endpointInvocation(source: "assistant", session: "active-turn"))
-    #expect(sessionChecks == 1 && native.calls == 2)
-    await #expect(throws: CommunicationError.scopeClosed) {
-        try await endpoint.savePhoto(nil, invocation: endpointInvocation(source: "assistant", session: "retired-turn"))
+    let endpoint = CameraExecutionEndpoint(camera: native)
+    let first = endpointInvocation(source: "visionPerception", session: "first").admittedForTest()
+    let second = endpointInvocation(source: "assistant", session: "second").admittedForTest()
+    defer { second.stateContext?.close() }
+    #expect(try await endpoint.savePhoto(nil, invocation: first) == native.receipt)
+    var nested = endpointInvocation(source: "visionPerception", session: "first")
+    nested.stateContext = ActionStateContext(nested, parent: try #require(first.stateContext))
+    let child = nested
+    defer { child.stateContext?.close() }
+    first.stateContext?.close()
+    await #expect(throws: NodeError.self) {
+        try await endpoint.savePhoto(nil, invocation: child)
     }
-    _ = try await endpoint.savePhoto(nil, invocation: endpointInvocation(source: "memory", session: "root"))
-    #expect(native.calls == 3)
+    await #expect(throws: NodeError.self) {
+        try await endpoint.savePhoto(nil, invocation: first)
+    }
+    await #expect(throws: NodeError.self) {
+        try await endpoint.savePhoto(nil, invocation: endpointInvocation(source: "assistant", session: "second"))
+    }
+    #expect(try await endpoint.savePhoto(nil, invocation: second) == native.receipt)
+    #expect(native.calls == 2)
     native.failure = CameraControlError.permissionDenied
     await #expect(throws: CameraControlError.permissionDenied) {
-        try await endpoint.savePhoto(nil, invocation: endpointInvocation(source: "visionPerception", session: "root"))
+        try await endpoint.savePhoto(nil, invocation: second)
     }
 }
 
@@ -468,7 +470,6 @@ private func endpointInvocation(source: String, session: String)
         .init(enabled: listening.last ?? false, paused: false, revision: UInt64(listening.count))
     }
     func setListening(enabled: Bool, invocation: any FunctionInput) throws { listening.append(enabled) }
-    func validateCameraControl(invocation: any FunctionInput) throws {}
     func updateListening(
         enabled: Bool, paused: Bool, revision: UInt64, feedback: SpeechActions.ListeningFeedback,
         invocation: any FunctionInput
@@ -495,7 +496,7 @@ private func endpointInvocation(source: String, session: String)
 {
     let ui = UIContainer()
     let endpoints = ActionEndpoints(
-        cameraControl: EndpointCameraFixture(), rootSessionID: "root",
+        cameraControl: EndpointCameraFixture(),
         effects: ui.home.effects, expressions: ui.home.expressions,
         homeBluetooth: ui.home.conversation)
     let first = EndpointVoiceFixture()
@@ -523,17 +524,19 @@ private func endpointInvocation(source: String, session: String)
     endpoints.unbindVoice(replacement)
 }
 
-@Test(.actionCatalog) @MainActor func listeningControlEndpointRejectsWrongSessionAndMissingOwner() async throws {
-    let endpoint = SpeechExecutionEndpoint(rootSessionID: "root")
-    let input = endpointInvocation(source: "assistant", session: "root")
+@Test(.actionCatalog) @MainActor func listeningControlRejectsExpiredCallsAndMissingVoice() async throws {
+    let endpoint = SpeechExecutionEndpoint()
+    let input = endpointInvocation(source: "assistant", session: "root").admittedForTest()
+    defer { input.stateContext?.close() }
     await #expect(throws: ActionHostError.scopeClosed) {
         try await endpoint.setListening(enabled: false, invocation: input)
     }
     let voice = EndpointVoiceFixture()
     try endpoint.bind(voice)
-    await #expect(throws: ActionHostError.unauthorized) {
-        try await endpoint.setListening(
-            enabled: true, invocation: endpointInvocation(source: "assistant", session: "other"))
+    let expired = endpointInvocation(source: "assistant", session: "root").admittedForTest()
+    expired.stateContext?.close()
+    await #expect(throws: NodeError.self) {
+        try await endpoint.setListening(enabled: true, invocation: expired)
     }
     #expect(voice.listening.isEmpty)
     let app = SpeechActionApp(listener: SpeechListener(listening: endpoint))
@@ -553,7 +556,7 @@ private func endpointInvocation(source: String, session: String)
 
 @Test(.actionCatalog) @MainActor
 func sharedSpeechGatePreservesListeningAcrossSessions() async throws {
-    let endpoint = SpeechExecutionEndpoint(rootSessionID: "root")
+    let endpoint = SpeechExecutionEndpoint()
     let voice = EndpointVoiceFixture()
     try endpoint.bind(voice)
     defer { endpoint.unbind(voice) }
@@ -579,6 +582,15 @@ func sharedSpeechGatePreservesListeningAcrossSessions() async throws {
     #expect(try await second.read(listening).enabled)
     #expect(try await node.read(listening).revision == 1)
     #expect(voice.listening == [true])
+    try await first.close()
+    try await node.call(Speech.setListening(enabled: false))
+    #expect(try await !second.read(listening).enabled)
+    let replacement = try await shell.register(
+        owner: .init(endpoint: "assistant", incarnation: "three", sessionID: "new"))
+    let next = try await replacement.start(roundID: "replacement")
+    try await next.push(Speech.setListening(enabled: true)).wait()
+    #expect(try await next.end().results().status == .succeeded)
+    #expect(voice.listening == [true, false, true])
     try await host.stop()
 }
 

@@ -16,4 +16,4 @@ AgentTask binds the task repository, the two registered role types and the Islan
 
 ## Live connections
 
-[ActionEndpoints](ActionEndpoints.swift) creates Speech, Camera and presentation endpoints for the root session. Voice binding rolls back Speech if presentation binding fails. [RuntimePresentation](RuntimePresentation.swift) forwards ongoing updates through weak voice and camera connections. The expression connection handles eye transitions, restoration and persistent expressions. App-specific processing stays with the [Apps](../Tree/README.md).
+[ActionEndpoints](ActionEndpoints.swift) creates Speech, Camera and presentation endpoints per installation. Assembly takes no caller session. App supplies shared services and resolves optional cognitive work on demand. Protected endpoint operations validate the live invocation. Voice binding rolls back Speech if presentation binding fails. [RuntimePresentation](RuntimePresentation.swift) forwards ongoing updates through weak voice and camera connections. The expression connection handles eye transitions, restoration and persistent expressions. App-specific processing stays with the [Apps](../Tree/README.md).

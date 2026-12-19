@@ -13,9 +13,15 @@ enum CameraCaptureWorkflow {
         guard let open = node.nodeFunctions.first(where: { $0.path == CameraActionApp.openDeclaration.path }) else {
             throw ActionExecutionError.missingHandler(CameraActionApp.openDeclaration.path)
         }
-        let child = FunctionInvocation(
+        var child = FunctionInvocation(
             call: CameraActionApp.Requests.open().call, context: invocation.context,
             executionID: UUID().uuidString, results: ActionReportStore())
+        // The nested open gets its own lifetime. It can only run while the parent remains admitted.
+        if let parent = (invocation as? FunctionInvocation)?.stateContext {
+            try invocation.requireActiveCall()
+            child.stateContext = ActionStateContext(child, parent: parent)
+        }
+        defer { child.stateContext?.close() }
         let preparation = try ActionComposition(.action(function: open, invocation: child))
         return try await preparation.run(
             returning: capture, budget: .init(expected: .zero, timeout: timeout),

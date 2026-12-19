@@ -47,7 +47,7 @@ flowchart TB
 
 ## Lifecycle and failure
 
-Construction is inert. Startup orders diagnostics → storage → model → platform → memoryPressure → ui → executionBindings → actions → gateway → agents → homePreparation. The foundation readiness edges do not create foundation compile dependencies. executionBindings prepares metadata/services, validates Action capability coverage and installs host ports before business admission; it does not operate devices.
+Construction is inert. Startup orders diagnostics → storage → model → platform → memoryPressure → ui → executionBindings → actions → gateway → agents → homePreparation. The foundation readiness edges do not create foundation compile dependencies. executionBindings installs the Actions catalog, execution services and host ports. Actions opens before Gateway and Agents. Agents validates role coverage during its own startup.
 
 Shutdown reverses that order. Agents closes requests and joins roles; Gateway joins transport and Signal delivery; Actions joins scheduling, execution, result delivery and native/business work through its Shell; executionBindings finally unbinds. Startup failure rolls back the current node and completed stages while preserving original and cleanup failures. A failed cleanup prevents replacement.
 

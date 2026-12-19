@@ -58,7 +58,7 @@ NodeExecution.wait replays the original typed result or failure. The native slot
 | ActionCompletion / ActionReport / ActionFailure | Real completion/value/activity/report, per-leaf partial effects and independent failure. |
 | ExecutionOwner / ResourceDefinition / ResourceLease / ResourceExecutionPermit | Opaque endpoint owner, configured resource mechanisms and live revocable authority. No Agent identity or role lookup. |
 | ActionRequestSlot | Per-request typed attachment/result, session/input admission, single completion/take and explicit close; not a global table or role authorization gate. |
-| [ActionAssemblyRequest and ActionUIFacades](ActionAssemblyPorts.swift) / ActionMaintenancePorts | Generic App-bound collaboration and UI-owned interfaces without foundation imports. |
+| [ActionAssemblyRequest and ActionUIFacades](ActionAssemblyPorts.swift) / ActionMaintenancePorts | App-supplied installation services, controller policy and UI ports. No caller session is required for installation. |
 | Provider, camera, voice, detection ports | Narrow host collaboration; execution services cannot retain/search upstream containers. |
 | [ActionStateSnapshot](ActionStateSnapshot.swift) | State reader output: JSON facts with typed image and audio samples. |
 | [AgentTaskTypes](../../Tree/AgentTask/AgentTaskTypes.swift), [speaking policy](../../Tree/Speech/SpeechTypes.swift), [PeerMessageSending](../../Tree/PeerMessageSending.swift) | Task records and private State publication, speech policy and peer delivery. |
@@ -117,7 +117,7 @@ Budget resolution validates the definition and uses dynamicTimeout before static
 
 ## Completion, failure and ownership
 
-The execution context owns the source, session ID, input ID and sequence. The envelope exposes the first three through computed properties. ScheduledAction reads its owner from the function invocation. The caller supplies the execution owner.
+The execution context owns the source, session ID, input ID and sequence. FunctionInput.requireActiveCall checks cancellation, invocation lifetime, available lease and credential, execution ID and path. It admits shared calls without a private grant. For composed effects, validation follows the parent context without copying State privileges into the child. An expired context cannot be reused by copying its interaction ID. The envelope exposes the first three through computed properties. ScheduledAction reads its owner from the function invocation. The caller supplies the execution owner.
 
 ScheduledAction carries a scheduling scope and optional start/end boundary. Its owning node path identifies the channel. Root members use a fixed host root or an owner root acquired through ActionScheduling.acquireRootChannel(for:). ScheduledAction.usingRootChannel attaches its generation. The declaration supplies the accepted tag forms. Start and end execute under one logical invocation with distinct one-use credentials. Lexical ancestor IDs identify which instance may temporarily override its parent. A direct Tool enters as a FunctionInvocation with its original ID, FunctionRequest and optional native attachment. Both paths preserve owner identity for terminal delivery.
 

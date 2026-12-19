@@ -1,4 +1,5 @@
 import Actions
+import AgentCore
 import Agents
 import AppLifecycle
 import Foundation
@@ -50,6 +51,7 @@ final class ApplicationActionAssembly {
 
     func stopActionLog() async {
         closed = true
+        pending = nil
         languageWorker?.cancel()
         await languageWorker?.value
         await changeCleanup?.value
@@ -146,10 +148,28 @@ final class ApplicationActionAssembly {
                     })
             })
     }
-    func prepare(_ request: AgentBusinessRequest, actions: ActionsContainer) throws -> (
-        agent: AgentBusinessBindings, resources: [ResourceDefinition],
+    private var pending:
+        (business: AgentBusinessBindings, history: AssistantHistoryBinding, activity: AgentRuntimeLogWorkflow)?
+
+    func prepare(
+        storage: StorageContainer, ui: UIContainer, actions: ActionsContainer
+    ) throws -> (
+        resources: [ResourceDefinition],
         writerArtifacts: (any WriterArtifactsControlling)?
     ) {
+        let database = storage.database
+        let history = try AssistantHistoryBinding(
+            messages: database.assistantMessages, conversations: database.assistantConversations, logs: database.logs)
+        let activity = AgentRuntimeLogWorkflow(log: ui.runtimeLog, language: language)
+        let request = ActionsBusinessRequest(
+            manualMotorControllers: [AgentID.assistant.rawValue, AgentID.applicationControl.rawValue],
+            conversations: history.store, failures: activity,
+            maintenance: AgentContainer.maintenance { [weak self] in self?.agents },
+            summarizeTitle: { [weak self] conversation in
+                guard let agents = await self?.agents else { throw CancellationError() }
+                return try await agents.summarizeTitle(conversation)
+            },
+            titlePositions: { ConversationTitleGenerator.samplePositions(count: $0) })
         let ports = try actions.configureBusiness(request: request)
         selectHomeModels = ports.homeModelSelections
         let agent = AgentBusinessBindings(
@@ -177,7 +197,18 @@ final class ApplicationActionAssembly {
                     diagnostic: voice.diagnostic, stopDiagnostic: voice.stopDiagnostic,
                     detection: AppDetectionControl(value: voice.detection), validate: voice.validate)
             })
-        return (agent, ports.resources, ports.writerArtifacts)
+        pending = (agent, history, activity)
+        return (ports.resources, ports.writerArtifacts)
+    }
+
+    func prepareAgents(_ agents: AgentContainer) throws -> AgentExecutionBinding {
+        guard let pending, actions?.state == .running else { throw ActionsContainerError.unavailable }
+        self.pending = nil
+        let declarations = CapabilityModules.declarations
+        return try agents.prepareExecutionBindings(
+            business: pending.business, history: pending.history, activity: pending.activity,
+            declarations: declarations,
+            translations: try ActionLocalization.translations(for: declarations))
     }
 
     func homeModels(using model: ModelContainer, vision: Bool) async throws -> [ManagedModelResource] {

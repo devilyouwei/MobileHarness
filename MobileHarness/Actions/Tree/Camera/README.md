@@ -71,7 +71,7 @@ The Actions execution port dispatches registered calls. Agents choose requests a
 | [CameraCapabilities.swift](CameraCapabilities.swift) | Camera interface, capture argument ranges, lens types, receipts and failures |
 | [CameraPerceptionCommands.swift](Preview/CameraPerceptionCommands.swift) | Background vision and tracking commands openVision, closeVision, retryVision and flipVision, published directly under Camera |
 | [CameraCoordinator.swift](CameraCoordinator.swift) | Coordinator for capture, resource leases, previews, pose and public facts |
-| [CameraExecutionEndpoint.swift](CameraExecutionEndpoint.swift) | Invocation identity, session admission and typed receipts |
+| [CameraExecutionEndpoint.swift](CameraExecutionEndpoint.swift) | Live invocation admission and typed receipts |
 | [CameraInteractionWorkflow.swift](Capture/CameraInteractionWorkflow.swift) | Single-slot UI submission, busy state and actual errors |
 | [CameraActionApp.swift](CameraActionApp.swift) | Bindings for camera and album functions |
 | [CameraRecordingSession.swift](Capture/CameraRecordingSession.swift) | Recording startup, completion and disposition, with native configuration and rollback shared with settings |
@@ -141,7 +141,7 @@ CameraCoordinator.stateSnapshot reports capture and vision intent, lens control 
 
 ### Execution ownership and lifecycle
 
-ActionsContainer retains the camera and native cleanup. CameraExecutionEndpoint checks business/session state, not role names. CameraInteractionWorkflow is an Actions-owned UI request facade with one worker; shutdown closes admission, cancels and joins it. CaptureActivityEvent remains a camera-owned event. App supplies resource/perception collaboration through neutral ports. Album attachments use the generic per-request slot; Agents authorizes the caller before Tool execution.
+ActionsContainer retains the camera and native cleanup. CameraExecutionEndpoint requires a live Actions invocation. No voice connection is required to authorize camera controls. The generated open step of a recording uses a bounded child invocation. It rechecks the parent lifetime and grant at the endpoint without obtaining its private State access. CameraInteractionWorkflow is an Actions-owned UI request facade with one worker; shutdown closes admission, cancels and joins it. CaptureActivityEvent remains a camera-owned event. App supplies resource/perception collaboration through neutral ports. Album attachments use the generic per-request slot; Agents authorizes the caller before Tool execution.
 
 ### Passive inspection
 

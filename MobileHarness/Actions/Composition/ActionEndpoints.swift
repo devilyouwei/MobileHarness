@@ -7,17 +7,15 @@ import UI
     public let speech: SpeechExecutionEndpoint
     public let camera: CameraExecutionEndpoint
     public init(
-        cameraControl: any CameraControlCapability, rootSessionID: String,
+        cameraControl: any CameraControlCapability,
         effects: any HomeEffectsPresenting, expressions: any ExpressionPresenting,
         homeBluetooth: any BluetoothConnectionPresenting
     ) {
-        let speech = SpeechExecutionEndpoint(rootSessionID: rootSessionID)
+        let speech = SpeechExecutionEndpoint()
         self.speech = speech
-        camera = CameraExecutionEndpoint(
-            camera: cameraControl, rootSessionID: rootSessionID,
-            validateSession: { try speech.validateCameraControl(invocation: $0) })
+        camera = CameraExecutionEndpoint(camera: cameraControl)
         presentation = RuntimePresentation(
-            rootSessionID: rootSessionID, effects: effects, expressions: expressions,
+            effects: effects, expressions: expressions,
             homeBluetooth: homeBluetooth)
         presentation.feedback = speech
     }

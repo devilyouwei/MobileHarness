@@ -236,7 +236,11 @@ final class StateDomain: Sendable {
 /// The macro supplies this argument from the admitted invocation and never from XML or Inject.
 public final class ActionStateContext: Sendable {
     private let source: Mutex<FunctionInvocation?>
-    package init(_ input: FunctionInvocation) { source = Mutex(input) }
+    private let parent: ActionStateContext?
+    package init(_ input: FunctionInvocation, parent: ActionStateContext? = nil) {
+        source = Mutex(input)
+        self.parent = parent
+    }
     package func close() { source.withLock { $0 = nil } }
 
     public static func current(_ input: any FunctionInput) throws -> ActionStateContext {
@@ -249,6 +253,14 @@ public final class ActionStateContext: Sendable {
         guard let input = source.withLock({ $0 }) else { throw NodeError.staleReference }
         if let lease = input.channelLease { _ = try lease.snapshot() }
         return input
+    }
+
+    /// Nested effects depend on the parent lifetime without acquiring its State permissions.
+    func activeInput() throws -> FunctionInvocation {
+        let call = try input()
+        _ = try parent?.activeInput()
+        try (call.channelLease?.credential ?? call.directCredential)?.check(call.stateDirectory)
+        return call
     }
 
     package func owner() throws -> OwnerCredential {

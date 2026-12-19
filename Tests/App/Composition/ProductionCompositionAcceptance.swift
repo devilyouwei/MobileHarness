@@ -2,6 +2,7 @@
     @testable import Actions
     import AgentCore
     import Agents
+    import AppLifecycle
     import Foundation
     import Gateway
     import SwiftUI
@@ -84,7 +85,7 @@
             try scope.retire()
         }
 
-        private func verifyAgentScope(_ services: ServiceFactories.Services, isolatedRoot: URL) throws {
+        private func verifyAgentScope(_ services: ServiceFactories.Services, isolatedRoot: URL) async throws {
             let isolated = ServiceFactories.make(root: isolatedRoot)
             let first = services.agents
             let second = isolated.agents
@@ -103,6 +104,24 @@
             try require(
                 !first.isAvailable && !first.speechPerception.isReady && !second.isAvailable,
                 "Cold Agent roots unexpectedly ready")
+
+            isolated.actionAssembly.agents = nil
+            let standalone = try ApplicationLifecycle(services: ModuleRegistration.actionServices(isolated))
+            do {
+                try await standalone.start()
+                try require(
+                    isolated.actions.state == .running && isolated.gateway.state == .cold && !second.isAvailable,
+                    "Actions startup required a caller")
+                let speech = try isolated.actions.root.node(Speech.self)
+                try await speech.call(Speech.setSpeaking(enabled: false))
+                try require(try await !speech.read(Speech.States.speaking).enabled, "Standalone State update failed")
+            } catch {
+                try await standalone.stop()
+                throw error
+            }
+            try await standalone.stop()
+            try require(isolated.actions.state == .stopped, "Standalone Actions did not stop")
+            try require(isolated.gateway.state == .cold, "Standalone shutdown touched Gateway")
         }
 
         private func inventory(_ actions: ActionsContainer) throws -> [String: [String]] {
@@ -180,7 +199,7 @@
             guard let services = created else { throw CompositionAcceptanceFailure.assertion("Missing factory scope") }
             do {
                 try verifySurfaceLifecycle()
-                try verifyAgentScope(services, isolatedRoot: root.appendingPathComponent("isolated"))
+                try await verifyAgentScope(services, isolatedRoot: root.appendingPathComponent("isolated"))
                 composition.setForeground(true)
                 // The UI bootstrap must use the same production ModuleRegistration graph.
                 try await composition.features.prepare { _ in }

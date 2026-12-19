@@ -207,7 +207,7 @@ The root contains the authoring and runtime interfaces.
 | [AppSurfaceInstallation](Composition/AppSurfaceInstallation.swift) | Registers iOS pages and windows in contributor order and rolls back failed installations. |
 | [ActionShellPrompt](Support/ActionShellPrompt.swift) | Resolves the compiled Shell guide and its runtime limits in Actions. |
 | [ActionLocalization](Support/ActionLocalization.swift) | Loads and validates per-language translations of declared function prose from the app-owned [string catalogs](Tree/README.md#static-resources). The build plugin packages native strings tables in the Actions target. State schemas and presentation text select the caller’s language from the same package. |
-| [ActionEndpoints](Composition/ActionEndpoints.swift) and [RuntimePresentation](Composition/RuntimePresentation.swift) | Bind Speech and Camera to a root session and forward presentation updates. ActionsBusinessAssembly connects task presentation separately. |
+| [ActionEndpoints](Composition/ActionEndpoints.swift) and [RuntimePresentation](Composition/RuntimePresentation.swift) | Bind installation endpoints for Speech, Camera and presentation. ActionsBusinessAssembly connects task presentation separately. |
 | [Album](Tree/Album/README.md) | Collected media lookup, photo presentation and video playback in a Home window. |
 | [Camera](Tree/Camera/README.md) | Capture, camera control and the attachment-based settings album operation. |
 | [History](Tree/History/README.md) | Record queries, full reads, mutations, title jobs and archive change notifications. |
@@ -325,7 +325,7 @@ ActionsContainer.statistics exposes native execution accounting for host diagnos
 
 State follows the existing execution-service lifetime. Camera owns capture activity and projects each transition into its presentation State and Island slot. Window visibility comes from UI; hardware telemetry comes from PlatformKit. Camera running facts are initially unknown and seeded by its owned observation worker, then maintained at native events and operation completion. Robot facts remain in the service’s latest link observation and motion owner’s memory; reading State does not initialize devices, issue feedback commands or start workers.
 
-App sequences execution preparation. Agents supplies its caller and catalog requirements. Actions configures its owned business assembly and execution Shell. App injects the configured ActionsContainer into Agents and supplies separate Gateway capabilities for peer endpoints. Agents binds direct callbacks to the original role incarnation before startup. The executionBindings lifecycle node retains both paths for reverse cleanup and partial-start rollback.
+App supplies installation services without a caller session. Actions configures its business assembly and execution Shell and starts before Gateway and Agents. The caller receives the running ActionsContainer and separate Gateway capabilities for peer endpoints. Agents binds callbacks to the original role incarnation. The executionBindings lifecycle node retains cleanup ports through shutdown and partial-start rollback.
 
 ActionsContainer owns camera/device scene invalidation and joined native suspension through its configured nativeForeground callback. Suspension joins executing work and native cleanup before resume; failures prevent reopening admission. Camera presentation visibility is a separate App-supplied input combined with scene admission. Agents never shuts down these execution owners.
 

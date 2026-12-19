@@ -110,7 +110,6 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
                 if showsToast { notices.offerToast(issue) }
             }, context: context)
         let presentation = RuntimePresentation(
-            rootSessionID: sessionID,
             effects: ui.home.effects, expressions: ui.home.expressions,
             homeBluetooth: ui.home.conversation)
         output = await AgentOutputRouter(
@@ -889,12 +888,10 @@ private func bluetoothEnvironment(
     await fixture.stop(activity: activity)
 }
 
-@Test(.actionCatalog) @MainActor func bluetoothPresentationActionsRejectForeignSessionsAndStaleRevisions() async throws
-{
+@Test(.actionCatalog) @MainActor func bluetoothPresentationRejectsExpiredCallsAndStaleRevisions() async throws {
     let root = UIContainer()
     try root.start()
     let presentation = RuntimePresentation(
-        rootSessionID: "bluetooth-root",
         effects: root.home.effects, expressions: root.home.expressions,
         homeBluetooth: root.home.conversation)
     func invocation(
@@ -911,22 +908,29 @@ private func bluetoothEnvironment(
                 source: source, sessionID: session, inputID: UUID().uuidString),
             executionID: UUID().uuidString, results: ActionReportStore())
     }
-    for value in [invocation(session: "retired-root"), invocation(extra: true)] {
+    let expired = invocation().admittedForTest()
+    expired.stateContext?.close()
+    let invalid = invocation(extra: true).admittedForTest()
+    defer { invalid.stateContext?.close() }
+    for value in [expired, invalid] {
         await #expect(throws: (any Error).self) {
             _ = try await BluetoothIndicator(presentation: presentation).showBluetoothHome(invocation: value)
         }
     }
-    _ = try await BluetoothIndicator(presentation: presentation).showBluetoothHome(invocation: invocation())
+    let current = invocation(session: "next").admittedForTest()
+    defer { current.stateContext?.close() }
+    _ = try await BluetoothIndicator(presentation: presentation).showBluetoothHome(invocation: current)
     #expect(root.home.conversation.bluetoothStatus == .connected)
+    let stale = invocation(revision: "1").admittedForTest()
+    defer { stale.stateContext?.close() }
     await #expect(throws: UIContainerError.stale) {
-        _ = try await BluetoothIndicator(presentation: presentation).showBluetoothHome(
-            invocation: invocation(revision: "1"))
+        _ = try await BluetoothIndicator(presentation: presentation).showBluetoothHome(invocation: stale)
     }
     #expect(!root.devices.state.controlReady)
     await root.stop()
     await #expect(throws: UIContainerError.stale) {
         _ = try await BluetoothIndicator(presentation: presentation).showBluetoothHome(
-            invocation: invocation(revision: "3"))
+            invocation: current)
     }
 }
 

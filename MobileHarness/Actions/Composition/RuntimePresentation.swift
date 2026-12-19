@@ -19,7 +19,7 @@ public final class RuntimePresentation: ExpressionPresentationCapability, Avatar
         set { avatar.feedback = newValue }
     }
     public init(
-        rootSessionID: String, effects: any HomeEffectsPresenting,
+        effects: any HomeEffectsPresenting,
         expressions: any ExpressionPresenting, homeBluetooth: any BluetoothConnectionPresenting
     ) {
         let connections = PresentationConnections()
@@ -31,8 +31,7 @@ public final class RuntimePresentation: ExpressionPresentationCapability, Avatar
             voice: { try connections.requireVoice() },
             gaze: { target, invocation in try connections.requireCamera().present(target, invocation: invocation) },
             output: { observation in await connections.voice?.show(observation) })
-        bluetooth = BluetoothStatusPresenter(
-            rootSessionID: rootSessionID, home: homeBluetooth)
+        bluetooth = BluetoothStatusPresenter(home: homeBluetooth)
         pose = CameraPosePresenter(camera: { try connections.requireCamera() })
     }
     public func bindVoice(_ value: any VoicePresentationHandling) throws {

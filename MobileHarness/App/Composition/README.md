@@ -52,9 +52,9 @@ flowchart LR
     style Foundation fill:#f5f9f8,stroke:#8ca89f
 ```
 
-Diagnostics precedes foundations. Thin arrows are readiness dependencies and thick arrows emphasize the business-root readiness chain. This graph describes lifecycle, not imports. After foundations start, executionBindings connects the cognitive request to Actions-owned service assembly, validates catalog coverage, configures the Actions engine and supplies it alongside the Gateway transport ports to Agents. Configuration does not open business admission or devices.
+Diagnostics precedes foundations. Thin arrows are readiness dependencies and thick arrows emphasize the business-root readiness chain. ModuleRegistration.actionServices groups the foundations, executionBindings and Actions. App supplies a shared Assistant history store and failure sink. Maintenance and title callbacks resolve their weak host only when invoked. Actions installs and opens the catalog independently of any interaction session. Gateway configures and starts next. Only Agents startup consumes the pending host interfaces, creates the interaction, validates role coverage and connects the transport. The binding is single-use. Rollback drops unconsumed references after joining execution cleanup.
 
-Stop reverses dependencies and retains ports through Agent, Gateway and Actions cleanup. Binding rollback also stops a cold/configured Actions root if startup never reached its own node; an already stopped root is not stopped again. Every root owns and joins its own tasks; App does not inspect another module's worker registry.
+Stop reverses dependencies and retains ports through Agent, Gateway and Actions cleanup. The Gateway step handles its own rollback. Only the full lifecycle releases Agent bindings after Actions drains. Standalone shutdown leaves Gateway cold. Binding rollback also stops a cold or configured Actions root if startup never reached its own node. An already stopped root is not stopped again. Every root owns and joins its own tasks; App does not inspect another module's worker registry.
 
 The voice adapter binds the interaction identity, reply cancellation, error conversion and diagnostic connections. Speech handles playback reservation and activity internally.
 

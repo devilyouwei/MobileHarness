@@ -12,6 +12,15 @@ public protocol FunctionInput: Sendable {
 extension FunctionInput {
     public var attachment: (any Sendable)? { nil }
     public var executionOwner: ExecutionOwner? { nil }
+
+    /// Endpoints admit effects only while the enclosing Actions invocation is alive.
+    /// A shared operation does not require a private State grant.
+    package func requireActiveCall() throws {
+        let call = try ActionStateContext.current(self).activeInput()
+        guard call.executionID == executionID, call.call.actionPath == self.call.actionPath else {
+            throw ActionExecutionError.invalidInvocation
+        }
+    }
 }
 
 public protocol FunctionReporting: Sendable {

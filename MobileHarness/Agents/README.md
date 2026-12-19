@@ -43,7 +43,7 @@ Cognition covers cognitive responsibilities. Perception includes sensory preproc
 | File | Module-level responsibility |
 | --- | --- |
 | [AgentContainer.swift](AgentContainer.swift) | Public module root, role capability ownership and lifecycle. |
-| [AgentRuntime.swift](AgentRuntime.swift) | Concrete role composition, single-use preparation/binding and runtime joins. |
+| [AgentRuntime.swift](AgentRuntime.swift) | Role composition against running services, single-use binding and runtime joins. |
 | [AgentContracts.swift](AgentContracts.swift) | Production identities, communication schema assembly and concrete per-role request/event registrations with startup protocol validation. |
 | [AgentRepositories.swift](AgentRepositories.swift) | Conversation, execution, messaging, device and media dependencies. Actions owns task storage. |
 | [AgentFailure.swift](AgentFailure.swift) | Module-level structured failure and admission errors. |
@@ -69,7 +69,7 @@ Assistant alone interprets model-generated XML Action calls. Writer selects Acti
 
 AgentPromptRegistry provides complete text/media context and observations from Actions. Agents keeps private workflow data for execution and persistence. See [Actions context consumption](Support/Context/README.md).
 
-AgentRuntime assembles cognitive services and role hosts. Its preparation stage returns a neutral business request to App. App calls ActionsContainer configuration, passes the resulting host ports into the single-use Agent validation stage, configures the Actions engine and the Gateway transport separately, then passes both capabilities to AgentContainer for its own startup. AgentRuntime does not invoke Actions/Gateway configuration callbacks. Preparation and binding handles consume their continuation before execution; failures require scope rollback rather than retrying a partially prepared scope. Role-specific resource takeover policy is authored here and injected as opaque endpoint values. Native stop callbacks belong to the execution owner.
+AgentRuntime assembles cognitive services and role hosts during Agents startup. App supplies the running Actions catalog, shared AssistantHistoryBinding and failure sink. The history binding keeps one Assistant context and one store for History and the role. The context scope is independent of the interaction session. AgentRuntime creates the interaction ID only when preparing role hosts, validates catalog coverage and returns a single-use execution binding. A failed binding requires scope rollback. The host resolves model maintenance and title generation callbacks on demand.
 
 `AgentContainer.configureExecution` binds the injected ActionsContainer and separate peer ports when the role runtime starts. `releaseExecutionBindings` joins runtime shutdown before dropping the instance. The role binds the Actions-owned Vision session consumer. The host uses `reportModelPreparation` to send a typed environment input to ApplicationControl.
 

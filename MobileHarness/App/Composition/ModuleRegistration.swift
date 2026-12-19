@@ -6,8 +6,10 @@ import Foundation
 import Gateway
 
 @MainActor enum ModuleRegistration {
-    static func lifecycle(_ services: ServiceFactories.Services) throws -> ApplicationLifecycle {
-        let descriptions = [
+    static func actionServices(
+        _ services: ServiceFactories.Services, releaseCallers: @escaping @MainActor () async -> Void = {}
+    ) -> [ManagedService] {
+        [
             ManagedService(
                 id: "diagnostics", start: { services.containerFailures.start() },
                 stop: { await services.containerFailures.stop() }),
@@ -38,30 +40,19 @@ import Gateway
             ManagedService(
                 id: "executionBindings", dependencies: ["storage", "platform", "ui", "model"],
                 start: {
-                    let preparation = try services.agents.prepareExecutionBindings(
-                        declarations: CapabilityModules.declarations,
-                        translations: try ActionLocalization.translations(
-                            for: CapabilityModules.declarations)
-                    )
-                    let business = try services.actionAssembly.prepare(preparation.request, actions: services.actions)
-                    let binding = try preparation.validate(business.agent)
+                    let business = try services.actionAssembly.prepare(
+                        storage: services.storage, ui: services.uiContainer, actions: services.actions)
                     let log = services.actionAssembly.connectActionLog(to: services.uiContainer.runtimeLog)
                     try services.actions.configureExecution(
                         resources: business.resources, onExecutionSnapshot: log)
-                    let ports = try services.gateway.configure()
-                    try services.agents.configureExecution(
-                        binding, ports: ports, observations: services.gateway.observations, actions: services.actions)
                     services.ui.bindWriterArtifacts(business.writerArtifacts)
                 },
                 stop: {
                     var failure: (any Error)?
-                    if services.gateway.state == .cold || services.gateway.state == .configured {
-                        do { try await services.gateway.stop() } catch { failure = error }
-                    }
                     if !services.actions.isShutdownRequested {
-                        do { try await services.actions.stop() } catch { if failure == nil { failure = error } }
+                        do { try await services.actions.stop() } catch { failure = error }
                     }
-                    await services.agents.releaseExecutionBindings()
+                    await releaseCallers()
                     services.ui.bindWriterArtifacts(nil)
                     await services.actionAssembly.stopActionLog()
                     if let failure { throw failure }
@@ -71,25 +62,41 @@ import Gateway
                 start: { try services.actions.start() },
                 invalidate: services.actions.invalidate, foreground: services.actions.setSceneActive,
                 stop: services.actions.stop),
-            ManagedService(
-                id: "gateway", dependencies: ["actions"], continuesInBackground: true, start: services.gateway.start,
-                invalidate: services.gateway.invalidate,
-                foreground: { if $0 { try await services.gateway.setForeground(true) } },
-                stop: services.gateway.stop),
-            ManagedService(
-                id: "agents", dependencies: ["gateway"], continuesInBackground: true,
-                start: services.agents.start,
-                invalidate: services.agents.invalidate,
-                foreground: services.agents.setSceneActive,
-                stop: services.agents.stop),
-            ManagedService(
-                id: "homePreparation", dependencies: ["agents"], start: {},
-                invalidate: { services.homePreparation.setActive(false) },
-                foreground: { active in
-                    services.homePreparation.setActive(
-                        active && services.ui.preparesHomeModels && services.ui.navigation.path.isEmpty)
-                }, stop: { await services.homePreparation.stop() }),
         ]
+    }
+
+    static func lifecycle(_ services: ServiceFactories.Services) throws -> ApplicationLifecycle {
+        let descriptions =
+            actionServices(services, releaseCallers: services.agents.releaseExecutionBindings) + [
+                ManagedService(
+                    id: "gateway", dependencies: ["actions"], continuesInBackground: true,
+                    start: {
+                        try services.gateway.configure()
+                        try await services.gateway.start()
+                    },
+                    invalidate: services.gateway.invalidate,
+                    foreground: { if $0 { try await services.gateway.setForeground(true) } },
+                    stop: services.gateway.stop),
+                ManagedService(
+                    id: "agents", dependencies: ["gateway"], continuesInBackground: true,
+                    start: {
+                        let binding = try services.actionAssembly.prepareAgents(services.agents)
+                        try services.agents.configureExecution(
+                            binding, ports: services.gateway.capabilities,
+                            observations: services.gateway.observations, actions: services.actions)
+                        try await services.agents.start()
+                    },
+                    invalidate: services.agents.invalidate,
+                    foreground: services.agents.setSceneActive,
+                    stop: services.agents.stop),
+                ManagedService(
+                    id: "homePreparation", dependencies: ["agents"], start: {},
+                    invalidate: { services.homePreparation.setActive(false) },
+                    foreground: { active in
+                        services.homePreparation.setActive(
+                            active && services.ui.preparesHomeModels && services.ui.navigation.path.isEmpty)
+                    }, stop: { await services.homePreparation.stop() }),
+            ]
         return try ApplicationLifecycle(
             services: descriptions.map { service in
                 ManagedService(
